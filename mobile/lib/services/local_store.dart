@@ -1,11 +1,17 @@
 import '../models/letter_document.dart';
+import 'api_service.dart';
 
 /// In-memory store identical to web's shared.js localStorage simulation.
-/// In production this would be SharedPreferences / Hive.
+/// In production this connects to ApiService with local offline caching.
 class LocalStore {
   static final LocalStore _instance = LocalStore._internal();
   factory LocalStore() => _instance;
   LocalStore._internal();
+
+  final ApiService _apiService = ApiService();
+  ApiService get apiService => _apiService;
+  bool _isApiConnected = false;
+  bool get isApiConnected => _isApiConnected;
 
   String _currentRole = 'sekretaris';
 
@@ -134,6 +140,50 @@ class LocalStore {
 
   void deleteDoc(String id) {
     _docs.removeWhere((d) => d.id == id);
+  }
+
+  // ── Online API Gateway Synchronization ──────────────────────────────────
+  Future<bool> syncWithApi() async {
+    try {
+      final remoteDocs = await _apiService.fetchDocuments();
+      if (remoteDocs.isNotEmpty) {
+        _docs.clear();
+        _docs.addAll(remoteDocs);
+        _isApiConnected = true;
+        return true;
+      }
+    } catch (_) {
+      _isApiConnected = false;
+    }
+    return false;
+  }
+
+  Future<bool> submitDocRemoteOrLocal(Map<String, dynamic> payload) async {
+    final remote = await _apiService.submitDocument(payload);
+    if (remote != null) {
+      addDoc(remote);
+      return true;
+    }
+    return false;
+  }
+
+  Future<void> approveDocRemoteOrLocal(String id, String role, {String? dispositionNote}) async {
+    final updated = await _apiService.approveDocument(id, role, dispositionNote: dispositionNote);
+    if (updated != null) {
+      updateDoc(updated);
+    }
+  }
+
+  Future<void> rejectDocRemoteOrLocal(String id, String role, String reason) async {
+    final updated = await _apiService.rejectDocument(id, role, reason);
+    if (updated != null) {
+      updateDoc(updated);
+    }
+  }
+
+  Future<bool> deleteDocRemoteOrLocal(String id) async {
+    deleteDoc(id);
+    return await _apiService.deleteDocument(id);
   }
 
   // ── Security Logs ────────────────────────────────────────────────────────

@@ -4,7 +4,7 @@ app.use(express.json());
 
 const PORT = process.env.PORT || 8001;
 
-// 4 Official UNTIDAR Officers + Student Secretariat
+// 5 Official UNTIDAR Roles: 4 Officers + Security Guard (Satpam)
 const USERS = [
   {
     id: 'usr-1',
@@ -37,11 +37,22 @@ const USERS = [
     idNum: 'NIP. 197510302021211005',
     title: 'Wakil Dekan Bidang Akademik & Kemahasiswaan FT UNTIDAR',
     email: 'sigit.iswahyudi@untidar.ac.id'
+  },
+  {
+    id: 'usr-5',
+    role: 'satpam',
+    name: 'Sutrisno',
+    idNum: 'SAT-UNTIDAR-09',
+    title: 'Petugas Keamanan Kampus FT UNTIDAR',
+    email: 'keamanan.ft@untidar.ac.id'
   }
 ];
 
 // Health check
 app.get('/health', (req, res) => res.json({ status: 'healthy', service: 'auth-service' }));
+
+// List all roles (Public / Diagnostic)
+app.get('/api/v1/auth/users', (req, res) => res.json({ status: 'success', data: USERS }));
 
 // Login
 app.post('/api/v1/auth/login', (req, res) => {
@@ -62,11 +73,20 @@ app.post('/api/v1/auth/login', (req, res) => {
 // Profile & Validate Token
 app.get('/api/v1/auth/me', (req, res) => {
   const authHeader = req.headers.authorization || '';
-  const role = authHeader.includes('wadek') ? 'wadek' : (authHeader.includes('ketua_himatif') ? 'ketua_himatif' : 'sekretaris');
-  const user = USERS.find(u => u.role === role);
+  let role = 'sekretaris';
+  if (authHeader.includes('wadek')) role = 'wadek';
+  else if (authHeader.includes('ketua_himatif')) role = 'ketua_himatif';
+  else if (authHeader.includes('ketua_pelaksana')) role = 'ketua_pelaksana';
+  else if (authHeader.includes('satpam')) role = 'satpam';
+
+  const user = USERS.find(u => u.role === role) || USERS[0];
   res.json({ status: 'success', data: user });
 });
 
-app.listen(PORT, () => {
-  console.log(`[Auth Service] Running on port ${PORT}`);
-});
+if (require.main === module) {
+  app.listen(PORT, () => {
+    console.log(`[Auth Service] Running on port ${PORT}`);
+  });
+}
+
+module.exports = app;

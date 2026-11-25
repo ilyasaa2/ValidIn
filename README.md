@@ -2,9 +2,10 @@
 ### Edisi Khusus: Himpunan Mahasiswa Teknologi Informasi (HIMATIF) &bull; Fakultas Teknik Universitas Tidar (UNTIDAR)
 
 ![Status](https://img.shields.io/badge/Status-Development-blue)
-![Backend](https://img.shields.io/badge/Backend-Laravel_11-red)
+![Backend](https://img.shields.io/badge/Backend-Node.js_Microservices-green)
+![Gateway](https://img.shields.io/badge/Gateway-Nginx_Reverse_Proxy-009639)
 ![Mobile](https://img.shields.io/badge/Mobile-Flutter-blue)
-![Database](https://img.shields.io/badge/Database-MySQL-orange)
+![Database](https://img.shields.io/badge/Database-MySQL_%26_Redis-orange)
 ![Institution](https://img.shields.io/badge/Institusi-Universitas_Tidar-1e3a8a)
 
 ValidIn adalah platform tata kelola dan pengesahan surat permohonan peminjaman fasilitas (gedung/kelas FT 03, alat/sound system) serta perizinan kegiatan organisasi mahasiswa di lingkungan Fakultas Teknik Universitas Tidar. Dilengkapi dengan **Auto-generate Cryptographic QR Code Stamping** dan **Catatan Disposisi Pejabat Fakultas** untuk verifikasi izin seketika di pos Petugas Keamanan (Satpam) kampus tanpa perlu login.
@@ -31,7 +32,7 @@ Sistem ValidIn mengadopsi struktur pengesahan resmi 4 pejabat berjenjang sesuai 
 | **2** | **Ketua Pelaksana** | **Emannuel Henji Pratama Putra**<br>(NPM. 2505060012) | Web & Mobile | &bull; Bertindak selaku penanggung jawab operasional kegiatan.<br>&bull; Menandatangani berkas permohonan resmi panitia.<br>&bull; Membubuhi Cap Panitia Pelaksana DigitalWave. |
 | **3** | **Ketua HIMATIF UNTIDAR** | **Naufal Miftakhul Siddiq**<br>(NPM. 2440506060) | Panel Web | &bull; Meninjau kepatuhan agenda terhadap program kerja ormawa.<br>&bull; Membubuhi paraf mengetahui Ketua Himpunan.<br>&bull; Membubuhi stempel resmi lingkaran ganda biru HIMATIF UNTIDAR. |
 | **4** | **Wakil Dekan FT UNTIDAR**<br>(Bidang Akademik & Kemahasiswaan) | **Dr. Sigit Iswahyudi, S.T., M.T.**<br>(NIP. 197510302021211005) | Panel Web | &bull; Menuliskan catatan disposisi resmi pejabat (instruksi satpam/sarpras).<br>&bull; Memberikan tanda tangan pengesahan akhir tingkat fakultas.<br>&bull; Membubuhi stempel resmi lingkaran merah Fakultas Teknik.<br>&bull; Mengaktifkan QR Code validasi untuk keamanan kampus. |
-| **5** | **Petugas Keamanan (Satpam) & Sarpras** | Unit Keamanan Kampus Tuguran UNTIDAR | Portal Publik Web (Tanpa Login) | &bull; Memindai QR Code surat pemohon untuk memeriksa keaslian izin.<br>&bull; Membaca instruksi disposisi Wadek FT (ruang yang boleh dibuka).<br>&bull; Mencetak kartu izin akses ruangan kegiatan. |
+| **5** | **Petugas Keamanan (Satpam) & Sarpras** | **Sutrisno**<br>(Unit Keamanan Kampus Tuguran) | Web Publik & Flutter Mobile | &bull; Memindai QR Code surat pemohon untuk memeriksa keaslian izin via Web atau Mobile Scanner.<br>&bull; Membaca instruksi disposisi Wadek FT (ruang yang boleh dibuka).<br>&bull; Mencatat log verifikasi keamanan & mencetak kartu izin akses ruangan kegiatan. |
 
 ---
 
@@ -73,24 +74,33 @@ stateDiagram-v2
 ```
 +-----------------------------------+       +-----------------------------------+
 |   Panitia (Sekretaris / Pelaksana)|       |     Ketua HIMATIF / Wadek FT      |
-|    (Flutter Mobile & Portal Web)  |       |   (Laravel Blade / Livewire Web)  |
+|    (Flutter Mobile & Portal Web)  |       |   (Modern Vanilla Academic Web)   |
 +-----------------+-----------------+       +-----------------+-----------------+
                   |                                           |
-                  | HTTPS / REST API                          | Web Session (SSO)
+                  | HTTPS / REST API                          | Web Client / REST API
                   v                                           v
 +-------------------------------------------------------------------------------+
-|                             Laravel Backend Service                           |
-|  - Auth & Role Management (Sanctum)                                           |
-|  - 4-Tier Hierarchical State Machine Controller                               |
-|  - Dual Emblem Letterhead & Matrix Signature Engine                           |
-|  - Handwritten-Style Disposition Injector (Instruksi Satpam)                  |
-|  - Cryptographic QR Code Tokenizer (UUID v4 / SHA-256 Digest)                 |
+|                       Nginx API Gateway (Port 8000)                           |
+|       - Reverse Proxy, CORS Management, & Public Rate Limiting                |
 +---------------------------------------+---------------------------------------+
                                         |
-                                        v
-                            +-----------------------+
-                            |     MySQL Database    |
-                            +-----------------------+
+    +-------------------+---------------+-------------------+-------------------+
+    |                   |                                   |                   |
+    v                   v                                   v                   v
++---------------+ +-------------------+             +---------------+   +---------------+
+|  Auth Service | |  Document Service |             | Notary Service|   | Verification  |
+|  (Port 8001)  | |   (Port 8002)     |             |  (Port 8003)  |   | (Port 8004)   |
+| - JWT & RBAC  | | - 5-Stage State   |             | - SHA-256     |   | - Fast Cache  |
+|   5 Peran     | |   Workflow Machine|             |   Integrity   |   |   Satpam Scan |
+|   UNTIDAR     | | - In-place Edit   |             | - QR Stamping |   |   < 50ms      |
++-------+-------+ +---------+---------+             +-------+-------+   +-------+-------+
+        |                   |                               |                   |
+        +-------------------+---------------+---------------+                   |
+                                            |                                   |
+                                            v                                   v
+                                +-----------------------+           +-------------------+
+                                |     MySQL Database    |           |    Redis Cache    |
+                                +-----------------------+           +-------------------+
 ```
 
 ---
@@ -147,22 +157,22 @@ ValidIn/
     ├── docker-compose.yml       # Orkestrasi container seluruh microservices & DB
     ├── gateway/                 # Nginx API Gateway (Port 8000)
     └── services/
-        ├── auth-service/        # Layanan Autentikasi & RBAC 4 Pejabat (Port 8001)
-        ├── document-service/    # Layanan Workflow & State Machine Surat (Port 8002)
+        ├── auth-service/        # Layanan Autentikasi & RBAC 5 Peran Termasuk Satpam (Port 8001)
+        ├── document-service/    # Layanan Workflow & State Machine Surat, Revisi & Hapus (Port 8002)
         ├── notary-service/      # Layanan Stempel Digital, SHA-256 & QR (Port 8003)
-        └── verification-service/# Layanan Publik Scan Satpam <50ms (Port 8004)
+        └── verification-service/# Layanan Publik Scan Satpam <50ms & Registrasi Token (Port 8004)
 ```
 
 ---
 
 ## 🛠️ Rencana Teknologi & Standar
 
-- **Microservices Gateway:** Nginx / Kong API Gateway (Port 8000).
-- **Backend Services:** Laravel 11 / Node.js Express Microservices (Auth, Document, Notary, Verification).
-- **Mobile Frontend:** Standalone Flutter 3.x (Dart), `flutter_pdfview`, `dio`, `qr_flutter`, `mobile_scanner`.
-- **Web Frontend:** Standalone Vanilla HTML5/CSS3/JS Institutional Academic Minimalism.
+- **Microservices Gateway:** Nginx API Gateway (Port 8000) dengan Reverse Proxy, CORS & Rate Limiting.
+- **Backend Services:** Node.js Express Microservices Decoupled Layer (Auth, Document, Notary, Verification).
+- **Mobile Frontend:** Standalone Flutter 3.x (Dart), `dio`, `qr_flutter`, `mobile_scanner`, `device_preview`.
+- **Web Frontend:** Standalone Vanilla HTML5/CSS3/JS Institutional Academic Minimalism (Desktop & Tablet).
 - **Database:** MySQL 8.x (Per-service database) & Redis (Cache token verifikasi satpam <50ms).
-- **Protokol Verifikasi:** UUID v4 Tokenization, SHA-256 Integrity Digest, & Stempel QR Code Notarial.
+- **Protokol Verifikasi:** Cryptographic UUID v4 Tokenization, SHA-256 Integrity Digest, & Stempel QR Code Notarial.
 - **Standar Format Surat:** Format Resmi Surat Peminjaman HIMATIF Fakultas Teknik UNTIDAR (Jalan Kapten Suparman 39 Magelang 56116).
 
 ---
@@ -171,7 +181,7 @@ ValidIn/
 
 Detail pembagian tugas, deliverable, dan matriks RACI tercatat pada [docs/TEAM_RESPONSIBILITIES.md](docs/TEAM_RESPONSIBILITIES.md).
 
-1. **Ketua Kelompok & System Analyst:** (Manajemen Proyek, Analisis Kebutuhan SRS, Wireframe UI/UX Figma, & State Machine Alur).
-2. **Backend Developer:** (REST API Laravel 11, Database MySQL, QR Generator & Stamping, Web Dashboard).
-3. **Mobile Developer:** (Aplikasi Android Flutter, Slicing UI, Integrasi API, In-App PDF Preview).
+1. **Ketua Kelompok & System Analyst:** (Manajemen Proyek, Analisis Kebutuhan SRS, Wireframe UI/UX, & State Machine Alur).
+2. **Backend Developer:** (RESTful Microservices, Database MySQL & Redis Cache, QR Generator & Stamping, API Gateway Nginx).
+3. **Mobile Developer:** (Aplikasi Android Flutter, Slicing UI, Integrasi API Gateway, Live QR Scanner Satpam).
 4. **QA Tester & Technical Writer:** (Skenario Pengujian UAT / Black Box, Koleksi Postman API, Notulensi, & Laporan Akhir).

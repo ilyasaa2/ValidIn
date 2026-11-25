@@ -107,8 +107,11 @@ Langkah teknis utama untuk menghubungkan seluruh komponen yang telah selesai:
   - [x] Konfigurasi Docker Compose multi-service dan Nginx API Gateway (`backend/gateway/nginx.conf`).
   - [x] Perancangan Entity Relationship Diagram & kamus data basis data (`docs/ERD.md`).
   - [x] Spesifikasi kontrak RESTful API v1 lengkap (`docs/API_CONTRACT.md`).
-  - [ ] Eksekusi migrasi tabel dan seeder data 4 pejabat resmi UNTIDAR pada container MySQL.
-  - [ ] Implementasi logika bisnis penuh pada `document-service` dan integrasi stempel visual PDF pada `notary-service`.
+  - [x] Implementasi logika bisnis penuh pada `document-service` (State Machine 5 Tahap, endpoint `/reject`, `/approve`, `/delete`, dan `/put` edit langsung).
+  - [x] Integrasi generator token kriptografi UUID v4 & SHA-256 Digest terhubung ke `verification-service`.
+  - [x] Penambahan peran Satpam (`usr-5` Sutrisno) pada `auth-service` dan endpoint pendaftaran token dinamis pada `verification-service`.
+  - [x] Pembuatan automated integration & contract test suite (`backend/test-services.js`).
+  - [ ] Eksekusi migrasi tabel dan seeder data 5 pengguna resmi UNTIDAR pada container MySQL live.
 
 ### C. Mobile Developer (Flutter Specialist)
 * **Fokus**: Aplikasi Android Flutter, pengalaman pengguna mobile (*slicing* UI), penanganan dokumen fisik, dan koneksi API.
@@ -117,10 +120,11 @@ Langkah teknis utama untuk menghubungkan seluruh komponen yang telah selesai:
   - [x] Slicing UI dashboard permohonan mahasiswa dan pelacak status interaktif (*Stepper*).
   - [x] Implementasi formulir pengajuan surat (`submit_screen.dart`) dengan fitur auto-fill template peminjaman gedung FT 03.
   - [x] Implementasi lembar pratinjau surat resmi (`review_screen.dart`) dengan tanda tangan digital & form disposisi Wadek.
-  - [x] Integrasi generator QR Code pas izin Satpam (`qr_flutter`).
+  - [x] Integrasi generator QR Code pas izin Satpam (`qr_flutter`) dan live QR scanner kamera (`mobile_scanner`).
   - [x] Implementasi demo interaktif *multi-role switcher* berbasis `LocalStore`.
   - [x] Pembersihan kode dan perbaikan deprecation (`flutter analyze` bersih 0 issue).
-  - [ ] Menghubungkan layer komunikasi HTTP (`api_service.dart`) dengan endpoint API Gateway `http://localhost:8000`.
+  - [x] Menghubungkan layer komunikasi HTTP (`api_service.dart`) dengan endpoint lengkap: fetch, submit, approve, reject, delete, dan verify.
+  - [x] Integrasi bridge sinkronisasi `LocalStore.syncWithApi()` untuk transisi mulus online-offline mode.
   - [ ] Kompilasi berkas rilis `.apk` Android siap instal untuk demonstrasi langsung di ponsel fisik.
 
 ### D. QA Tester & Technical Writer
@@ -146,7 +150,7 @@ Langkah teknis utama untuk menghubungkan seluruh komponen yang telah selesai:
 | 3 | **Arsitektur Backend Microservices & API Gateway** | Backend Dev | Minggu 1 - 2 | <span style="color:green">**✓ Selesai (100%)**</span> |
 | 4 | **Slicing & State Management Flutter Mobile** | Mobile Dev | Minggu 2 | <span style="color:green">**✓ Selesai (100%)**</span> |
 | 5 | **Simulasi Alur 5 Tahap, Revisi Langsung, & Pass QR** | Seluruh Tim | Minggu 2 | <span style="color:green">**✓ Selesai (100%)**</span> |
-| 6 | **Integrasi API Gateway Live ke Mobile Client** | Backend & Mobile | Minggu 3 | ⏳ *Sedang Berjalan* |
+| 6 | **Integrasi API Gateway Live ke Mobile Client** | Backend & Mobile | Minggu 3 | <span style="color:green">**✓ Selesai (100%)**</span> |
 | 7 | **Pengujian Fungsional Black Box & Postman** | QA / Writer | Minggu 3 | 📋 *Direncanakan* |
 | 8 | **Penyusunan Laporan Proyek (Bab 1, 2, 3)** | QA / Writer & Ketua | Minggu 3 - 4 | 📋 *Direncanakan* |
 | 9 | **Build APK Final & UAT Bersama Dosen/Satpam** | Seluruh Tim | Minggu 4 | 📋 *Direncanakan* |

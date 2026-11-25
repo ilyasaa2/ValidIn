@@ -379,6 +379,22 @@ function getUserProfileByRole(role) {
         stampColor: '#dc2626',
         dutyDesc: 'Otoritas perizinan fasilitas kampus, penulisan catatan disposisi Satpam, pengesahan akhir, dan penerbitan QR Code.'
       };
+    case 'satpam':
+      return {
+        roleKey: 'satpam',
+        roleLabel: 'Petugas Satpam / Keamanan FT',
+        name: 'Sutrisno',
+        idNum: 'SAT-UNTIDAR-09',
+        title: 'Petugas Keamanan Kampus FT UNTIDAR',
+        org: 'Unit Keamanan Kampus Tuguran UNTIDAR',
+        dept: 'Pos Jaga Keamanan Gedung FT 03',
+        email: 'keamanan.ft@untidar.ac.id',
+        signatureText: 'Sutrisno',
+        initials: 'ST',
+        stampName: 'LOG VERIFIKASI KEAMANAN POS FT 03',
+        stampColor: '#374151',
+        dutyDesc: 'Memindai QR Code izin resmi, membaca instruksi disposisi Wadek FT, dan memfasilitasi akses ruangan kegiatan.'
+      };
     default:
       return {
         roleKey: 'sekretaris',
@@ -436,6 +452,13 @@ function renderHeader(activePage = 'dashboard') {
       <a href="profile.html" class="nav-link ${activePage === 'profile' ? 'active' : ''}">Segel & Otoritas Wadek</a>
       <a href="verify.html" class="nav-link ${activePage === 'verify' ? 'active' : ''}">Cek QR Validasi</a>
     `;
+  } else if (currentRole === 'satpam') {
+    navItems = `
+      <a href="verify.html" class="nav-link ${activePage === 'verify' ? 'active' : ''}">★ Pindai QR Satpam</a>
+      <a href="index.html" class="nav-link ${activePage === 'dashboard' ? 'active' : ''}">Daftar Izin Disahkan</a>
+      <a href="archive.html" class="nav-link ${activePage === 'archive' ? 'active' : ''}">Buku Tamu / Register</a>
+      <a href="profile.html" class="nav-link ${activePage === 'profile' ? 'active' : ''}">Profil Petugas</a>
+    `;
   }
 
   headerElem.innerHTML = `
@@ -469,6 +492,7 @@ function renderHeader(activePage = 'dashboard') {
             <option value="ketua_pelaksana" ${currentRole === 'ketua_pelaksana' ? 'selected' : ''}>Emannuel Henji Pratama Putra &bull; Ketua Pelaksana (NPM. 2505060012)</option>
             <option value="ketua_himatif" ${currentRole === 'ketua_himatif' ? 'selected' : ''}>Naufal Miftakhul Siddiq &bull; Ketua HIMATIF (NPM. 2440506060)</option>
             <option value="wadek" ${currentRole === 'wadek' ? 'selected' : ''}>Dr. Sigit Iswahyudi, S.T., M.T. &bull; Wakil Dekan FT (NIP. 197510302021211005)</option>
+            <option value="satpam" ${currentRole === 'satpam' ? 'selected' : ''}>Sutrisno &bull; Petugas Keamanan FT (SAT-UNTIDAR-09)</option>
           </select>
         </div>
       </div>

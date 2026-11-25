@@ -2,12 +2,13 @@ import 'package:dio/dio.dart';
 import '../models/letter_document.dart';
 
 class ApiService {
-  // Point to Microservices API Gateway
-  static const String baseUrl = 'http://10.0.2.2:8000/api/v1'; // 10.0.2.2 for Android Emulator, or localhost
+  // Point to Microservices API Gateway (Port 8000)
+  // 10.0.2.2 for Android Emulator, 127.0.0.1 / localhost for desktop/web
+  static const String baseUrl = 'http://10.0.2.2:8000/api/v1';
   final Dio _dio = Dio(BaseOptions(
     baseUrl: baseUrl,
-    connectTimeout: const Duration(seconds: 5),
-    receiveTimeout: const Duration(seconds: 5),
+    connectTimeout: const Duration(seconds: 4),
+    receiveTimeout: const Duration(seconds: 4),
     headers: {
       'Accept': 'application/json',
       'Content-Type': 'application/json',
@@ -46,14 +47,16 @@ class ApiService {
       eventTime: '08.00 - 15.00 WIB',
       submitterName: 'Emannuel Henji Pratama Putra',
       contactPerson: '+62 851-8470-9553 (Ilyasa)',
-      status: 'menunggu_ketua',
-      qrToken: 'f1029384-a829-4109-8472-918237465019',
+      status: 'menunggu_pembina',
+      qrToken: '3c71a99b-f722-4882-a901-b208941bc391',
       dispositionNote: '',
-      secretaryApproval: ApprovalStage(by: 'Hanif Abdillah Alatas', npmOrNip: '2420506041', at: '24 Sep 2026'),
-      pelaksanaApproval: ApprovalStage(by: 'Emannuel Henji Pratama Putra', npmOrNip: '2505060012', at: '24 Sep 2026'),
+      secretaryApproval: ApprovalStage(by: 'Hanif Abdillah Alatas', npmOrNip: '2420506041', at: '18 Sep 2026'),
+      pelaksanaApproval: ApprovalStage(by: 'Emannuel Henji Pratama Putra', npmOrNip: '2505060012', at: '18 Sep 2026'),
+      ketuaApproval: ApprovalStage(by: 'Naufal Miftakhul Siddiq', npmOrNip: '2440506060', at: '19 Sep 2026'),
     ),
   ];
 
+  // 1. Fetch all documents
   Future<List<LetterDocument>> fetchDocuments() async {
     try {
       final res = await _dio.get('/documents');
@@ -68,6 +71,7 @@ class ApiService {
     return _mockDocs;
   }
 
+  // 2. Public QR Verification (<50ms Satpam Service)
   Future<LetterDocument?> verifyQrToken(String token) async {
     try {
       final res = await _dio.get('/verification/$token');
@@ -83,32 +87,86 @@ class ApiService {
     return null;
   }
 
-  Future<bool> submitDocument(Map<String, dynamic> payload) async {
+  // 3. Submit new document
+  Future<LetterDocument?> submitDocument(Map<String, dynamic> payload) async {
     try {
       final res = await _dio.post('/documents', data: payload);
-      return res.statusCode == 201;
+      if (res.statusCode == 201 && res.data['data'] != null) {
+        return LetterDocument.fromJson(res.data['data']);
+      }
     } catch (_) {
       // Add to local mock
-      _mockDocs.insert(
-        0,
-        LetterDocument(
-          id: 'DOC-M-${DateTime.now().millisecondsSinceEpoch}',
-          regNumber: '${100 + _mockDocs.length}/E/PM/HIMATIF/UNTIDAR/X/2026',
-          title: 'Surat Permohonan Izin ${payload['location']}',
-          type: 'Peminjaman Fasilitas Kampus',
-          eventName: payload['eventName'] ?? '',
-          location: payload['location'] ?? '',
-          eventDate: payload['eventDate'] ?? '',
-          eventTime: payload['eventTime'] ?? '',
-          submitterName: 'Emannuel Henji Pratama Putra',
-          contactPerson: payload['contactPerson'] ?? '',
-          status: 'menunggu_pelaksana',
-          qrToken: 'm-qr-${DateTime.now().millisecondsSinceEpoch}',
-          dispositionNote: '',
-          secretaryApproval: ApprovalStage(by: 'Hanif Abdillah Alatas', npmOrNip: '2420506041', at: 'Hari ini'),
-        ),
+      final newDoc = LetterDocument(
+        id: 'DOC-M-${DateTime.now().millisecondsSinceEpoch}',
+        regNumber: '${100 + _mockDocs.length}/E/PM/HIMATIF/UNTIDAR/X/2026',
+        title: payload['title'] ?? 'Surat Permohonan Izin ${payload['location']}',
+        type: payload['type'] ?? 'Peminjaman Fasilitas Kampus',
+        eventName: payload['eventName'] ?? '',
+        location: payload['location'] ?? '',
+        eventDate: payload['eventDate'] ?? '',
+        eventTime: payload['eventTime'] ?? '',
+        submitterName: 'Emannuel Henji Pratama Putra',
+        contactPerson: payload['contactPerson'] ?? '',
+        status: 'menunggu_pelaksana',
+        qrToken: '',
+        dispositionNote: '',
+        secretaryApproval: ApprovalStage(by: 'Hanif Abdillah Alatas', npmOrNip: '2420506041', at: 'Hari ini'),
       );
+      _mockDocs.insert(0, newDoc);
+      return newDoc;
+    }
+    return null;
+  }
+
+  // 4. Approve document (State Machine)
+  Future<LetterDocument?> approveDocument(String id, String role, {String? dispositionNote}) async {
+    try {
+      final res = await _dio.post('/documents/$id/approve', data: {
+        'role': role,
+        'dispositionNote': dispositionNote,
+      });
+      if (res.statusCode == 200 && res.data['data'] != null) {
+        return LetterDocument.fromJson(res.data['data']);
+      }
+    } catch (_) {
+      // Offline fallback handling handled in LocalStore
+    }
+    return null;
+  }
+
+  // 5. Reject / Revise document
+  Future<LetterDocument?> rejectDocument(String id, String role, String reason) async {
+    try {
+      final res = await _dio.post('/documents/$id/reject', data: {
+        'role': role,
+        'reason': reason,
+      });
+      if (res.statusCode == 200 && res.data['data'] != null) {
+        return LetterDocument.fromJson(res.data['data']);
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  // 6. Delete document
+  Future<bool> deleteDocument(String id) async {
+    try {
+      final res = await _dio.delete('/documents/$id');
+      return res.statusCode == 200;
+    } catch (_) {
+      _mockDocs.removeWhere((d) => d.id == id);
       return true;
     }
+  }
+
+  // 7. Update / In-place edit document
+  Future<LetterDocument?> updateDocument(String id, Map<String, dynamic> data) async {
+    try {
+      final res = await _dio.put('/documents/$id', data: data);
+      if (res.statusCode == 200 && res.data['data'] != null) {
+        return LetterDocument.fromJson(res.data['data']);
+      }
+    } catch (_) {}
+    return null;
   }
 }

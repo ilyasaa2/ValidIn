@@ -68,6 +68,14 @@
               <div style="font-size: 0.72rem; color: var(--text-secondary);">Wakil Dekan Bid. Akademik & Kemahasiswaan FT &bull; NIP. 197510302021211005</div>
             </div>
           </button>
+
+          <button class="btn btn-outline btn-sm" style="text-align: left; justify-content: flex-start; padding: 10px 14px;" onclick="loginAs('satpam')">
+            <span style="display: inline-block; width: 26px; height: 26px; border-radius: 4px; background: #374151; color: white; text-align: center; line-height: 26px; font-weight: 800; font-size: 0.75rem; margin-right: 8px;">ST</span>
+            <div>
+              <div style="font-weight: 800; color: var(--navy-900);">Sutrisno</div>
+              <div style="font-size: 0.72rem; color: var(--text-secondary);">Petugas Keamanan Kampus FT UNTIDAR &bull; SAT-UNTIDAR-09</div>
+            </div>
+          </button>
         </div>
       </div>
     </div>
@@ -88,6 +96,8 @@
         loginAs('ketua_himatif');
       } else if (idVal.includes('2505')) {
         loginAs('ketua_pelaksana');
+      } else if (idVal.toUpperCase().includes('SAT') || idVal.toLowerCase().includes('satpam')) {
+        loginAs('satpam');
       } else {
         loginAs('sekretaris');
       }

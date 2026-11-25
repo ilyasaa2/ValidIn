@@ -1,0 +1,10 @@
+{
+  "name": "validin-backend-suite",
+  "version": "1.0.0",
+  "description": "ValidIn UNTIDAR - Backend Microservices Architecture",
+  "scripts": {
+    "test": "node test-services.js"
+  },
+  "author": "Tim Pengembang ValidIn UNTIDAR",
+  "license": "ISC"
+}
