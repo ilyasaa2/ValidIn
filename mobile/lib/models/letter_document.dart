@@ -8,16 +8,16 @@ class ApprovalStage {
   factory ApprovalStage.fromJson(Map<String, dynamic> json) {
     return ApprovalStage(
       by: json['by'] ?? '',
-      npmOrNip: json['npm'] ?? json['nip'] ?? '',
+      npmOrNip: json['npmOrNip'] ?? json['npm'] ?? json['nip'] ?? '',
       at: json['at'] ?? '',
     );
   }
 
   Map<String, dynamic> toJson() => {
-    'by': by,
-    'npmOrNip': npmOrNip,
-    'at': at,
-  };
+        'by': by,
+        'npmOrNip': npmOrNip,
+        'at': at,
+      };
 }
 
 class LetterDocument {
@@ -30,10 +30,18 @@ class LetterDocument {
   final String eventDate;
   final String eventTime;
   final String submitterName;
+  final String submitterNim;
+  final String secretaryName;
+  final String secretaryNim;
+  final String borrowedItems;
+  final String destination;
   final String contactPerson;
-  final String status; // 'menunggu_pelaksana', 'menunggu_ketua', 'disetujui', 'perlu_revisi'
+  final String status; // 'menunggu_sekretaris', 'menunggu_pelaksana', 'menunggu_ketua', 'menunggu_pembina', 'disetujui', 'revisi'
   final String qrToken;
   final String dispositionNote;
+  final String revisionNotes;
+  final String attachmentName;
+  final int? attachmentSizeBytes;
   final ApprovalStage? secretaryApproval;
   final ApprovalStage? pelaksanaApproval;
   final ApprovalStage? ketuaApproval;
@@ -49,10 +57,18 @@ class LetterDocument {
     required this.eventDate,
     required this.eventTime,
     required this.submitterName,
+    this.submitterNim = '2505060012',
+    this.secretaryName = 'Hanif Abdillah Alatas',
+    this.secretaryNim = '2420506041',
+    this.borrowedItems = '',
+    this.destination = 'Yth. Dekan Fakultas Teknik di Universitas Tidar',
     required this.contactPerson,
     required this.status,
     required this.qrToken,
     required this.dispositionNote,
+    this.revisionNotes = '',
+    this.attachmentName = 'surat_permohonan_digitalwave_2026.pdf',
+    this.attachmentSizeBytes,
     this.secretaryApproval,
     this.pelaksanaApproval,
     this.ketuaApproval,
@@ -60,6 +76,7 @@ class LetterDocument {
   });
 
   bool get isApproved => status == 'disetujui';
+  bool get isRevision => status == 'revisi' || status == 'perlu_revisi';
 
   LetterDocument copyWith({
     String? id,
@@ -71,14 +88,26 @@ class LetterDocument {
     String? eventDate,
     String? eventTime,
     String? submitterName,
+    String? submitterNim,
+    String? secretaryName,
+    String? secretaryNim,
+    String? borrowedItems,
+    String? destination,
     String? contactPerson,
     String? status,
     String? qrToken,
     String? dispositionNote,
+    String? revisionNotes,
+    String? attachmentName,
+    int? attachmentSizeBytes,
     ApprovalStage? secretaryApproval,
+    bool clearSecretaryApproval = false,
     ApprovalStage? pelaksanaApproval,
+    bool clearPelaksanaApproval = false,
     ApprovalStage? ketuaApproval,
+    bool clearKetuaApproval = false,
     ApprovalStage? pembinaApproval,
+    bool clearPembinaApproval = false,
   }) {
     return LetterDocument(
       id: id ?? this.id,
@@ -90,16 +119,59 @@ class LetterDocument {
       eventDate: eventDate ?? this.eventDate,
       eventTime: eventTime ?? this.eventTime,
       submitterName: submitterName ?? this.submitterName,
+      submitterNim: submitterNim ?? this.submitterNim,
+      secretaryName: secretaryName ?? this.secretaryName,
+      secretaryNim: secretaryNim ?? this.secretaryNim,
+      borrowedItems: borrowedItems ?? this.borrowedItems,
+      destination: destination ?? this.destination,
       contactPerson: contactPerson ?? this.contactPerson,
       status: status ?? this.status,
       qrToken: qrToken ?? this.qrToken,
       dispositionNote: dispositionNote ?? this.dispositionNote,
-      secretaryApproval: secretaryApproval ?? this.secretaryApproval,
-      pelaksanaApproval: pelaksanaApproval ?? this.pelaksanaApproval,
-      ketuaApproval: ketuaApproval ?? this.ketuaApproval,
-      pembinaApproval: pembinaApproval ?? this.pembinaApproval,
+      revisionNotes: revisionNotes ?? this.revisionNotes,
+      attachmentName: attachmentName ?? this.attachmentName,
+      attachmentSizeBytes: attachmentSizeBytes ?? this.attachmentSizeBytes,
+      secretaryApproval: clearSecretaryApproval
+          ? null
+          : (secretaryApproval ?? this.secretaryApproval),
+      pelaksanaApproval: clearPelaksanaApproval
+          ? null
+          : (pelaksanaApproval ?? this.pelaksanaApproval),
+      ketuaApproval:
+          clearKetuaApproval ? null : (ketuaApproval ?? this.ketuaApproval),
+      pembinaApproval: clearPembinaApproval
+          ? null
+          : (pembinaApproval ?? this.pembinaApproval),
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'regNumber': regNumber,
+        'title': title,
+        'type': type,
+        'eventName': eventName,
+        'location': location,
+        'eventDate': eventDate,
+        'eventTime': eventTime,
+        'submitterName': submitterName,
+        'submitterNim': submitterNim,
+        'secretaryName': secretaryName,
+        'secretaryNim': secretaryNim,
+        'borrowedItems': borrowedItems,
+        'destination': destination,
+        'contactPerson': contactPerson,
+        'status': status,
+        'qrToken': qrToken,
+        'dispositionNote': dispositionNote,
+        'revisionNotes': revisionNotes,
+        'attachmentName': attachmentName,
+        'attachmentSizeBytes': attachmentSizeBytes,
+        'secretaryApproval': secretaryApproval?.toJson(),
+        'pelaksanaApproval': pelaksanaApproval?.toJson(),
+        'ketuaApproval': ketuaApproval?.toJson(),
+        'pembinaApproval': pembinaApproval?.toJson(),
+      };
 
   factory LetterDocument.fromJson(Map<String, dynamic> json) {
     return LetterDocument(
@@ -112,21 +184,35 @@ class LetterDocument {
       eventDate: json['eventDate'] ?? '',
       eventTime: json['eventTime'] ?? '',
       submitterName: json['submitterName'] ?? '',
+      submitterNim: json['submitterNim'] ?? '2505060012',
+      secretaryName: json['secretaryName'] ?? 'Hanif Abdillah Alatas',
+      secretaryNim: json['secretaryNim'] ?? '2420506041',
+      borrowedItems: json['borrowedItems'] ?? '',
+      destination:
+          json['destination'] ?? 'Yth. Dekan Fakultas Teknik di Universitas Tidar',
       contactPerson: json['contactPerson'] ?? '',
       status: json['status'] ?? 'menunggu_pelaksana',
       qrToken: json['qrToken'] ?? '',
       dispositionNote: json['dispositionNote'] ?? '',
+      revisionNotes: json['revisionNotes'] ?? '',
+      attachmentName:
+          json['attachmentName'] ?? 'surat_permohonan_digitalwave_2026.pdf',
+      attachmentSizeBytes: json['attachmentSizeBytes'] as int?,
       secretaryApproval: json['secretaryApproval'] != null
-          ? ApprovalStage.fromJson(json['secretaryApproval'])
+          ? ApprovalStage.fromJson(
+              Map<String, dynamic>.from(json['secretaryApproval']))
           : null,
       pelaksanaApproval: json['pelaksanaApproval'] != null
-          ? ApprovalStage.fromJson(json['pelaksanaApproval'])
+          ? ApprovalStage.fromJson(
+              Map<String, dynamic>.from(json['pelaksanaApproval']))
           : null,
       ketuaApproval: json['ketuaApproval'] != null
-          ? ApprovalStage.fromJson(json['ketuaApproval'])
+          ? ApprovalStage.fromJson(
+              Map<String, dynamic>.from(json['ketuaApproval']))
           : null,
       pembinaApproval: json['pembinaApproval'] != null
-          ? ApprovalStage.fromJson(json['pembinaApproval'])
+          ? ApprovalStage.fromJson(
+              Map<String, dynamic>.from(json['pembinaApproval']))
           : null,
     );
   }

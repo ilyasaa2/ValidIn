@@ -34,24 +34,26 @@ class _ReviewScreenState extends State<ReviewScreen> {
 
   // ── Actions ──────────────────────────────────────────────────────────────
 
-  void _signAsSekretaris() {
-    final updated = _doc.copyWith(
+  Future<void> _signAsSekretaris() async {
+    final localUpdated = _doc.copyWith(
       secretaryApproval: ApprovalStage(
         by: 'Hanif Abdillah Alatas',
         npmOrNip: '2420506041',
         at: _currentIndonesianDate(),
       ),
       status: 'menunggu_pelaksana',
+      revisionNotes: '',
     );
-    widget.store.updateDoc(updated);
+    final updated = await widget.store.approveDoc(localUpdated, 'sekretaris');
+    if (!mounted) return;
     setState(() => _doc = updated);
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Paraf Sekretaris berhasil dibubuhkan!')),
     );
   }
 
-  void _signAsPelaksana() {
-    final updated = _doc.copyWith(
+  Future<void> _signAsPelaksana() async {
+    final localUpdated = _doc.copyWith(
       pelaksanaApproval: ApprovalStage(
         by: 'Emannuel Henji Pratama Putra',
         npmOrNip: '2505060012',
@@ -59,7 +61,9 @@ class _ReviewScreenState extends State<ReviewScreen> {
       ),
       status: 'menunggu_ketua',
     );
-    widget.store.updateDoc(updated);
+    final updated =
+        await widget.store.approveDoc(localUpdated, 'ketua_pelaksana');
+    if (!mounted) return;
     setState(() => _doc = updated);
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
@@ -68,8 +72,8 @@ class _ReviewScreenState extends State<ReviewScreen> {
     );
   }
 
-  void _approveAsKetuaHimatif() {
-    final updated = _doc.copyWith(
+  Future<void> _approveAsKetuaHimatif() async {
+    final localUpdated = _doc.copyWith(
       ketuaApproval: ApprovalStage(
         by: 'Naufal Miftakhul Siddiq',
         npmOrNip: '2440506060',
@@ -77,7 +81,9 @@ class _ReviewScreenState extends State<ReviewScreen> {
       ),
       status: 'menunggu_pembina',
     );
-    widget.store.updateDoc(updated);
+    final updated =
+        await widget.store.approveDoc(localUpdated, 'ketua_himatif');
+    if (!mounted) return;
     setState(() => _doc = updated);
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
@@ -89,8 +95,8 @@ class _ReviewScreenState extends State<ReviewScreen> {
     showDialog(
       context: context,
       builder: (_) => _DispositionModal(
-        onConfirm: (note) {
-          final updated = _doc.copyWith(
+        onConfirm: (note) async {
+          final localUpdated = _doc.copyWith(
             pembinaApproval: ApprovalStage(
               by: 'Dr. Sigit Iswahyudi, S.T., M.T.',
               npmOrNip: '197510302021211005',
@@ -99,12 +105,86 @@ class _ReviewScreenState extends State<ReviewScreen> {
             dispositionNote: note,
             status: 'disetujui',
           );
-          widget.store.updateDoc(updated);
+          final updated = await widget.store.approveDoc(
+            localUpdated,
+            'wadek',
+            dispositionNote: note,
+          );
+          if (!mounted) return;
           setState(() => _doc = updated);
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
                 content:
                     Text('Disposisi Wadek disimpan & QR Code diterbitkan!')),
+          );
+        },
+      ),
+    );
+  }
+
+  void _openRevisionRequestModal() {
+    showDialog(
+      context: context,
+      builder: (_) => _RevisionRequestModal(
+        onConfirm: (reason) async {
+          final localUpdated = _doc.copyWith(
+            status: 'revisi',
+            revisionNotes: reason,
+          );
+          final updated = await widget.store.rejectDoc(
+            localUpdated,
+            widget.store.currentRole,
+            reason,
+          );
+          if (!mounted) return;
+          setState(() => _doc = updated);
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content:
+                  Text('Surat dikembalikan ke Sekretaris Panitia untuk revisi.'),
+              backgroundColor: Color(0xFFB45309),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  void _openEditRevisionModal() {
+    showDialog(
+      context: context,
+      builder: (_) => _EditRevisionModal(
+        doc: _doc,
+        onSave: (editedFields) async {
+          final localUpdated = _doc.copyWith(
+            title: editedFields['title'],
+            eventName: editedFields['eventName'],
+            location: editedFields['location'],
+            eventDate: editedFields['eventDate'],
+            eventTime: editedFields['eventTime'],
+            contactPerson: editedFields['contactPerson'],
+            status: 'menunggu_pelaksana',
+            revisionNotes: '',
+            secretaryApproval: ApprovalStage(
+              by: _doc.secretaryName,
+              npmOrNip: _doc.secretaryNim,
+              at: '${_currentIndonesianDate()} (Revisi)',
+            ),
+            clearPelaksanaApproval: true,
+            clearKetuaApproval: true,
+            clearPembinaApproval: true,
+            dispositionNote: '',
+          );
+          final updated =
+              await widget.store.editDoc(localUpdated, editedFields);
+          if (!mounted) return;
+          setState(() => _doc = updated);
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                  '✓ Berkas diperbaiki & diajukan ulang ke Ketua Pelaksana!'),
+              backgroundColor: AppTheme.sealGreen,
+            ),
           );
         },
       ),
@@ -124,8 +204,9 @@ class _ReviewScreenState extends State<ReviewScreen> {
             child: const Text('Batal'),
           ),
           ElevatedButton(
-            onPressed: () {
-              widget.store.deleteDoc(_doc.id);
+            onPressed: () async {
+              await widget.store.deleteDocRemoteOrLocal(_doc.id);
+              if (!ctx.mounted || !mounted) return;
               Navigator.pop(ctx);
               Navigator.pop(context, true);
               ScaffoldMessenger.of(context).showSnackBar(
@@ -195,9 +276,25 @@ class _ReviewScreenState extends State<ReviewScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               child: Column(
                 children: [
+                  // ── Revision Banner (if returned for revision) ──
+                  if (_doc.isRevision) ...[
+                    _RevisionCalloutCard(
+                      notes: _doc.revisionNotes,
+                      canEdit: role == 'sekretaris',
+                      onEdit: _openEditRevisionModal,
+                    ),
+                    const SizedBox(height: 14),
+                  ],
+
                   // ── Surat Fisik (Official Paper) ──
                   _OfficialPaperCard(doc: _doc),
                   const SizedBox(height: 14),
+
+                  // ── Attachment Info ──
+                  if (_doc.attachmentName.isNotEmpty) ...[
+                    _AttachmentInfoCard(doc: _doc),
+                    const SizedBox(height: 14),
+                  ],
 
                   // ── Audit Trail ──
                   _AuditTrailCard(doc: _doc),
@@ -211,6 +308,8 @@ class _ReviewScreenState extends State<ReviewScreen> {
                     onSignPelaksana: _signAsPelaksana,
                     onApproveKetua: _approveAsKetuaHimatif,
                     onOpenDisposition: _openDispositionModal,
+                    onRequestRevision: _openRevisionRequestModal,
+                    onEditRevision: _openEditRevisionModal,
                     onDelete: _confirmDelete,
                   ),
                   const SizedBox(height: 24),
@@ -904,6 +1003,8 @@ class _ActionPanel extends StatelessWidget {
   final VoidCallback onSignPelaksana;
   final VoidCallback onApproveKetua;
   final VoidCallback onOpenDisposition;
+  final VoidCallback onRequestRevision;
+  final VoidCallback onEditRevision;
   final VoidCallback onDelete;
 
   const _ActionPanel({
@@ -913,6 +1014,8 @@ class _ActionPanel extends StatelessWidget {
     required this.onSignPelaksana,
     required this.onApproveKetua,
     required this.onOpenDisposition,
+    required this.onRequestRevision,
+    required this.onEditRevision,
     required this.onDelete,
   });
 
@@ -958,6 +1061,23 @@ class _ActionPanel extends StatelessWidget {
   }
 
   Widget _buildActions(BuildContext context) {
+    if (doc.isRevision) {
+      if (role == 'sekretaris') {
+        return Column(
+          children: [
+            _actionBtn('✏️ Perbaiki & Ajukan Ulang Surat',
+                const Color(0xFFD97706), onEditRevision),
+            const SizedBox(height: 6),
+            const Text(
+                'Setelah diperbaiki, surat akan diajukan ulang ke Ketua Pelaksana.',
+                style: TextStyle(fontSize: 10, color: AppTheme.textSecondary)),
+          ],
+        );
+      }
+      return _pendingInfo(
+          'Surat sedang dikembalikan ke Sekretaris Panitia untuk perbaikan data.');
+    }
+
     if (role == 'sekretaris') {
       if (doc.secretaryApproval == null) {
         return Column(
@@ -981,6 +1101,8 @@ class _ActionPanel extends StatelessWidget {
           children: [
             _actionBtn('Tandatangani & Bubuhi Cap Panitia',
                 const Color(0xFF2563EB), onSignPelaksana),
+            const SizedBox(height: 8),
+            _revisionBtn(onRequestRevision),
             const SizedBox(height: 6),
             const Text(
                 'Anda memberikan persetujuan operasional sebelum diajukan ke Ketua HIMATIF.',
@@ -998,6 +1120,8 @@ class _ActionPanel extends StatelessWidget {
           children: [
             _actionBtn('Beri Paraf & Cap HIMATIF UNTIDAR',
                 const Color(0xFF1D4ED8), onApproveKetua),
+            const SizedBox(height: 8),
+            _revisionBtn(onRequestRevision),
           ],
         );
       }
@@ -1015,6 +1139,8 @@ class _ActionPanel extends StatelessWidget {
           children: [
             _actionBtn('Tulis Disposisi & Sahkan QR Code', AppTheme.sealGreen,
                 onOpenDisposition),
+            const SizedBox(height: 8),
+            _revisionBtn(onRequestRevision),
             const SizedBox(height: 6),
             const Text(
                 'Pengesahan Anda akan mengaktifkan QR Code resmi untuk Petugas Satpam.',
@@ -1031,6 +1157,27 @@ class _ActionPanel extends StatelessWidget {
     }
 
     return _pendingInfo('Tidak ada tindakan tersedia untuk akun ini.');
+  }
+
+  Widget _revisionBtn(VoidCallback onTap) {
+    return SizedBox(
+      width: double.infinity,
+      height: 40,
+      child: OutlinedButton.icon(
+        onPressed: onTap,
+        icon: const Icon(Icons.edit_note, size: 17, color: AppTheme.sealAmber),
+        label: const Text('Kembalikan untuk Revisi',
+            style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: AppTheme.sealAmber)),
+        style: OutlinedButton.styleFrom(
+          side: const BorderSide(color: AppTheme.sealAmberBorder),
+          backgroundColor: AppTheme.sealAmberBg,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+        ),
+      ),
+    );
   }
 
   Widget _actionBtn(String label, Color color, VoidCallback onTap) {
@@ -1091,7 +1238,7 @@ class _StatusBadge extends StatelessWidget {
     if (status == 'disetujui') {
       return _badge('✓ Disahkan', AppTheme.sealGreen, AppTheme.sealGreenBg,
           AppTheme.sealGreenBorder);
-    } else if (status == 'perlu_revisi') {
+    } else if (status == 'revisi' || status == 'perlu_revisi') {
       return _badge('⚠ Revisi', AppTheme.sealAmber, AppTheme.sealAmberBg,
           AppTheme.sealAmberBorder);
     }
@@ -1225,6 +1372,328 @@ class _DispositionModalState extends State<_DispositionModal> {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+// ── Revision Banner, Attachment Card, & Revision Modals ─────────────────────
+
+class _RevisionCalloutCard extends StatelessWidget {
+  final String notes;
+  final bool canEdit;
+  final VoidCallback onEdit;
+
+  const _RevisionCalloutCard({
+    required this.notes,
+    required this.canEdit,
+    required this.onEdit,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppTheme.sealAmberBg,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: AppTheme.sealAmberBorder, width: 1.5),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Icon(Icons.warning_amber_rounded,
+                  size: 18, color: AppTheme.sealAmber),
+              SizedBox(width: 6),
+              Text('BERKAS DIKEMBALIKAN UNTUK REVISI',
+                  style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w900,
+                      color: AppTheme.sealAmber)),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            notes.isNotEmpty
+                ? notes
+                : 'Harap periksa kembali rincian surat permohonan dan ajukan ulang.',
+            style: const TextStyle(
+                fontSize: 12, color: Color(0xFF78350F), height: 1.4),
+          ),
+          if (canEdit) ...[
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: onEdit,
+                icon: const Icon(Icons.edit, size: 15),
+                label: const Text('Perbaiki Surat Sekarang',
+                    style:
+                        TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.sealAmber,
+                  foregroundColor: Colors.white,
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _AttachmentInfoCard extends StatelessWidget {
+  final LetterDocument doc;
+  const _AttachmentInfoCard({required this.doc});
+
+  @override
+  Widget build(BuildContext context) {
+    final sizeLabel = doc.attachmentSizeBytes != null
+        ? (doc.attachmentSizeBytes! >= 1024 * 1024
+            ? '${(doc.attachmentSizeBytes! / (1024 * 1024)).toStringAsFixed(1)} MB'
+            : '${(doc.attachmentSizeBytes! / 1024).round()} KB')
+        : '1.4 MB';
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFEF2F2),
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: const Color(0xFFFECACA)),
+              ),
+              child: const Icon(Icons.picture_as_pdf,
+                  size: 18, color: Color(0xFFDC2626)),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('LAMPIRAN BERKAS PDF RESMI',
+                      style: TextStyle(
+                          fontSize: 9,
+                          fontWeight: FontWeight.w800,
+                          color: AppTheme.textTertiary)),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${doc.attachmentName} ($sizeLabel)',
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        fontSize: 11,
+                        fontFamily: 'monospace',
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.navy900),
+                  ),
+                ],
+              ),
+            ),
+            const Icon(Icons.verified, size: 16, color: AppTheme.sealGreen),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RevisionRequestModal extends StatefulWidget {
+  final void Function(String) onConfirm;
+  const _RevisionRequestModal({required this.onConfirm});
+
+  @override
+  State<_RevisionRequestModal> createState() => _RevisionRequestModalState();
+}
+
+class _RevisionRequestModalState extends State<_RevisionRequestModal> {
+  final _ctrl = TextEditingController(
+    text:
+        'Mohon lengkapi surat pengantar proposal dan rincian penanggung jawab ruangan.',
+  );
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 480),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Kembalikan Surat untuk Revisi',
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 4),
+              const Text(
+                'Tuliskan catatan perbaikan agar Sekretaris Panitia dapat memperbarui data surat tanpa mengulang dari awal.',
+                style: TextStyle(fontSize: 11, color: AppTheme.textSecondary),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _ctrl,
+                maxLines: 3,
+                decoration: const InputDecoration(
+                  labelText: 'Catatan Perbaikan:',
+                  border: OutlineInputBorder(),
+                  contentPadding:
+                      EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                ),
+                style: const TextStyle(fontSize: 12),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('Batal'),
+                  ),
+                  const SizedBox(width: 8),
+                  ElevatedButton(
+                    onPressed: () {
+                      final reason = _ctrl.text.trim();
+                      if (reason.isEmpty) return;
+                      widget.onConfirm(reason);
+                      Navigator.pop(context);
+                    },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.sealAmber,
+                      foregroundColor: Colors.white,
+                    ),
+                    child: const Text('Kirim Permintaan Revisi'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _EditRevisionModal extends StatefulWidget {
+  final LetterDocument doc;
+  final void Function(Map<String, String>) onSave;
+  const _EditRevisionModal({required this.doc, required this.onSave});
+
+  @override
+  State<_EditRevisionModal> createState() => _EditRevisionModalState();
+}
+
+class _EditRevisionModalState extends State<_EditRevisionModal> {
+  late final TextEditingController _titleCtrl;
+  late final TextEditingController _eventCtrl;
+  late final TextEditingController _locCtrl;
+  late final TextEditingController _dateCtrl;
+  late final TextEditingController _timeCtrl;
+  late final TextEditingController _contactCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _titleCtrl = TextEditingController(text: widget.doc.title);
+    _eventCtrl = TextEditingController(text: widget.doc.eventName);
+    _locCtrl = TextEditingController(text: widget.doc.location);
+    _dateCtrl = TextEditingController(text: widget.doc.eventDate);
+    _timeCtrl = TextEditingController(text: widget.doc.eventTime);
+    _contactCtrl = TextEditingController(text: widget.doc.contactPerson);
+  }
+
+  @override
+  void dispose() {
+    _titleCtrl.dispose();
+    _eventCtrl.dispose();
+    _locCtrl.dispose();
+    _dateCtrl.dispose();
+    _timeCtrl.dispose();
+    _contactCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 520),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Perbaiki & Ajukan Ulang Surat',
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 10),
+              _editField('Perihal Surat', _titleCtrl),
+              _editField('Nama Kegiatan', _eventCtrl),
+              _editField('Lokasi / Gedung FT', _locCtrl),
+              _editField('Tanggal Kegiatan', _dateCtrl),
+              _editField('Waktu Peminjaman', _timeCtrl),
+              _editField('Contact Person', _contactCtrl),
+              const SizedBox(height: 12),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('Batal'),
+                  ),
+                  const SizedBox(width: 8),
+                  ElevatedButton(
+                    onPressed: () {
+                      widget.onSave({
+                        'title': _titleCtrl.text.trim(),
+                        'eventName': _eventCtrl.text.trim(),
+                        'location': _locCtrl.text.trim(),
+                        'eventDate': _dateCtrl.text.trim(),
+                        'eventTime': _timeCtrl.text.trim(),
+                        'contactPerson': _contactCtrl.text.trim(),
+                      });
+                      Navigator.pop(context);
+                    },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.sealGreen,
+                      foregroundColor: Colors.white,
+                    ),
+                    child: const Text('Simpan & Ajukan Ulang'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _editField(String label, TextEditingController ctrl) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: TextField(
+        controller: ctrl,
+        decoration: InputDecoration(
+          labelText: label,
+          border: const OutlineInputBorder(),
+          isDense: true,
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+        ),
+        style: const TextStyle(fontSize: 12),
       ),
     );
   }

@@ -235,6 +235,127 @@ const DEFAULT_UNTIDAR_DOCUMENTS = [
 
 const STORAGE_KEY = 'validin_untidar_docs_v3';
 const ROLE_KEY = 'validin_active_role_untidar_v3';
+const API_BASE_URL = 'http://localhost:8000/api/v1';
+let isApiOnline = false;
+
+async function apiRequest(path, options = {}) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 2500);
+  try {
+    const res = await fetch(`${API_BASE_URL}${path}`, {
+      ...options,
+      signal: controller.signal,
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        ...(options.headers || {})
+      }
+    });
+    clearTimeout(timer);
+    if (!res.ok) return null;
+    isApiOnline = true;
+    updateApiStatusBadge();
+    return await res.json();
+  } catch (_) {
+    clearTimeout(timer);
+    return null;
+  }
+}
+
+function updateApiStatusBadge() {
+  const el = document.getElementById('apiStatusPill');
+  if (!el) return;
+  if (isApiOnline) {
+    el.textContent = '● API Online';
+    el.style.color = '#15803d';
+    el.style.background = '#dcfce7';
+    el.style.borderColor = '#86efac';
+  } else {
+    el.textContent = '○ Mode Lokal';
+    el.style.color = '#52525b';
+    el.style.background = '#f4f4f5';
+    el.style.borderColor = '#d4d4d8';
+  }
+}
+
+async function syncDocsFromApi(onUpdated) {
+  const json = await apiRequest('/documents');
+  if (json && Array.isArray(json.data) && json.data.length > 0) {
+    safeStorageSet(STORAGE_KEY, JSON.stringify(json.data));
+    if (typeof onUpdated === 'function') onUpdated(json.data);
+    return true;
+  }
+  updateApiStatusBadge();
+  return false;
+}
+
+async function syncSubmitDoc(newDoc) {
+  const json = await apiRequest('/documents', {
+    method: 'POST',
+    body: JSON.stringify(newDoc)
+  });
+  if (json && json.data) {
+    const merged = { ...newDoc, ...json.data };
+    saveDocOrPrepend(merged, newDoc.id);
+    return merged;
+  }
+  return newDoc;
+}
+
+function saveDocOrPrepend(serverDoc, tempId) {
+  const docs = getDocs();
+  const idx = docs.findIndex(d => d.id === tempId || d.id === serverDoc.id);
+  if (idx !== -1) docs[idx] = serverDoc;
+  else docs.unshift(serverDoc);
+  safeStorageSet(STORAGE_KEY, JSON.stringify(docs));
+}
+
+async function syncApproveDoc(docId, role, dispositionNote) {
+  const json = await apiRequest(`/documents/${encodeURIComponent(docId)}/approve`, {
+    method: 'POST',
+    body: JSON.stringify({ role, dispositionNote })
+  });
+  if (json && json.data) {
+    saveDoc(json.data);
+    return json.data;
+  }
+  return null;
+}
+
+async function syncRejectDoc(docId, role, reason) {
+  const json = await apiRequest(`/documents/${encodeURIComponent(docId)}/reject`, {
+    method: 'POST',
+    body: JSON.stringify({ role, reason })
+  });
+  if (json && json.data) {
+    saveDoc(json.data);
+    return json.data;
+  }
+  return null;
+}
+
+async function syncUpdateDoc(docId, payload) {
+  const json = await apiRequest(`/documents/${encodeURIComponent(docId)}`, {
+    method: 'PUT',
+    body: JSON.stringify(payload)
+  });
+  if (json && json.data) {
+    saveDoc(json.data);
+    return json.data;
+  }
+  return null;
+}
+
+async function syncDeleteDoc(docId) {
+  deleteDoc(docId);
+  await apiRequest(`/documents/${encodeURIComponent(docId)}`, { method: 'DELETE' });
+}
+
+async function syncVerifyQrToken(token) {
+  const json = await apiRequest(`/verification/${encodeURIComponent(token)}`);
+  if (json && json.data) return json.data;
+  return null;
+}
 
 // Initialize storage cleanly
 function initStorage() {
@@ -479,7 +600,8 @@ function renderHeader(activePage = 'dashboard') {
         ${navItems}
       </nav>
 
-      <div class="header-actions">
+      <div class="header-actions" style="display: flex; align-items: center; gap: 10px;">
+        <span id="apiStatusPill" style="font-size: 0.7rem; font-weight: 700; padding: 4px 10px; border-radius: 14px; border: 1px solid #d4d4d8; background: #f4f4f5; color: #52525b; white-space: nowrap;">○ Mode Lokal</span>
         <!-- Authentic User Account Switcher -->
         <div class="user-account-chip" title="Klik untuk beralih akun pejabat/pengguna resmi UNTIDAR">
           <div class="user-chip-avatar">${escapeHtml(profile.initials)}</div>

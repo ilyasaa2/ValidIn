@@ -49,6 +49,23 @@ class _MainShellState extends State<MainShell> {
   bool _showRoleSelector = false;
   final LocalStore _store = LocalStore();
 
+  @override
+  void initState() {
+    super.initState();
+    _store.addListener(_onStoreChanged);
+    _store.init();
+  }
+
+  @override
+  void dispose() {
+    _store.removeListener(_onStoreChanged);
+    super.dispose();
+  }
+
+  void _onStoreChanged() {
+    if (mounted) setState(() {});
+  }
+
   void _switchTab(int i) => setState(() {
         _tabIndex = i;
         _showRoleSelector = false;
@@ -308,12 +325,55 @@ class _MainShellState extends State<MainShell> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('PILIH AKUN SIMULASI:',
-              style: TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w800,
-                  color: Color(0xFF475569),
-                  letterSpacing: 0.5)),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text('PILIH AKUN SIMULASI:',
+                  style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w800,
+                      color: Color(0xFF475569),
+                      letterSpacing: 0.5)),
+              GestureDetector(
+                onTap: () async {
+                  final ok = await _store.syncWithApi();
+                  if (!mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(ok
+                          ? '✓ Tersambung dengan Server API Gateway ValidIn'
+                          : 'Mode Lokal aktif (Server API belum berjalan)'),
+                    ),
+                  );
+                },
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: _store.isApiConnected
+                        ? AppTheme.sealGreenBg
+                        : Colors.white,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: _store.isApiConnected
+                          ? AppTheme.sealGreenBorder
+                          : AppTheme.borderStrong,
+                    ),
+                  ),
+                  child: Text(
+                    _store.isApiConnected ? '● API Online' : '○ Mode Lokal',
+                    style: TextStyle(
+                      fontSize: 9,
+                      fontWeight: FontWeight.w800,
+                      color: _store.isApiConnected
+                          ? AppTheme.sealGreen
+                          : AppTheme.textSecondary,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
           const SizedBox(height: 6),
           ...roles.entries.map((e) => _roleTile(e.key, e.value)),
         ],
@@ -384,7 +444,10 @@ class _HomeTabState extends State<HomeTab> {
     final profile = widget.store.getProfile(widget.store.currentRole);
 
     return RefreshIndicator(
-      onRefresh: () async => setState(() {}),
+      onRefresh: () async {
+        await widget.store.syncWithApi();
+        if (mounted) setState(() {});
+      },
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 720),
@@ -527,8 +590,9 @@ class _LetterCard extends StatelessWidget {
             child: const Text('Batal'),
           ),
           ElevatedButton(
-            onPressed: () {
-              store.deleteDoc(doc.id);
+            onPressed: () async {
+              await store.deleteDocRemoteOrLocal(doc.id);
+              if (!ctx.mounted || !context.mounted) return;
               Navigator.pop(ctx);
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
@@ -933,7 +997,7 @@ class _StatusBadge extends StatelessWidget {
     if (status == 'disetujui') {
       return _badge('✓ Disahkan Wadek', AppTheme.sealGreen,
           AppTheme.sealGreenBg, AppTheme.sealGreenBorder);
-    } else if (status == 'perlu_revisi') {
+    } else if (status == 'revisi' || status == 'perlu_revisi') {
       return _badge('⚠ Perlu Revisi', AppTheme.sealAmber, AppTheme.sealAmberBg,
           AppTheme.sealAmberBorder);
     }
@@ -1317,16 +1381,14 @@ class _ScanTabState extends State<ScanTab> {
     super.dispose();
   }
 
-  void _processScannedCode(String rawCode) {
+  Future<void> _processScannedCode(String rawCode) async {
     String cleanToken = rawCode.trim();
     if (cleanToken.contains('token=')) {
       cleanToken = cleanToken.split('token=').last.split('&').first;
     }
 
-    final doc = widget.store.getDocs().where((d) {
-      return d.qrToken.toLowerCase() == cleanToken.toLowerCase() ||
-          d.id.toLowerCase() == cleanToken.toLowerCase();
-    }).firstOrNull;
+    final doc = await widget.store.verifyQrToken(cleanToken);
+    if (!mounted) return;
 
     setState(() {
       _lastRawScanned = rawCode;
@@ -1744,7 +1806,10 @@ class _ScanTabState extends State<ScanTab> {
               ),
               child: DropdownButtonHideUnderline(
                 child: DropdownButton<String>(
-                  value: _selectedToken,
+                  value: docs.any((d) => d.qrToken == _selectedToken)
+                      ? _selectedToken
+                      : (docs.isNotEmpty ? docs.first.qrToken : null),
+                  hint: const Text('Belum ada dokumen terdaftar'),
                   isExpanded: true,
                   style: const TextStyle(
                       fontSize: 11,
@@ -1754,8 +1819,11 @@ class _ScanTabState extends State<ScanTab> {
                     final title = d.title.length > 30
                         ? '${d.title.substring(0, 30)}...'
                         : d.title;
+                    final tokenShort = d.qrToken.length > 8
+                        ? d.qrToken.substring(0, 8)
+                        : d.qrToken;
                     final label =
-                        '[${d.status.toUpperCase()}] $title (${d.qrToken.substring(0, 8)}...)';
+                        '[${d.status.toUpperCase()}] $title ($tokenShort...)';
                     return DropdownMenuItem(
                         value: d.qrToken, child: Text(label));
                   }).toList(),

@@ -1,13 +1,16 @@
 const express = require('express');
 const crypto = require('crypto');
 const http = require('http');
+const fs = require('fs');
+const path = require('path');
 const app = express();
 app.use(express.json());
 
 const PORT = process.env.PORT || 8002;
 const VERIFICATION_SVC_URL = process.env.VERIFICATION_SVC_URL || 'http://localhost:8004';
+const STORE_PATH = path.join(__dirname, 'documents.store.json');
 
-let documents = [
+const DEFAULT_DOCS = [
   {
     id: 'DOC-UNTIDAR-026A',
     regNumber: '026.a/E/PM/HIMATIF/UNTIDAR/IX/2026',
@@ -53,6 +56,24 @@ let documents = [
     pembinaApproval: null
   }
 ];
+
+function loadDocuments() {
+  try {
+    if (fs.existsSync(STORE_PATH)) {
+      const parsed = JSON.parse(fs.readFileSync(STORE_PATH, 'utf8'));
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    }
+  } catch (_) {}
+  return JSON.parse(JSON.stringify(DEFAULT_DOCS));
+}
+
+function saveDocuments() {
+  try {
+    fs.writeFileSync(STORE_PATH, JSON.stringify(documents, null, 2), 'utf8');
+  } catch (_) {}
+}
+
+let documents = loadDocuments();
 
 // Helper to register token to verification service (async fire-and-forget or best-effort)
 function notifyVerificationService(tokenData) {
@@ -105,29 +126,36 @@ app.post('/api/v1/documents', (req, res) => {
   const dateStr = `${now.getDate()} ${['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'][now.getMonth()]} ${now.getFullYear()}`;
   
   const newDoc = {
-    id: `DOC-UNTIDAR-${Date.now()}`,
+    id: req.body.id || `DOC-UNTIDAR-${Date.now()}`,
     regNumber: req.body.regNumber || `${Math.floor(100 + Math.random() * 900)}/E/PM/HIMATIF/UNTIDAR/X/2026`,
     title: req.body.title || `Surat Permohonan Izin ${req.body.location || 'Fasilitas Kampus'}`,
     type: req.body.type || 'Peminjaman Fasilitas Kampus',
     eventName: req.body.eventName || 'Agenda Kegiatan Mahasiswa FT UNTIDAR',
     organization: req.body.organization || 'Himpunan Mahasiswa Teknologi Informasi (HIMATIF UNTIDAR)',
+    destination: req.body.destination || 'Yth. Dekan Fakultas Teknik di Universitas Tidar',
     location: req.body.location || 'Gedung FT 03 Ruang Kelas',
+    borrowedItems: req.body.borrowedItems || req.body.location || 'Gedung FT 03 Ruang Kelas',
     eventDate: req.body.eventDate || 'Menyesuaikan Jadwal',
     eventTime: req.body.eventTime || '08.00 - 16.00 WIB',
     submitterName: req.body.submitterName || 'Emannuel Henji Pratama Putra',
+    submitterNim: req.body.submitterNim || '2505060012',
+    secretaryName: req.body.secretaryName || 'Hanif Abdillah Alatas',
+    secretaryNim: req.body.secretaryNim || '2420506041',
     contactPerson: req.body.contactPerson || '+62 851-8470-9553 (Ilyasa)',
+    attachmentName: req.body.attachmentName || 'surat_permohonan_digitalwave_2026.pdf',
     status: 'menunggu_pelaksana',
     createdAt: dateStr,
-    qrToken: '',
-    hashSha256: '',
+    qrToken: req.body.qrToken || '',
+    hashSha256: req.body.hashSha256 || '',
     dispositionNote: '',
     revisionNotes: '',
-    secretaryApproval: { by: 'Hanif Abdillah Alatas', npm: '2420506041', at: dateStr },
+    secretaryApproval: req.body.secretaryApproval || { by: 'Hanif Abdillah Alatas', npm: '2420506041', at: dateStr },
     pelaksanaApproval: null,
     ketuaApproval: null,
     pembinaApproval: null
   };
   documents.unshift(newDoc);
+  saveDocuments();
   res.status(201).json({ status: 'success', message: 'Draf surat berhasil diajukan', data: newDoc });
 });
 
@@ -149,8 +177,13 @@ app.put('/api/v1/documents/:id', (req, res) => {
   if (doc.status === 'revisi') {
     doc.status = 'menunggu_pelaksana';
     doc.revisionNotes = '';
+    doc.pelaksanaApproval = null;
+    doc.ketuaApproval = null;
+    doc.pembinaApproval = null;
+    doc.dispositionNote = '';
   }
 
+  saveDocuments();
   res.json({ status: 'success', message: 'Dokumen berhasil diperbarui', data: doc });
 });
 
@@ -204,6 +237,7 @@ app.post('/api/v1/documents/:id/approve', (req, res) => {
     return res.status(400).json({ status: 'error', message: `Peran ${role} tidak valid untuk pengesahan` });
   }
 
+  saveDocuments();
   res.json({ status: 'success', message: `Status surat berhasil diperbarui ke: ${doc.status}`, data: doc });
 });
 
@@ -216,6 +250,7 @@ app.post('/api/v1/documents/:id/reject', (req, res) => {
   doc.status = 'revisi';
   doc.revisionNotes = reason || `Perlu perbaikan draf berdasarkan evaluasi ${role}.`;
 
+  saveDocuments();
   res.json({ status: 'success', message: 'Surat telah dikembalikan untuk revisi', data: doc });
 });
 
@@ -225,6 +260,7 @@ app.delete('/api/v1/documents/:id', (req, res) => {
   if (index === -1) return res.status(404).json({ status: 'error', message: 'Dokumen tidak ditemukan' });
 
   const deleted = documents.splice(index, 1)[0];
+  saveDocuments();
   res.json({ status: 'success', message: 'Dokumen berhasil dihapus', data: { id: deleted.id } });
 });
 

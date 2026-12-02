@@ -113,6 +113,10 @@
       renderFooter();
       renderTabs();
       loadArchive();
+      syncDocsFromApi(() => {
+        renderTabs();
+        loadArchive();
+      });
 
       document.getElementById('archiveSearch').addEventListener('input', loadArchive);
     });
@@ -216,12 +220,12 @@
       });
     }
 
-    function confirmDeleteDoc(id, regNumber) {
+    async function confirmDeleteDoc(id, regNumber) {
       if (confirm(`Hapus Berkas Surat?\n\nApakah Anda yakin ingin menghapus berkas surat "${regNumber}" dari arsip ValidIn? Data yang dihapus tidak dapat dipulihkan.`)) {
-        deleteDoc(id);
+        await syncDeleteDoc(id);
         showToast(`Berkas surat ${regNumber} berhasil dihapus.`);
         renderTabs();
-        renderArchive();
+        loadArchive();
       }
     }
 

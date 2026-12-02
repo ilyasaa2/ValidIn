@@ -310,7 +310,7 @@
       verifyToken(tokenStr);
     }
 
-    function verifyToken(token) {
+    async function verifyToken(token) {
       const cleanToken = (token || '').trim();
       const validBox = document.getElementById('certValid');
       const pendingBox = document.getElementById('certPending');
@@ -328,8 +328,31 @@
         return;
       }
 
-      const docs = getDocs();
-      const doc = docs.find(d => (d.qrToken || '').toLowerCase() === cleanToken.toLowerCase());
+      let doc = null;
+      const remoteData = await syncVerifyQrToken(cleanToken);
+      if (remoteData && remoteData.isValid) {
+        doc = {
+          id: remoteData.id || cleanToken,
+          regNumber: remoteData.regNumber,
+          organization: 'HIMATIF UNTIDAR',
+          title: remoteData.title,
+          eventName: 'Kegiatan Resmi FT UNTIDAR',
+          dispositionNote: remoteData.dispositionNote,
+          borrowedItems: remoteData.location,
+          location: remoteData.location,
+          eventDate: remoteData.eventDate,
+          eventTime: remoteData.eventTime,
+          submitterName: remoteData.submitterName,
+          submitterNim: '-',
+          contactPerson: remoteData.contactPerson,
+          status: 'disetujui',
+          qrToken: remoteData.token,
+          hashSha256: remoteData.sha256Digest
+        };
+      } else {
+        const docs = getDocs();
+        doc = docs.find(d => (d.qrToken || '').toLowerCase() === cleanToken.toLowerCase());
+      }
 
       if (doc && doc.status === 'disetujui') {
         validBox.style.display = 'block';

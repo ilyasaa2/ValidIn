@@ -128,6 +128,7 @@
       renderFooter();
       applyRolePerspective();
       loadDashboardData();
+      syncDocsFromApi(() => loadDashboardData());
 
       let searchTimeout;
       document.getElementById('searchInput').addEventListener('input', () => {
@@ -226,6 +227,10 @@
         myActionCount = pendingPembina;
         myActionStatusKey = 'menunggu_pembina';
         myActionLabel = 'Perlu Disposisi Wadek';
+      } else if (role === 'satpam') {
+        myActionCount = approved;
+        myActionStatusKey = 'disetujui';
+        myActionLabel = 'Izin Aktif Siap Buka Gedung';
       }
 
       // Render KPI Tiles
@@ -355,11 +360,11 @@
       });
     }
 
-    function confirmDeleteDoc(id, regNumber) {
+    async function confirmDeleteDoc(id, regNumber) {
       if (confirm(`Hapus Berkas Surat?\n\nApakah Anda yakin ingin menghapus berkas surat "${regNumber}" dari arsip ValidIn? Data yang dihapus tidak dapat dipulihkan.`)) {
-        deleteDoc(id);
+        await syncDeleteDoc(id);
         showToast(`Berkas surat ${regNumber} berhasil dihapus.`);
-        renderDocuments();
+        loadDashboardData();
       }
     }
   </script>

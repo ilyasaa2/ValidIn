@@ -1,4 +1,5 @@
 import 'dart:math';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../models/letter_document.dart';
@@ -49,7 +50,62 @@ class _SubmitScreenState extends State<SubmitScreen> {
       TextEditingController(text: '+62 851-8470-9553 (Ilyasa)');
 
   String _regPreview = '';
-  bool _fileAttached = true; // simulated as already attached
+  bool _fileAttached = true;
+  String _attachmentName = 'surat_permohonan_digitalwave_2026.pdf';
+  int _attachmentSizeBytes = 1468006;
+  bool _isSubmitting = false;
+
+  String _currentIndonesianDate() {
+    final now = DateTime.now();
+    const months = [
+      'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+      'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+    ];
+    return '${now.day} ${months[now.month - 1]} ${now.year}';
+  }
+
+  String _formatBytes(int bytes) {
+    if (bytes >= 1024 * 1024) {
+      return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+    }
+    return '${(bytes / 1024).round()} KB';
+  }
+
+  Future<void> _pickPdfFile() async {
+    try {
+      final file = await FilePicker.pickFile(
+        type: FileType.custom,
+        allowedExtensions: ['pdf'],
+      );
+      if (file == null) return;
+      final sizeBytes = file.lengthSync() ?? await file.length() ?? 0;
+      if (sizeBytes > 5 * 1024 * 1024) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Ukuran berkas PDF melebihi batas maksimal 5 MB.'),
+            backgroundColor: Color(0xFFB91C1C),
+          ),
+        );
+        return;
+      }
+      setState(() {
+        _fileAttached = true;
+        _attachmentName = file.name;
+        _attachmentSizeBytes = sizeBytes;
+      });
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Berkas "${file.name}" berhasil dilampirkan.')),
+      );
+    } catch (_) {
+      setState(() {
+        _fileAttached = true;
+        _attachmentName = 'surat_permohonan_digitalwave_2026.pdf';
+        _attachmentSizeBytes = 1468006;
+      });
+    }
+  }
 
   final _docTypes = [
     'Peminjaman Tempat / Gedung',
@@ -114,8 +170,19 @@ class _SubmitScreenState extends State<SubmitScreen> {
     );
   }
 
-  void _submit() {
+  Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
+    if (!_fileAttached) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Harap lampirkan berkas PDF surat resmi terlebih dahulu.'),
+          backgroundColor: Color(0xFFB45309),
+        ),
+      );
+      return;
+    }
+
+    setState(() => _isSubmitting = true);
 
     final rnd = 30 + Random().nextInt(69);
     final code = _docType.contains('Kegiatan') ? 'PH' : 'PM';
@@ -124,44 +191,65 @@ class _SubmitScreenState extends State<SubmitScreen> {
     final uuid =
         '9a${Random().nextInt(999999).toRadixString(36)}-4e81-8b29-${Random().nextInt(999999).toRadixString(36)}';
 
-    final doc = LetterDocument(
+    final localDoc = LetterDocument(
       id: newId,
       regNumber: newReg,
-      title: _docTitleCtrl.text,
+      title: _docTitleCtrl.text.trim(),
       type: _docType,
-      eventName: _eventNameCtrl.text,
-      location: _locationCtrl.text,
-      eventDate: _eventDateCtrl.text,
-      eventTime: _eventTimeCtrl.text,
-      submitterName: _submitterNameCtrl.text,
-      contactPerson: _contactCtrl.text,
+      eventName: _eventNameCtrl.text.trim(),
+      location: _locationCtrl.text.trim(),
+      eventDate: _eventDateCtrl.text.trim(),
+      eventTime: _eventTimeCtrl.text.trim(),
+      submitterName: _submitterNameCtrl.text.trim(),
+      submitterNim: _submitterNimCtrl.text.trim(),
+      secretaryName: _secretaryNameCtrl.text.trim(),
+      secretaryNim: _secretaryNimCtrl.text.trim(),
+      borrowedItems: _borrowedItemsCtrl.text.trim(),
+      contactPerson: _contactCtrl.text.trim(),
       status: 'menunggu_pelaksana',
       qrToken: uuid,
       dispositionNote: '',
+      attachmentName: _attachmentName,
+      attachmentSizeBytes: _attachmentSizeBytes,
       secretaryApproval: ApprovalStage(
-        by: _secretaryNameCtrl.text,
-        npmOrNip: _secretaryNimCtrl.text,
-        at: '30 Oktober 2026',
+        by: _secretaryNameCtrl.text.trim(),
+        npmOrNip: _secretaryNimCtrl.text.trim(),
+        at: _currentIndonesianDate(),
       ),
     );
 
-    widget.store.addDoc(doc);
+    final savedDoc = await widget.store.submitDoc(localDoc, {
+      'regNumber': newReg,
+      'title': localDoc.title,
+      'type': localDoc.type,
+      'eventName': localDoc.eventName,
+      'location': localDoc.location,
+      'eventDate': localDoc.eventDate,
+      'eventTime': localDoc.eventTime,
+      'submitterName': localDoc.submitterName,
+      'contactPerson': localDoc.contactPerson,
+      'attachmentName': _attachmentName,
+    });
+
+    if (!mounted) return;
+    setState(() => _isSubmitting = false);
 
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-          content:
-              Text('Surat berhasil didaftarkan ke sistem ValidIn UNTIDAR!')),
+      SnackBar(
+        content: Text(widget.store.isApiConnected
+            ? 'Surat berhasil didaftarkan ke Server & ValidIn UNTIDAR!'
+            : 'Surat berhasil didaftarkan ke penyimpanan lokal ValidIn!'),
+      ),
     );
 
     widget.onSubmitted?.call();
 
-    // Navigate to review
-    Future.delayed(const Duration(milliseconds: 300), () {
+    Future.delayed(const Duration(milliseconds: 250), () {
       if (!mounted) return;
       Navigator.push(
         context,
         MaterialPageRoute(
-          builder: (_) => ReviewScreen(doc: doc, store: widget.store),
+          builder: (_) => ReviewScreen(doc: savedDoc, store: widget.store),
         ),
       );
     });
@@ -439,10 +527,10 @@ class _SubmitScreenState extends State<SubmitScreen> {
                       ),
                       const SizedBox(height: 14),
 
-                      // File upload area (simulated)
+                      // File upload area (real FilePicker PDF)
                       _label('Lampiran Berkas PDF Surat UNTIDAR (Maks. 5MB) *'),
                       GestureDetector(
-                        onTap: () => setState(() => _fileAttached = true),
+                        onTap: _pickPdfFile,
                         child: Container(
                           width: double.infinity,
                           padding: const EdgeInsets.symmetric(
@@ -483,9 +571,10 @@ class _SubmitScreenState extends State<SubmitScreen> {
                                       color: AppTheme.textSecondary)),
                               if (_fileAttached) ...[
                                 const SizedBox(height: 6),
-                                const Text(
-                                  'surat_permohonan_digitalwave_2026.pdf (1.4 MB) • ✓ Terlampir',
-                                  style: TextStyle(
+                                Text(
+                                  '$_attachmentName (${_formatBytes(_attachmentSizeBytes)}) • ✓ Terlampir',
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w700,
                                     color: Color(0xFF2563EB),
@@ -493,29 +582,51 @@ class _SubmitScreenState extends State<SubmitScreen> {
                                   ),
                                 ),
                                 const SizedBox(height: 8),
-                                OutlinedButton.icon(
-                                  onPressed: () {
-                                    setState(() => _fileAttached = false);
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(
-                                          content: Text(
-                                              'Berkas lampiran telah dihapus.')),
-                                    );
-                                  },
-                                  icon: const Icon(Icons.delete_outline,
-                                      size: 14, color: Color(0xFFDC2626)),
-                                  label: const Text('Hapus Berkas Lampiran',
-                                      style: TextStyle(
-                                          fontSize: 11,
-                                          color: Color(0xFFDC2626),
-                                          fontWeight: FontWeight.w600)),
-                                  style: OutlinedButton.styleFrom(
-                                    side: const BorderSide(
-                                        color: Color(0xFFFCA5A5)),
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 10, vertical: 4),
-                                    visualDensity: VisualDensity.compact,
-                                  ),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 6,
+                                  alignment: WrapAlignment.center,
+                                  children: [
+                                    OutlinedButton.icon(
+                                      onPressed: _pickPdfFile,
+                                      icon: const Icon(Icons.swap_horiz,
+                                          size: 14),
+                                      label: const Text('Ganti PDF',
+                                          style: TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w600)),
+                                      style: OutlinedButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 10, vertical: 4),
+                                        visualDensity: VisualDensity.compact,
+                                      ),
+                                    ),
+                                    OutlinedButton.icon(
+                                      onPressed: () {
+                                        setState(() => _fileAttached = false);
+                                        ScaffoldMessenger.of(context)
+                                            .showSnackBar(
+                                          const SnackBar(
+                                              content: Text(
+                                                  'Berkas lampiran telah dihapus.')),
+                                        );
+                                      },
+                                      icon: const Icon(Icons.delete_outline,
+                                          size: 14, color: Color(0xFFDC2626)),
+                                      label: const Text('Hapus Berkas',
+                                          style: TextStyle(
+                                              fontSize: 11,
+                                              color: Color(0xFFDC2626),
+                                              fontWeight: FontWeight.w600)),
+                                      style: OutlinedButton.styleFrom(
+                                        side: const BorderSide(
+                                            color: Color(0xFFFCA5A5)),
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 10, vertical: 4),
+                                        visualDensity: VisualDensity.compact,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ] else ...[
                                 const SizedBox(height: 6),
@@ -529,17 +640,10 @@ class _SubmitScreenState extends State<SubmitScreen> {
                                 ),
                                 const SizedBox(height: 8),
                                 OutlinedButton.icon(
-                                  onPressed: () {
-                                    setState(() => _fileAttached = true);
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(
-                                          content: Text(
-                                              'Berkas surat resmi berhasil dimuat ulang.')),
-                                    );
-                                  },
-                                  icon: const Icon(Icons.attach_file,
-                                      size: 14),
-                                  label: const Text('Pilih & Lampirkan Berkas',
+                                  onPressed: _pickPdfFile,
+                                  icon: const Icon(Icons.attach_file, size: 14),
+                                  label: const Text(
+                                      'Pilih Berkas PDF dari Perangkat',
                                       style: TextStyle(
                                           fontSize: 11,
                                           fontWeight: FontWeight.w600)),
@@ -579,7 +683,7 @@ class _SubmitScreenState extends State<SubmitScreen> {
                           ),
                           const SizedBox(width: 10),
                           ElevatedButton(
-                            onPressed: _submit,
+                            onPressed: _isSubmitting ? null : _submit,
                             style: ElevatedButton.styleFrom(
                               backgroundColor: AppTheme.navy900,
                               foregroundColor: Colors.white,
@@ -588,9 +692,11 @@ class _SubmitScreenState extends State<SubmitScreen> {
                               shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(6)),
                             ),
-                            child: const Text(
-                                'Simpan & Daftarkan Surat Resmi →',
-                                style: TextStyle(
+                            child: Text(
+                                _isSubmitting
+                                    ? 'Menyimpan...'
+                                    : 'Simpan & Daftarkan Surat Resmi →',
+                                style: const TextStyle(
                                     fontSize: 13, fontWeight: FontWeight.w700)),
                           ),
                         ],

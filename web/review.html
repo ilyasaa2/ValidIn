@@ -216,7 +216,7 @@
 
           <!-- Bottom QR Code Validation Seal (Only if approved by Wadek) -->
           <div class="qr-seal-box" id="paperQrSealArea" style="display: none;">
-            <div class="qr-matrix-seal"></div>
+            <div id="paperQrCodeGraphic" style="width: 74px; height: 74px; background: #fff; padding: 4px; border: 1px solid var(--seal-green); border-radius: 4px; flex-shrink: 0; display: flex; align-items: center; justify-content: center;"></div>
             <div>
               <div style="font-size: 0.74rem; font-weight: 800; color: var(--seal-green);">TERVERIFIKASI RESMI SISTEM VALIDIN UNTIDAR</div>
               <div style="font-family: var(--font-mono); font-size: 0.75rem;" id="paperQrTokenText">UUID: -</div>
@@ -395,16 +395,18 @@
 
   <footer class="site-footer" id="siteFooter"></footer>
 
+  <script src="js/qrcode.js"></script>
   <script src="js/shared.js"></script>
   <script>
     let activeDoc = null;
 
-    document.addEventListener('DOMContentLoaded', () => {
+    document.addEventListener('DOMContentLoaded', async () => {
       renderHeader('dashboard');
       renderFooter();
 
       const urlParams = new URLSearchParams(window.location.search);
       const docId = urlParams.get('id') || 'DOC-UNTIDAR-026A';
+      await syncDocsFromApi();
       activeDoc = getDocById(docId);
 
       if (!activeDoc) {
@@ -526,6 +528,13 @@
         `;
         qrSeal.style.display = 'flex';
         document.getElementById('paperQrTokenText').textContent = `UUID: ${doc.qrToken}`;
+        const qrContainer = document.getElementById('paperQrCodeGraphic');
+        if (qrContainer && typeof qrcode === 'function') {
+          const qr = qrcode(0, 'M');
+          qr.addData(doc.qrToken || doc.id);
+          qr.make();
+          qrContainer.innerHTML = qr.createSvgTag({ scalable: true, margin: 0 });
+        }
       } else {
         signPembina.innerHTML = `<span style="font-size: 0.72rem; color: #a1a1aa; font-style: italic;">Menunggu pengesahan</span>`;
         qrSeal.style.display = 'none';
@@ -765,7 +774,7 @@
       }
     }
 
-    function signAsSekretaris() {
+    async function signAsSekretaris() {
       activeDoc.secretaryApproval = {
         by: 'Hanif Abdillah Alatas',
         npm: '2420506041',
@@ -775,11 +784,13 @@
         activeDoc.status = 'menunggu_pelaksana';
       }
       saveDoc(activeDoc);
+      const synced = await syncApproveDoc(activeDoc.id, 'sekretaris');
+      if (synced) activeDoc = synced;
       showToast('Paraf Sekretaris berhasil dibubuhkan pada draf!');
       renderReviewView();
     }
 
-    function signAsPelaksana() {
+    async function signAsPelaksana() {
       activeDoc.pelaksanaApproval = {
         by: 'Emannuel Henji Pratama Putra',
         npm: '2505060012',
@@ -787,11 +798,13 @@
       };
       activeDoc.status = 'menunggu_ketua';
       saveDoc(activeDoc);
+      const synced = await syncApproveDoc(activeDoc.id, 'ketua_pelaksana');
+      if (synced) activeDoc = synced;
       showToast('Tanda tangan Ketua Pelaksana & Cap Panitia berhasil dibubuhkan!');
       renderReviewView();
     }
 
-    function approveAsKetuaHimatif() {
+    async function approveAsKetuaHimatif() {
       activeDoc.status = 'menunggu_pembina';
       activeDoc.ketuaApproval = {
         by: 'Naufal Miftakhul Siddiq',
@@ -800,6 +813,8 @@
         at: '30 Oktober 2026'
       };
       saveDoc(activeDoc);
+      const synced = await syncApproveDoc(activeDoc.id, 'ketua_himatif');
+      if (synced) activeDoc = synced;
       showToast('Surat berhasil diparaf dan diteruskan ke Dekanat FT UNTIDAR!');
       renderReviewView();
     }
@@ -813,7 +828,7 @@
       document.getElementById('dispositionModal').style.display = 'none';
     }
 
-    function confirmWadekApproval() {
+    async function confirmWadekApproval() {
       const note = document.getElementById('dispositionInput').value.trim();
       activeDoc.status = 'disetujui';
       activeDoc.dispositionNote = note || 'ACC: Disetujui peminjaman fasilitas sesuai permohonan.';
@@ -824,17 +839,21 @@
         at: '30 Oktober 2026'
       };
       saveDoc(activeDoc);
+      const synced = await syncApproveDoc(activeDoc.id, 'wadek', activeDoc.dispositionNote);
+      if (synced) activeDoc = synced;
       closeDispositionModal();
       showToast('Surat resmi disahkan oleh Wadek FT! Stempel QR Code Satpam aktif.');
       renderReviewView();
     }
 
-    function rejectForRevision() {
+    async function rejectForRevision() {
       const reason = prompt('Tuliskan catatan revisi/perbaikan untuk panitia pelaksana:', 'Mohon lengkapi surat pengantar dan rincian jam pinjam ruangan.');
       if (reason) {
         activeDoc.status = 'revisi';
         activeDoc.revisionNotes = reason;
         saveDoc(activeDoc);
+        const synced = await syncRejectDoc(activeDoc.id, getCurrentRole(), reason);
+        if (synced) activeDoc = synced;
         showToast('Status surat diubah menjadi revisi.');
         renderReviewView();
       }
@@ -873,7 +892,7 @@
       document.getElementById('editDocModal').style.display = 'none';
     }
 
-    function saveDocumentEdits(e) {
+    async function saveDocumentEdits(e) {
       if (e) e.preventDefault();
       if (!activeDoc) return;
 
@@ -917,6 +936,16 @@
       }
 
       saveDoc(activeDoc);
+      const synced = await syncUpdateDoc(activeDoc.id, {
+        title: activeDoc.title,
+        location: activeDoc.location,
+        eventName: activeDoc.eventName,
+        eventDate: activeDoc.eventDate,
+        eventTime: activeDoc.eventTime,
+        contactPerson: activeDoc.contactPerson,
+        type: activeDoc.type
+      });
+      if (synced) activeDoc = synced;
       closeEditModal();
 
       if (wasRevision) {
@@ -928,11 +957,10 @@
       renderReviewView();
     }
 
-    function handleDeleteCurrentDoc() {
-      const activeDoc = getDocById(currentDocId);
+    async function handleDeleteCurrentDoc() {
       if (!activeDoc) return;
       if (confirm(`Hapus Berkas Surat?\n\nApakah Anda yakin ingin menghapus berkas surat "${activeDoc.regNumber}" dari sistem ValidIn?\nTindakan ini permanen dan tidak dapat dipulihkan.`)) {
-        deleteDoc(activeDoc.id);
+        await syncDeleteDoc(activeDoc.id);
         alert(`Berkas surat ${activeDoc.regNumber} telah dihapus.`);
         window.location.href = 'index.html';
       }

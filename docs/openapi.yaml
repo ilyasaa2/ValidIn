@@ -1,0 +1,265 @@
+openapi: 3.0.3
+info:
+  title: ValidIn FT UNTIDAR REST API
+  version: 1.0.0
+  description: >
+    Spesifikasi OpenAPI 3.0 resmi untuk Sistem Validasi & Pengesahan Dokumen Digital (ValidIn)
+    Himpunan Mahasiswa Teknologi Informasi (HIMATIF) Fakultas Teknik Universitas Tidar.
+servers:
+  - url: http://localhost:8000/api/v1
+    description: API Gateway Lokal (Docker Compose / Laravel 11)
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: Sanctum / JWT
+paths:
+  /auth/login:
+    post:
+      summary: Autentikasi Pejabat / Panitia / Satpam
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nim_nip, password]
+              properties:
+                nim_nip:
+                  type: string
+                  example: "2420506041"
+                password:
+                  type: string
+                  example: "password123"
+      responses:
+        '200':
+          description: Berhasil login dan menerima Bearer token
+        '401':
+          description: Kredensial NIM/NIP atau kata sandi salah
+        '422':
+          description: Format input tidak valid
+        '429':
+          description: Terlalu banyak percobaan login (Rate Limit Throttle)
+  /auth/logout:
+    post:
+      summary: Mencabut (revoke) token sesi aktif
+      tags: [Auth]
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: Token berhasil dicabut
+        '401':
+          description: Token tidak valid
+  /auth/me:
+    get:
+      summary: Profil pengguna aktif dan wewenang peran
+      tags: [Auth]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Detail profil pejabat/pengguna
+        '401':
+          description: Belum terautentikasi
+  /documents:
+    get:
+      summary: Daftar surat permohonan dengan pagination & filter
+      tags: [Documents]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          schema: { type: integer, default: 1 }
+        - name: per_page
+          in: query
+          schema: { type: integer, default: 20, maximum: 50 }
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [menunggu_sekretaris, menunggu_pelaksana, menunggu_ketua, menunggu_pembina, disetujui, revisi]
+        - name: type
+          in: query
+          schema:
+            type: string
+            enum: [gedung, alat, izin]
+      responses:
+        '200':
+          description: Daftar dokumen berhasil diambil
+        '401':
+          description: Belum terautentikasi
+    post:
+      summary: Mengajukan surat permohonan peminjaman gedung/alat baru (Khusus Sekretaris)
+      tags: [Documents]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [title, event_name, type, location, start_at, end_at, pelaksana_nim, contact_person, file_pdf]
+              properties:
+                title: { type: string }
+                event_name: { type: string }
+                type: { type: string, enum: [gedung, alat, izin] }
+                location: { type: string }
+                start_at: { type: string, format: date-time }
+                end_at: { type: string, format: date-time }
+                pelaksana_nim: { type: string }
+                contact_person: { type: string }
+                file_pdf: { type: string, format: binary }
+      responses:
+        '201':
+          description: Surat permohonan berhasil dibuat
+        '401':
+          description: Belum terautentikasi
+        '403':
+          description: Role bukan sekretaris
+        '409':
+          description: Jadwal peminjaman ruangan/alat bentrok dengan kegiatan lain
+        '422':
+          description: Data input tidak valid atau ukuran PDF > 5MB
+  /documents/{id}:
+    get:
+      summary: Detail surat permohonan, matriks tanda tangan, dan log audit
+      tags: [Documents]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Detail surat ditemukan
+        '403':
+          description: Tidak memiliki hak akses ke dokumen ini
+        '404':
+          description: Dokumen tidak ditemukan
+    patch:
+      summary: Memperbaiki surat berstatus revisi (In-Place Edit oleh Sekretaris)
+      tags: [Documents]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Dokumen berhasil diperbaiki
+        '403':
+          description: Bukan pemilik dokumen atau status tidak mengizinkan edit
+        '409':
+          description: Jadwal baru bentrok
+        '422':
+          description: Input tidak valid
+    delete:
+      summary: Menghapus draf berkas surat sebelum disahkan Wadek
+      tags: [Documents]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '204':
+          description: Berkas surat berhasil dihapus
+        '403':
+          description: Tidak berwenang menghapus surat yang sudah disahkan
+        '404':
+          description: Dokumen tidak ditemukan
+  /documents/{id}/signatures:
+    patch:
+      summary: Membubuhkan paraf/tanda tangan berjenjang, disposisi Wadek, atau meminta revisi
+      tags: [Signatures]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action:
+                  type: string
+                  enum: [sign_secretary, sign_pelaksana, approve_himatif, approve_wadek, request_revision]
+                disposition_note:
+                  type: string
+                notes:
+                  type: string
+      responses:
+        '200':
+          description: Status tanda tangan diperbarui / QR Code diterbitkan
+        '403':
+          description: Bukan giliran peran pejabat pada State Machine
+        '404':
+          description: Dokumen tidak ditemukan
+        '422':
+          description: Catatan disposisi/revisi wajib diisi
+  /verifications/{qr_token}:
+    get:
+      summary: Verifikasi instan keabsahan QR Code oleh Petugas Satpam
+      tags: [Verifications]
+      parameters:
+        - name: qr_token
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Dokumen sah beserta instruksi disposisi Wadek
+        '404':
+          description: Token QR tidak terdaftar atau palsu
+        '429':
+          description: Melebihi batas pemindaian per menit
+  /security-logs:
+    post:
+      summary: Mencatat penyerahan kunci gedung pada Logbook Satpam
+      tags: [Verifications]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [document_id, action_taken]
+              properties:
+                document_id: { type: string }
+                action_taken: { type: string, example: "Kunci Ruang Kelas E.03.3.04 Diserahkan" }
+      responses:
+        '201':
+          description: Log pemeriksaan Satpam berhasil disimpan
+        '403':
+          description: Hanya peran satpam yang diizinkan
+  /documents/exports/csv:
+    get:
+      summary: Mengunduh buku register surat resmi dalam format CSV
+      tags: [Documents]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Aliran berkas text/csv
+        '403':
+          description: Akses ditolak
+
