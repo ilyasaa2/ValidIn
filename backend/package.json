@@ -1,9 +1,15 @@
 {
   "name": "validin-backend-suite",
   "version": "1.0.0",
-  "description": "ValidIn UNTIDAR - Backend Microservices Architecture",
+  "description": "ValidIn UNTIDAR - Backend Microservices Architecture (Docker & Local Node Gateway)",
+  "main": "local-gateway.js",
   "scripts": {
+    "start": "node local-gateway.js",
+    "dev": "node local-gateway.js",
     "test": "node test-services.js"
+  },
+  "dependencies": {
+    "express": "^4.19.2"
   },
   "author": "Tim Pengembang ValidIn UNTIDAR",
   "license": "ISC"
