@@ -1,9 +1,11 @@
 import 'dart:math';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../theme/app_theme.dart';
 import '../models/letter_document.dart';
 import '../services/local_store.dart';
+import '../utils/phone_utils.dart';
 import 'review_screen.dart';
 
 /// Mirrors submit.html exactly: category selector, reg number preview,
@@ -46,8 +48,7 @@ class _SubmitScreenState extends State<SubmitScreen> {
       text: 'Gedung FT 03 Ruang Kelas E.03.3.04 - E.03.3.06');
   final _borrowedItemsCtrl = TextEditingController(
       text: 'Gedung FT 03 Ruang Kelas E.03.3.04 - E.03.3.06');
-  final _contactCtrl =
-      TextEditingController(text: '+62 851-8470-9553 (Ilyasa)');
+  final _contactCtrl = TextEditingController(text: '6285184709553');
 
   String _regPreview = '';
   bool _fileAttached = true;
@@ -184,6 +185,10 @@ class _SubmitScreenState extends State<SubmitScreen> {
 
     setState(() => _isSubmitting = true);
 
+    final normalizedContact =
+        PhoneUtils.normalizeWhatsAppNumber(_contactCtrl.text);
+    _contactCtrl.text = normalizedContact;
+
     final rnd = 30 + Random().nextInt(69);
     final code = _docType.contains('Kegiatan') ? 'PH' : 'PM';
     final newId = 'DOC-UNTIDAR-0${rnd}A';
@@ -205,7 +210,7 @@ class _SubmitScreenState extends State<SubmitScreen> {
       secretaryName: _secretaryNameCtrl.text.trim(),
       secretaryNim: _secretaryNimCtrl.text.trim(),
       borrowedItems: _borrowedItemsCtrl.text.trim(),
-      contactPerson: _contactCtrl.text.trim(),
+      contactPerson: normalizedContact,
       status: 'menunggu_pelaksana',
       qrToken: uuid,
       dispositionNote: '',
@@ -472,8 +477,15 @@ class _SubmitScreenState extends State<SubmitScreen> {
                                 'Rincian Fasilitas / Ruang *')),
                         const SizedBox(width: 10),
                         Expanded(
-                            child: _field(_contactCtrl,
-                                'Contact Person Panitia (WhatsApp) *')),
+                            child: _field(
+                          _contactCtrl,
+                          'Contact Person Panitia (WhatsApp) *',
+                          keyboardType: TextInputType.number,
+                          inputFormatters: PhoneUtils.whatsAppInputFormatters,
+                          validator: PhoneUtils.validateWhatsAppField,
+                          hintText: '6285184709553 / 085184709553',
+                          helperText: '10–15 digit angka (08 → 628)',
+                        )),
                       ]),
                       const SizedBox(height: 14),
 
@@ -741,22 +753,35 @@ class _SubmitScreenState extends State<SubmitScreen> {
     );
   }
 
-  Widget _field(TextEditingController ctrl, String label) {
+  Widget _field(
+    TextEditingController ctrl,
+    String label, {
+    TextInputType? keyboardType,
+    List<TextInputFormatter>? inputFormatters,
+    String? Function(String?)? validator,
+    String? hintText,
+    String? helperText,
+  }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _label(label),
         TextFormField(
           controller: ctrl,
+          keyboardType: keyboardType,
+          inputFormatters: inputFormatters,
           decoration: InputDecoration(
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(6)),
             contentPadding:
                 const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
             isDense: true,
+            hintText: hintText,
+            helperText: helperText,
+            helperStyle: const TextStyle(fontSize: 10),
           ),
           style: const TextStyle(fontSize: 12),
-          validator: (v) =>
-              (v == null || v.trim().isEmpty) ? 'Wajib diisi' : null,
+          validator: validator ??
+              (v) => (v == null || v.trim().isEmpty) ? 'Wajib diisi' : null,
         ),
       ],
     );

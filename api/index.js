@@ -159,6 +159,26 @@ function formatDateID() {
   return `${now.getDate()} ${months[now.getMonth()]} ${now.getFullYear()}`;
 }
 
+function sanitizePhoneDigits(val) {
+  return String(val ?? '').replace(/\D/g, '');
+}
+
+function normalizeWhatsAppNumber(val) {
+  const digits = sanitizePhoneDigits(val);
+  if (!digits) return '';
+  if (digits.startsWith('08')) {
+    return `628${digits.slice(2)}`;
+  }
+  return digits;
+}
+
+function isValidWhatsAppE164(val) {
+  const digits = sanitizePhoneDigits(val);
+  if (!/^[0-9]{10,15}$/.test(digits)) return false;
+  const normalized = normalizeWhatsAppNumber(digits);
+  return /^[1-9][0-9]{9,14}$/.test(normalized);
+}
+
 // Health check
 app.get(['/health', '/api/v1/health'], (req, res) => {
   res.json({ status: 'healthy', system: 'ValidIn Vercel Serverless API', version: '1.0.0' });
@@ -203,6 +223,18 @@ app.post('/api/v1/documents', (req, res) => {
   const docs = readDocs();
   const dateStr = formatDateID();
   const body = req.body || {};
+
+  let contactPerson = '6285184709553';
+  if (body.contactPerson !== undefined && String(body.contactPerson).trim() !== '') {
+    if (!isValidWhatsAppE164(body.contactPerson)) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'Nomor WhatsApp harus 10–15 digit angka sesuai standar E.164'
+      });
+    }
+    contactPerson = normalizeWhatsAppNumber(body.contactPerson);
+  }
+
   const newDoc = {
     id: body.id || `DOC-UNTIDAR-${Date.now()}`,
     regNumber: body.regNumber || `${Math.floor(100 + Math.random() * 900)}/E/PM/HIMATIF/UNTIDAR/X/2026`,
@@ -219,7 +251,7 @@ app.post('/api/v1/documents', (req, res) => {
     submitterNim: body.submitterNim || '2505060012',
     secretaryName: body.secretaryName || 'Hanif Abdillah Alatas',
     secretaryNim: body.secretaryNim || '2420506041',
-    contactPerson: body.contactPerson || '+62 851-8470-9553 (Ilyasa)',
+    contactPerson,
     attachmentName: body.attachmentName || 'surat_permohonan_digitalwave_2026.pdf',
     status: 'menunggu_pelaksana',
     createdAt: dateStr,
@@ -243,7 +275,16 @@ app.put('/api/v1/documents/:id', (req, res) => {
   if (!doc) return res.status(404).json({ status: 'error', message: 'Dokumen tidak ditemukan' });
 
   const body = req.body || {};
-  for (const k of ['title', 'location', 'eventName', 'eventDate', 'eventTime', 'contactPerson', 'type']) {
+  if (body.contactPerson !== undefined && String(body.contactPerson).trim() !== '') {
+    if (!isValidWhatsAppE164(body.contactPerson)) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'Nomor WhatsApp harus 10–15 digit angka sesuai standar E.164'
+      });
+    }
+    doc.contactPerson = normalizeWhatsAppNumber(body.contactPerson);
+  }
+  for (const k of ['title', 'location', 'eventName', 'eventDate', 'eventTime', 'type']) {
     if (body[k]) doc[k] = body[k];
   }
   if (doc.status === 'revisi') {

@@ -1,5 +1,76 @@
 // ValidIn Shared State & Component Controller (UNTIDAR HIMATIF Edition - 4 Official Roles)
 
+function sanitizePhoneDigits(val) {
+  return String(val ?? '').replace(/\D/g, '');
+}
+
+function normalizeWhatsAppNumber(val) {
+  const digits = sanitizePhoneDigits(val);
+  if (!digits) return '';
+  if (digits.startsWith('08')) {
+    return '628' + digits.slice(2);
+  }
+  return digits;
+}
+
+function isValidPhone(val) {
+  const digits = sanitizePhoneDigits(val);
+  if (!/^[0-9]{10,15}$/.test(digits)) return false;
+  const normalized = normalizeWhatsAppNumber(digits);
+  return /^[1-9][0-9]{9,14}$/.test(normalized);
+}
+
+function bindWhatsAppNumericInput(inputEl, maxLength = 15) {
+  if (!inputEl) return;
+
+  const allowedNavKeys = new Set([
+    'Backspace', 'Delete', 'Tab', 'Escape', 'Enter',
+    'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'
+  ]);
+
+  inputEl.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || allowedNavKeys.has(e.key)) return;
+    if (!/^[0-9]$/.test(e.key)) {
+      e.preventDefault();
+    }
+  });
+
+  inputEl.addEventListener('paste', (e) => {
+    e.preventDefault();
+    const rawPaste = (e.clipboardData || window.clipboardData)?.getData('text') || '';
+    const cleanPaste = sanitizePhoneDigits(rawPaste);
+    const start = inputEl.selectionStart ?? inputEl.value.length;
+    const end = inputEl.selectionEnd ?? inputEl.value.length;
+    const before = sanitizePhoneDigits(inputEl.value.slice(0, start));
+    const after = sanitizePhoneDigits(inputEl.value.slice(end));
+    const combined = (before + cleanPaste + after).slice(0, maxLength);
+    inputEl.value = combined;
+    const nextPos = Math.min(before.length + cleanPaste.length, maxLength);
+    if (typeof inputEl.setSelectionRange === 'function') {
+      inputEl.setSelectionRange(nextPos, nextPos);
+    }
+  });
+
+  inputEl.addEventListener('input', () => {
+    const pos = inputEl.selectionStart;
+    const raw = inputEl.value;
+    const sanitized = sanitizePhoneDigits(raw).slice(0, maxLength);
+    if (raw !== sanitized) {
+      inputEl.value = sanitized;
+      if (pos !== null && typeof inputEl.setSelectionRange === 'function') {
+        const diff = raw.length - sanitized.length;
+        const nextPos = Math.max(0, pos - diff);
+        inputEl.setSelectionRange(nextPos, nextPos);
+      }
+    }
+  });
+
+  const initialSanitized = sanitizePhoneDigits(inputEl.value).slice(0, maxLength);
+  if (inputEl.value !== initialSanitized) {
+    inputEl.value = initialSanitized;
+  }
+}
+
 const DEFAULT_UNTIDAR_DOCUMENTS = [
   {
     id: 'DOC-UNTIDAR-026A',

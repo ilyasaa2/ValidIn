@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import '../theme/app_theme.dart';
 import '../models/letter_document.dart';
 import '../services/local_store.dart';
+import '../utils/phone_utils.dart';
 
 class ReviewScreen extends StatefulWidget {
   final LetterDocument doc;
@@ -1596,6 +1598,7 @@ class _EditRevisionModal extends StatefulWidget {
 }
 
 class _EditRevisionModalState extends State<_EditRevisionModal> {
+  final _formKey = GlobalKey<FormState>();
   late final TextEditingController _titleCtrl;
   late final TextEditingController _eventCtrl;
   late final TextEditingController _locCtrl;
@@ -1611,7 +1614,12 @@ class _EditRevisionModalState extends State<_EditRevisionModal> {
     _locCtrl = TextEditingController(text: widget.doc.location);
     _dateCtrl = TextEditingController(text: widget.doc.eventDate);
     _timeCtrl = TextEditingController(text: widget.doc.eventTime);
-    _contactCtrl = TextEditingController(text: widget.doc.contactPerson);
+    final sanitizedContact = PhoneUtils.sanitizeDigits(widget.doc.contactPerson);
+    _contactCtrl = TextEditingController(
+      text: sanitizedContact.length > 15
+          ? sanitizedContact.substring(0, 15)
+          : sanitizedContact,
+    );
   }
 
   @override
@@ -1632,62 +1640,87 @@ class _EditRevisionModalState extends State<_EditRevisionModal> {
         constraints: const BoxConstraints(maxWidth: 520),
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('Perbaiki & Ajukan Ulang Surat',
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
-              const SizedBox(height: 10),
-              _editField('Perihal Surat', _titleCtrl),
-              _editField('Nama Kegiatan', _eventCtrl),
-              _editField('Lokasi / Gedung FT', _locCtrl),
-              _editField('Tanggal Kegiatan', _dateCtrl),
-              _editField('Waktu Peminjaman', _timeCtrl),
-              _editField('Contact Person', _contactCtrl),
-              const SizedBox(height: 12),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(context),
-                    child: const Text('Batal'),
-                  ),
-                  const SizedBox(width: 8),
-                  ElevatedButton(
-                    onPressed: () {
-                      widget.onSave({
-                        'title': _titleCtrl.text.trim(),
-                        'eventName': _eventCtrl.text.trim(),
-                        'location': _locCtrl.text.trim(),
-                        'eventDate': _dateCtrl.text.trim(),
-                        'eventTime': _timeCtrl.text.trim(),
-                        'contactPerson': _contactCtrl.text.trim(),
-                      });
-                      Navigator.pop(context);
-                    },
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppTheme.sealGreen,
-                      foregroundColor: Colors.white,
+          child: Form(
+            key: _formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Perbaiki & Ajukan Ulang Surat',
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 10),
+                _editField('Perihal Surat', _titleCtrl),
+                _editField('Nama Kegiatan', _eventCtrl),
+                _editField('Lokasi / Gedung FT', _locCtrl),
+                _editField('Tanggal Kegiatan', _dateCtrl),
+                _editField('Waktu Peminjaman', _timeCtrl),
+                _editField(
+                  'Contact Person (WhatsApp)',
+                  _contactCtrl,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: PhoneUtils.whatsAppInputFormatters,
+                  validator: PhoneUtils.validateWhatsAppField,
+                  hintText: '6285184709553 / 085184709553',
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(context),
+                      child: const Text('Batal'),
                     ),
-                    child: const Text('Simpan & Ajukan Ulang'),
-                  ),
-                ],
-              ),
-            ],
+                    const SizedBox(width: 8),
+                    ElevatedButton(
+                      onPressed: () {
+                        if (!_formKey.currentState!.validate()) return;
+                        final normalizedContact =
+                            PhoneUtils.normalizeWhatsAppNumber(_contactCtrl.text);
+                        widget.onSave({
+                          'title': _titleCtrl.text.trim(),
+                          'eventName': _eventCtrl.text.trim(),
+                          'location': _locCtrl.text.trim(),
+                          'eventDate': _dateCtrl.text.trim(),
+                          'eventTime': _timeCtrl.text.trim(),
+                          'contactPerson': normalizedContact,
+                        });
+                        Navigator.pop(context);
+                      },
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppTheme.sealGreen,
+                        foregroundColor: Colors.white,
+                      ),
+                      child: const Text('Simpan & Ajukan Ulang'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
 
-  Widget _editField(String label, TextEditingController ctrl) {
+  Widget _editField(
+    String label,
+    TextEditingController ctrl, {
+    TextInputType? keyboardType,
+    List<TextInputFormatter>? inputFormatters,
+    String? Function(String?)? validator,
+    String? hintText,
+  }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
-      child: TextField(
+      child: TextFormField(
         controller: ctrl,
+        keyboardType: keyboardType,
+        inputFormatters: inputFormatters,
+        validator: validator ??
+            (v) => (v == null || v.trim().isEmpty) ? 'Wajib diisi' : null,
         decoration: InputDecoration(
           labelText: label,
+          hintText: hintText,
           border: const OutlineInputBorder(),
           isDense: true,
           contentPadding:

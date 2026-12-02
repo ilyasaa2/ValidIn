@@ -165,7 +165,8 @@
           </div>
           <div class="form-group">
             <label class="form-label" for="contactPerson">Contact Person Panitia (WhatsApp) *</label>
-            <input type="text" id="contactPerson" class="form-input" value="+62 851-8470-9553 (Ilyasa)" required>
+            <input type="tel" id="contactPerson" class="form-input" inputmode="numeric" pattern="[0-9]{10,15}" minlength="10" maxlength="15" value="6285184709553" placeholder="Contoh: 6285184709553 atau 085184709553" required>
+            <span class="form-hint">Hanya angka 10–15 digit (standar E.164). Awalan 08 otomatis diubah menjadi 628 saat disimpan.</span>
           </div>
         </div>
 
@@ -218,6 +219,8 @@
       renderFooter();
       adaptToLoggedInUser();
       updateRegPreview();
+
+      bindWhatsAppNumericInput(document.getElementById('contactPerson'));
 
       const form = document.getElementById('submitUntidarForm');
       form.addEventListener('submit', handleFormSubmit);
@@ -293,7 +296,9 @@
       const eventTime = document.getElementById('eventTime').value.trim();
       const location = document.getElementById('location').value.trim();
       const borrowedItems = document.getElementById('borrowedItems').value.trim();
-      const contactPerson = document.getElementById('contactPerson').value.trim();
+      const contactInput = document.getElementById('contactPerson');
+      const rawContact = sanitizePhoneDigits(contactInput.value).slice(0, 15);
+      contactInput.value = rawContact;
 
       // ── Validasi Ketat & Edge Cases ──────────────────────────────────────────
       if (!eventName || !docTitle || !location || !borrowedItems) {
@@ -313,11 +318,14 @@
         return;
       }
 
-      if (!isValidPhone(contactPerson)) {
-        alert('Nomor kontak WhatsApp tidak valid! Format: +62 8xx atau 08xx (contoh: +62 851-8470-9553).');
-        document.getElementById('contactPerson').focus();
+      if (!isValidPhone(rawContact)) {
+        alert('Nomor WhatsApp tidak valid! Masukkan 10–15 digit angka sesuai standar E.164 (contoh: 6285184709553 atau 085184709553).');
+        contactInput.focus();
         return;
       }
+
+      const contactPerson = normalizeWhatsAppNumber(rawContact);
+      contactInput.value = contactPerson;
 
       const rand = Math.floor(30 + Math.random() * 69);
       let code = 'PM';

@@ -509,8 +509,9 @@
           </div>
 
           <div style="margin-bottom: 14px;">
-            <label style="font-size: 0.75rem; font-weight: 700; display: block; margin-bottom: 4px;">Kontak Penanggung Jawab (WhatsApp) *</label>
-            <input type="text" id="mContact" class="form-input" style="width: 100%; padding: 8px; font-size: 0.85rem;" required placeholder="+62 851-8470-9553 (Nama)">
+            <label for="mContact" style="font-size: 0.75rem; font-weight: 700; display: block; margin-bottom: 4px;">Kontak Penanggung Jawab (WhatsApp) *</label>
+            <input type="tel" id="mContact" class="form-input" inputmode="numeric" pattern="[0-9]{10,15}" minlength="10" maxlength="15" style="width: 100%; padding: 8px; font-size: 0.85rem;" required placeholder="6285184709553 atau 085184709553">
+            <small style="display: block; margin-top: 4px; font-size: 0.7rem; color: var(--text-secondary);">Hanya angka 10–15 digit (E.164). Awalan 08 otomatis diubah ke 628.</small>
           </div>
 
           <button type="submit" class="m-btn m-btn-primary" style="width: 100%; padding: 12px; font-size: 0.9rem;">
@@ -650,6 +651,7 @@
       renderMobileDocs();
       renderPassContent();
       populateScanTokens();
+      bindWhatsAppNumericInput(document.getElementById('mContact'));
     });
 
     function toggleRoleSelector() {
@@ -1005,19 +1007,19 @@
         document.getElementById('mLocation').value = 'Gedung FT 03 Ruang Kelas E.03.3.04 - E.03.3.06';
         document.getElementById('mEventDate').value = 'Sabtu, 24 Oktober 2026';
         document.getElementById('mEventTime').value = '08.00 - 16.00 WIB';
-        document.getElementById('mContact').value = '+62 851-8470-9553 (Ilyasa)';
+        document.getElementById('mContact').value = '6285184709553';
       } else if (type === 'sound') {
         document.getElementById('mEventName').value = 'Seminar Nasional Teknologi Informasi FT';
         document.getElementById('mLocation').value = 'Auditorium Gedung FT 03 Lt. 3 & 2 Mic Wireless';
         document.getElementById('mEventDate').value = 'Kamis, 5 November 2026';
         document.getElementById('mEventTime').value = '07.30 - 13.00 WIB';
-        document.getElementById('mContact').value = '+62 851-8470-9553 (Ilyasa)';
+        document.getElementById('mContact').value = '6285184709553';
       } else if (type === 'rapat') {
         document.getElementById('mEventName').value = 'Rapat Pleno Pengurus HIMATIF UNTIDAR';
         document.getElementById('mLocation').value = 'Gedung FT 03 Ruang Rapat E.03.2.02';
         document.getElementById('mEventDate').value = 'Jumat, 16 Oktober 2026';
         document.getElementById('mEventTime').value = '15.30 - 18.00 WIB';
-        document.getElementById('mContact').value = '+62 851-8470-9553 (Ilyasa)';
+        document.getElementById('mContact').value = '6285184709553';
       }
     }
 
@@ -1028,7 +1030,17 @@
       const location = document.getElementById('mLocation').value.trim();
       const eventDate = document.getElementById('mEventDate').value.trim();
       const eventTime = document.getElementById('mEventTime').value.trim();
-      const contact = document.getElementById('mContact').value.trim();
+      const contactInput = document.getElementById('mContact');
+      const rawContact = sanitizePhoneDigits(contactInput.value).slice(0, 15);
+      contactInput.value = rawContact;
+
+      if (!isValidPhone(rawContact)) {
+        alert('Nomor WhatsApp tidak valid! Masukkan 10–15 digit angka sesuai standar E.164 (contoh: 6285184709553 atau 085184709553).');
+        contactInput.focus();
+        return;
+      }
+      const contact = normalizeWhatsAppNumber(rawContact);
+      contactInput.value = contact;
 
       const newUUID = 'f' + Math.random().toString(36).substring(2, 9) + '-' + Date.now().toString(36);
       const newDoc = {

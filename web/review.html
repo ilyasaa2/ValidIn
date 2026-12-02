@@ -358,8 +358,9 @@
         </div>
 
         <div class="form-group">
-          <label class="form-label" for="editContactPerson">Nomor Contact Person (CP) *</label>
-          <input type="text" id="editContactPerson" class="form-input" required placeholder="Contoh: +62 851-8470-9553 (Ilyasa)">
+          <label class="form-label" for="editContactPerson">Nomor Contact Person (WhatsApp) *</label>
+          <input type="tel" id="editContactPerson" class="form-input" inputmode="numeric" pattern="[0-9]{10,15}" minlength="10" maxlength="15" required placeholder="Contoh: 6285184709553 atau 085184709553">
+          <span class="form-hint">Hanya angka 10–15 digit (standar E.164). Awalan 08 otomatis diubah menjadi 628 saat disimpan.</span>
         </div>
 
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--border-light);">
@@ -403,6 +404,7 @@
     document.addEventListener('DOMContentLoaded', async () => {
       renderHeader('dashboard');
       renderFooter();
+      bindWhatsAppNumericInput(document.getElementById('editContactPerson'));
 
       const urlParams = new URLSearchParams(window.location.search);
       const docId = urlParams.get('id') || 'DOC-UNTIDAR-026A';
@@ -870,7 +872,7 @@
       document.getElementById('editEventTime').value = activeDoc.eventTime || '';
       document.getElementById('editLocation').value = activeDoc.location || '';
       document.getElementById('editBorrowedItems').value = activeDoc.borrowedItems || '';
-      document.getElementById('editContactPerson').value = activeDoc.contactPerson || '';
+      document.getElementById('editContactPerson').value = sanitizePhoneDigits(activeDoc.contactPerson || '').slice(0, 15);
       document.getElementById('editSecretaryName').value = activeDoc.secretaryName || 'Hanif Abdillah Alatas';
       document.getElementById('editSecretaryNim').value = activeDoc.secretaryNim || '2420506041';
       document.getElementById('editSubmitterName').value = activeDoc.submitterName || 'Emannuel Henji Pratama Putra';
@@ -896,6 +898,17 @@
       if (e) e.preventDefault();
       if (!activeDoc) return;
 
+      const editContactInput = document.getElementById('editContactPerson');
+      const rawEditContact = sanitizePhoneDigits(editContactInput.value).slice(0, 15);
+      editContactInput.value = rawEditContact;
+      if (!isValidPhone(rawEditContact)) {
+        alert('Nomor WhatsApp tidak valid! Masukkan 10–15 digit angka sesuai standar E.164 (contoh: 6285184709553 atau 085184709553).');
+        editContactInput.focus();
+        return;
+      }
+      const normalizedEditContact = normalizeWhatsAppNumber(rawEditContact);
+      editContactInput.value = normalizedEditContact;
+
       activeDoc.type = document.getElementById('editDocType').value;
       activeDoc.title = document.getElementById('editDocTitle').value.trim();
       activeDoc.eventName = document.getElementById('editEventName').value.trim();
@@ -904,7 +917,7 @@
       activeDoc.eventTime = document.getElementById('editEventTime').value.trim();
       activeDoc.location = document.getElementById('editLocation').value.trim();
       activeDoc.borrowedItems = document.getElementById('editBorrowedItems').value.trim();
-      activeDoc.contactPerson = document.getElementById('editContactPerson').value.trim();
+      activeDoc.contactPerson = normalizedEditContact;
       activeDoc.secretaryName = document.getElementById('editSecretaryName').value.trim();
       activeDoc.secretaryNim = document.getElementById('editSecretaryNim').value.trim();
       activeDoc.submitterName = document.getElementById('editSubmitterName').value.trim();
