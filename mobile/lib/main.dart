@@ -22,7 +22,6 @@ import 'theme/app_theme.dart';
 import 'ui/widgets/state_view.dart';
 
 void main() {
-  WidgetsFlutterBinding.ensureInitialized();
   if (!kReleaseMode) {
     DevicePreviewBindingMixin.latchConfiguration(
       initialSimulation: DevicePresets.iPhone16.resolve(),
