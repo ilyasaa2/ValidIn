@@ -2,20 +2,21 @@ import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
+import '../data/models.dart';
+import '../state/auth_controller.dart';
+import '../state/documents_controller.dart';
+import '../state/submission_controller.dart';
 import '../theme/app_theme.dart';
-import '../models/letter_document.dart';
-import '../services/local_store.dart';
 import '../utils/phone_utils.dart';
 import 'review_screen.dart';
 
 class SubmitScreen extends StatefulWidget {
-  final LocalStore store;
   final void Function()? onSubmitted;
   final bool isTab;
 
   const SubmitScreen({
     super.key,
-    required this.store,
     this.onSubmitted,
     this.isTab = false,
   });
@@ -40,14 +41,16 @@ class _SubmitScreenState extends State<SubmitScreen> {
   final _locationCtrl = TextEditingController();
   final _borrowedItemsCtrl = TextEditingController();
   final _contactCtrl = TextEditingController();
+
   bool _requiresKetua = false;
   bool _requiresPembina = false;
+  String? _draftClientRef;
 
   bool _fileAttached = false;
   String _attachmentName = '';
   int _attachmentSizeBytes = 0;
   String? _attachmentBase64;
-  bool _isSubmitting = false;
+  bool _checkedAvailabilityOnce = false;
 
   final _docTypes = const [
     'Peminjaman Tempat / Gedung',
@@ -58,7 +61,7 @@ class _SubmitScreenState extends State<SubmitScreen> {
   @override
   void initState() {
     super.initState();
-    final user = widget.store.currentUser;
+    final user = context.read<AuthController>().user;
     _secretaryNameCtrl = TextEditingController(
       text: (user != null && user.role == 'sekretaris') ? user.name : '',
     );
@@ -82,15 +85,6 @@ class _SubmitScreenState extends State<SubmitScreen> {
     _borrowedItemsCtrl.dispose();
     _contactCtrl.dispose();
     super.dispose();
-  }
-
-  String _currentIndonesianDate() {
-    final now = DateTime.now();
-    const months = [
-      'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
-      'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
-    ];
-    return '${now.day} ${months[now.month - 1]} ${now.year}';
   }
 
   String _formatBytes(int bytes) {
@@ -133,13 +127,14 @@ class _SubmitScreenState extends State<SubmitScreen> {
         );
         return;
       }
+      if (!mounted) return;
+      context.read<SubmissionController>().clearFieldError('attachment');
       setState(() {
         _fileAttached = true;
         _attachmentName = file.name;
         _attachmentSizeBytes = bytes.length;
         _attachmentBase64 = base64Encode(bytes);
       });
-      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Berkas "${file.name}" siap diunggah.')),
       );
@@ -156,10 +151,12 @@ class _SubmitScreenState extends State<SubmitScreen> {
   }
 
   void _applyTemplate(String type) {
+    context.read<SubmissionController>().clearAllErrors();
     setState(() {
       if (type == 'gedung') {
         _docType = 'Peminjaman Tempat / Gedung';
-        _destinationCtrl.text = 'Yth. Dekan Fakultas Teknik di Universitas Tidar';
+        _destinationCtrl.text =
+            'Yth. Dekan Fakultas Teknik di Universitas Tidar';
         _requiresKetua = true;
         _requiresPembina = true;
         _docTitleCtrl.text =
@@ -169,12 +166,12 @@ class _SubmitScreenState extends State<SubmitScreen> {
         _locationCtrl.text = 'Gedung FT 03 Ruang Kelas E.03.3.04 - E.03.3.06';
         _borrowedItemsCtrl.text =
             'Gedung FT 03 Ruang Kelas E.03.3.04 - E.03.3.06';
-        _eventDateCtrl.text =
-            'Minggu dan Sabtu, 27 September dan 3 Oktober 2026';
-        _eventTimeCtrl.text = '06.00 - 16.00 WIB';
+        _eventDateCtrl.text = 'Sabtu, 14 November 2026';
+        _eventTimeCtrl.text = '08.00 - 15.00 WIB';
       } else if (type == 'sound') {
         _docType = 'Peminjaman Fasilitas / Alat';
-        _destinationCtrl.text = 'Yth. Dekan Fakultas Teknik di Universitas Tidar';
+        _destinationCtrl.text =
+            'Yth. Dekan Fakultas Teknik di Universitas Tidar';
         _requiresKetua = true;
         _requiresPembina = true;
         _docTitleCtrl.text =
@@ -184,12 +181,12 @@ class _SubmitScreenState extends State<SubmitScreen> {
         _locationCtrl.text = 'Gedung FT 03 Ruang Kelas E.03.3.04 - E.03.3.06';
         _borrowedItemsCtrl.text =
             'Sound system portable dan 2 buah mikrofon kabel FT';
-        _eventDateCtrl.text =
-            'Minggu dan Sabtu, 27 September dan 3 Oktober 2026';
-        _eventTimeCtrl.text = '06.00 - 16.00 WIB';
+        _eventDateCtrl.text = 'Sabtu, 21 November 2026';
+        _eventTimeCtrl.text = '08.00 - 15.00 WIB';
       } else if (type == 'seminar') {
         _docType = 'Permohonan Izin Kegiatan';
-        _destinationCtrl.text = 'Yth. Dekan Fakultas Teknik di Universitas Tidar';
+        _destinationCtrl.text =
+            'Yth. Dekan Fakultas Teknik di Universitas Tidar';
         _requiresKetua = true;
         _requiresPembina = true;
         _docTitleCtrl.text =
@@ -202,13 +199,78 @@ class _SubmitScreenState extends State<SubmitScreen> {
         _eventTimeCtrl.text = '08.00 - 15.00 WIB';
       }
     });
+    _checkRoomSlots();
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Template isian surat diterapkan.')),
     );
   }
 
-  void _clearForm() {
+  Future<void> _checkRoomSlots() async {
+    setState(() => _checkedAvailabilityOnce = true);
+    await context.read<SubmissionController>().checkAvailability(
+          location: _locationCtrl.text,
+          eventDate: _eventDateCtrl.text,
+        );
+  }
+
+  Future<void> _loadPendingDraftToForm(String clientRef) async {
+    final draft =
+        await context.read<SubmissionController>().takeDraftForEdit(clientRef);
+    if (!mounted || draft == null) return;
     setState(() {
+      _draftClientRef = null;
+      _docType = _docTypes.contains(draft.type) ? draft.type : _docTypes.first;
+      _destinationCtrl.text = draft.destination;
+      _eventNameCtrl.text = draft.eventName;
+      _docTitleCtrl.text = draft.title;
+      _secretaryNameCtrl.text = draft.secretaryName;
+      _secretaryNimCtrl.text = draft.secretaryNim;
+      _submitterNameCtrl.text = draft.submitterName;
+      _submitterNimCtrl.text = draft.submitterNim;
+      _eventDateCtrl.text = draft.eventDate;
+      _eventTimeCtrl.text = draft.eventTime;
+      _locationCtrl.text = draft.location;
+      _borrowedItemsCtrl.text = draft.borrowedItems;
+      _contactCtrl.text = draft.contactPerson;
+      _requiresKetua = draft.requiresKetua;
+      _requiresPembina = draft.requiresPembina;
+      _fileAttached = draft.attachmentName.isNotEmpty;
+      _attachmentName = draft.attachmentName;
+      _attachmentSizeBytes = draft.attachmentSizeBytes ?? 0;
+      _attachmentBase64 = draft.attachmentBase64;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content:
+            Text('Draf dimuat ke formulir. Silakan perbaiki jadwal/isian lalu kirim ulang.'),
+      ),
+    );
+  }
+
+  Future<void> _syncOfflineQueueNow() async {
+    final subCtrl = context.read<SubmissionController>();
+    final docsCtrl = context.read<DocumentsController>();
+    final report = await subCtrl.syncPending();
+    if (!mounted || report == null) return;
+    if (report.sent > 0) {
+      await docsCtrl.load();
+    }
+    if (!mounted) return;
+    final Color bg = report.offline
+        ? AppTheme.sealAmber
+        : (report.failed > 0 ? AppTheme.sealRed : AppTheme.sealGreen);
+    final String summary = report.offline
+        ? 'Masih offline. ${report.remaining} pengajuan tetap tersimpan di antrean.'
+        : 'Sinkron selesai: ${report.sent} terkirim, ${report.failed} ditolak, ${report.remaining} tersisa.';
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(summary), backgroundColor: bg),
+    );
+  }
+
+  void _clearForm() {
+    context.read<SubmissionController>().clearAllErrors();
+    setState(() {
+      _draftClientRef = null;
       _destinationCtrl.clear();
       _eventNameCtrl.clear();
       _docTitleCtrl.clear();
@@ -225,11 +287,16 @@ class _SubmitScreenState extends State<SubmitScreen> {
       _attachmentName = '';
       _attachmentSizeBytes = 0;
       _attachmentBase64 = null;
+      _checkedAvailabilityOnce = false;
     });
   }
 
   Future<void> _submit() async {
-    final user = widget.store.currentUser;
+    final auth = context.read<AuthController>();
+    final subCtrl = context.read<SubmissionController>();
+    final docsCtrl = context.read<DocumentsController>();
+
+    final user = auth.user;
     if (user == null ||
         (user.role != 'sekretaris' && user.role != 'ketua_pelaksana')) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -254,8 +321,6 @@ class _SubmitScreenState extends State<SubmitScreen> {
       return;
     }
 
-    setState(() => _isSubmitting = true);
-
     final normalizedContact =
         PhoneUtils.normalizeWhatsAppNumber(_contactCtrl.text);
     _contactCtrl.text = normalizedContact;
@@ -263,12 +328,11 @@ class _SubmitScreenState extends State<SubmitScreen> {
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     final code = _docType.contains('Kegiatan') ? 'PH' : 'PM';
     final seqSuffix = (nowMs % 10000).toString().padLeft(4, '0');
-    final newId = 'DOC-UNTIDAR-${nowMs.toRadixString(36).toUpperCase()}';
     final newReg =
         '$seqSuffix/E/$code/HIMATIF/UNTIDAR/${DateTime.now().year}';
 
-    final localDoc = LetterDocument(
-      id: newId,
+    final draft = SubmissionDraft(
+      clientRef: _draftClientRef,
       regNumber: newReg,
       title: _docTitleCtrl.text.trim(),
       type: _docType,
@@ -277,87 +341,67 @@ class _SubmitScreenState extends State<SubmitScreen> {
           ? _destinationCtrl.text.trim()
           : 'Yth. Dekan Fakultas Teknik di Universitas Tidar',
       location: _locationCtrl.text.trim(),
+      borrowedItems: _borrowedItemsCtrl.text.trim(),
       eventDate: _eventDateCtrl.text.trim(),
       eventTime: _eventTimeCtrl.text.trim(),
       submitterName: _submitterNameCtrl.text.trim(),
       submitterNim: _submitterNimCtrl.text.trim(),
       secretaryName: _secretaryNameCtrl.text.trim(),
       secretaryNim: _secretaryNimCtrl.text.trim(),
-      borrowedItems: _borrowedItemsCtrl.text.trim(),
       contactPerson: normalizedContact,
       requiresKetua: _requiresKetua,
       requiresPembina: _requiresPembina,
-      status: 'menunggu_pelaksana',
-      createdAt: _currentIndonesianDate(),
-      qrToken: '',
-      dispositionNote: '',
       attachmentName: _attachmentName,
       attachmentSizeBytes: _attachmentSizeBytes,
-      hasAttachmentFile: _attachmentBase64 != null,
-      secretaryApproval: ApprovalStage(
-        by: _secretaryNameCtrl.text.trim(),
-        npmOrNip: _secretaryNimCtrl.text.trim(),
-        at: _currentIndonesianDate(),
-      ),
+      attachmentBase64: _attachmentBase64,
     );
+    _draftClientRef = draft.clientRef;
 
-    final result = await widget.store.submitDoc(localDoc, {
-      'regNumber': newReg,
-      'title': localDoc.title,
-      'type': localDoc.type,
-      'eventName': localDoc.eventName,
-      'destination': localDoc.destination,
-      'location': localDoc.location,
-      'borrowedItems': localDoc.borrowedItems,
-      'eventDate': localDoc.eventDate,
-      'eventTime': localDoc.eventTime,
-      'submitterName': localDoc.submitterName,
-      'submitterNim': localDoc.submitterNim,
-      'secretaryName': localDoc.secretaryName,
-      'secretaryNim': localDoc.secretaryNim,
-      'contactPerson': localDoc.contactPerson,
-      'requiresKetua': _requiresKetua,
-      'requiresPembina': _requiresPembina,
-      'attachmentName': _attachmentName,
-      'attachmentSizeBytes': _attachmentSizeBytes,
-      if (_attachmentBase64 != null) 'attachmentBase64': _attachmentBase64,
-    });
+    final feedback = await subCtrl.submit(draft);
+    if (!mounted || feedback == null) return;
 
-    if (!mounted) return;
-    setState(() => _isSubmitting = false);
-
-    if (!result.isOk || result.data == null) {
+    if (feedback.isError) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(
-              result.errorMessage ?? 'Gagal mengirim surat permohonan ke server.'),
+          content: Text(feedback.message),
           backgroundColor: AppTheme.sealRed,
         ),
       );
       return;
     }
 
-    final savedDoc = result.data!;
+    final outcome = feedback.outcome!;
+    final savedDoc = feedback.document!;
     _clearForm();
 
+    if (outcome == SubmitOutcome.created ||
+        outcome == SubmitOutcome.alreadyRecorded) {
+      docsCtrl.prependOrReplaceLocal(savedDoc);
+    }
+
+    final snackBg = outcome == SubmitOutcome.queued
+        ? AppTheme.sealAmber
+        : AppTheme.sealGreen;
+
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Surat resmi berhasil didaftarkan ke server ValidIn!'),
-        backgroundColor: AppTheme.sealGreen,
+      SnackBar(
+        content: Text(feedback.message),
+        backgroundColor: snackBg,
       ),
     );
 
-    widget.onSubmitted?.call();
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => ReviewScreen(doc: savedDoc, store: widget.store),
-      ),
-    );
+    if (outcome != SubmitOutcome.queued) {
+      widget.onSubmitted?.call();
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => ReviewScreen(doc: savedDoc),
+        ),
+      );
+    }
   }
 
-  Widget _responsivePair(
-      bool isWide, Widget first, Widget second) {
+  Widget _responsivePair(bool isWide, Widget first, Widget second) {
     if (isWide) {
       return Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -380,7 +424,9 @@ class _SubmitScreenState extends State<SubmitScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final role = widget.store.currentRole;
+    final auth = context.watch<AuthController>();
+    final subCtrl = context.watch<SubmissionController>();
+    final role = auth.currentRole;
     final canSubmit = role == 'sekretaris' || role == 'ketua_pelaksana';
 
     final body = SafeArea(
@@ -411,7 +457,12 @@ class _SubmitScreenState extends State<SubmitScreen> {
                     ),
                     const SizedBox(height: 14),
 
-                    if (widget.store.isAuthenticated && !canSubmit)
+                    if (subCtrl.pending.isNotEmpty) ...[
+                      _buildOfflineQueueCard(subCtrl),
+                      const SizedBox(height: 14),
+                    ],
+
+                    if (auth.loggedIn && !canSubmit)
                       Container(
                         padding: const EdgeInsets.all(14),
                         margin: const EdgeInsets.only(bottom: 14),
@@ -422,7 +473,7 @@ class _SubmitScreenState extends State<SubmitScreen> {
                               color: AppTheme.sealAmberBorder, width: 1.5),
                         ),
                         child: Text(
-                          'Akun Anda masuk sebagai ${widget.store.getProfile(role).roleLabel}. Pembuatan pengajuan baru khusus untuk akun Sekretaris Panitia atau Ketua Pelaksana.',
+                          'Akun Anda masuk sebagai ${auth.activeProfile.roleLabel}. Pembuatan pengajuan baru khusus untuk akun Sekretaris Panitia atau Ketua Pelaksana.',
                           style: const TextStyle(
                             fontSize: 12,
                             color: Color(0xFF92400E),
@@ -472,8 +523,7 @@ class _SubmitScreenState extends State<SubmitScreen> {
                             spacing: 8,
                             runSpacing: 8,
                             children: [
-                              _templatePill(
-                                  'Pinjam Gedung FT 03', 'gedung'),
+                              _templatePill('Pinjam Gedung FT 03', 'gedung'),
                               _templatePill(
                                   'Pinjam Sound & Mikrofon', 'sound'),
                               _templatePill(
@@ -540,6 +590,8 @@ class _SubmitScreenState extends State<SubmitScreen> {
                               _field(
                                 _destinationCtrl,
                                 'Tujuan Surat (Kepada Yth.) *',
+                                fieldErrorKey: 'destination',
+                                subCtrl: subCtrl,
                                 hintText:
                                     'Mis. Yth. Dekan Fakultas Teknik di Universitas Tidar',
                               ),
@@ -548,6 +600,8 @@ class _SubmitScreenState extends State<SubmitScreen> {
                               _field(
                                 _eventNameCtrl,
                                 'Nama Program Kerja / Kegiatan *',
+                                fieldErrorKey: 'eventName',
+                                subCtrl: subCtrl,
                                 hintText: 'Mis. Workshop Cloud HIMATIF 2026',
                               ),
                               const SizedBox(height: 12),
@@ -555,6 +609,8 @@ class _SubmitScreenState extends State<SubmitScreen> {
                               _field(
                                 _docTitleCtrl,
                                 'Perihal Surat *',
+                                fieldErrorKey: 'title',
+                                subCtrl: subCtrl,
                                 hintText:
                                     'Mis. Permohonan Peminjaman Ruang Kelas FT 03',
                               ),
@@ -565,11 +621,15 @@ class _SubmitScreenState extends State<SubmitScreen> {
                                 _field(
                                   _secretaryNameCtrl,
                                   'Sekretaris Panitia (Penyusun) *',
+                                  fieldErrorKey: 'secretaryName',
+                                  subCtrl: subCtrl,
                                   hintText: 'Nama lengkap sekretaris',
                                 ),
                                 _field(
                                   _secretaryNimCtrl,
                                   'NPM Sekretaris (10 Digit) *',
+                                  fieldErrorKey: 'secretaryNim',
+                                  subCtrl: subCtrl,
                                   keyboardType: TextInputType.number,
                                   inputFormatters: [
                                     FilteringTextInputFormatter.digitsOnly,
@@ -586,11 +646,15 @@ class _SubmitScreenState extends State<SubmitScreen> {
                                 _field(
                                   _submitterNameCtrl,
                                   'Ketua Pelaksana Kegiatan *',
+                                  fieldErrorKey: 'submitterName',
+                                  subCtrl: subCtrl,
                                   hintText: 'Nama lengkap ketua pelaksana',
                                 ),
                                 _field(
                                   _submitterNimCtrl,
                                   'NPM Ketua Pelaksana (10 Digit) *',
+                                  fieldErrorKey: 'submitterNim',
+                                  subCtrl: subCtrl,
                                   keyboardType: TextInputType.number,
                                   inputFormatters: [
                                     FilteringTextInputFormatter.digitsOnly,
@@ -607,11 +671,15 @@ class _SubmitScreenState extends State<SubmitScreen> {
                                 _field(
                                   _eventDateCtrl,
                                   'Hari & Tanggal Pelaksanaan *',
+                                  fieldErrorKey: 'eventDate',
+                                  subCtrl: subCtrl,
                                   hintText: 'Mis. Sabtu, 14 November 2026',
                                 ),
                                 _field(
                                   _eventTimeCtrl,
                                   'Waktu Peminjaman *',
+                                  fieldErrorKey: 'eventTime',
+                                  subCtrl: subCtrl,
                                   hintText: 'Mis. 08.00 - 15.00 WIB',
                                 ),
                               ),
@@ -620,9 +688,13 @@ class _SubmitScreenState extends State<SubmitScreen> {
                               _field(
                                 _locationCtrl,
                                 'Tempat / Ruangan yang Dipinjam *',
+                                fieldErrorKey: 'location',
+                                subCtrl: subCtrl,
                                 hintText:
                                     'Mis. Gedung FT 03 Ruang Kelas E.03.3.04',
                               ),
+                              const SizedBox(height: 8),
+                              _buildAvailabilityBar(subCtrl),
                               const SizedBox(height: 12),
 
                               _responsivePair(
@@ -630,6 +702,8 @@ class _SubmitScreenState extends State<SubmitScreen> {
                                 _field(
                                   _borrowedItemsCtrl,
                                   'Rincian Fasilitas / Ruang *',
+                                  fieldErrorKey: 'borrowedItems',
+                                  subCtrl: subCtrl,
                                   hintText:
                                       'Mis. 2 ruang kelas + proyektor + sound',
                                 ),
@@ -637,6 +711,8 @@ class _SubmitScreenState extends State<SubmitScreen> {
                                   _contactCtrl,
                                   'Contact Person Panitia (WhatsApp) *',
                                   fieldKey: const Key('whatsapp_field'),
+                                  fieldErrorKey: 'contactPerson',
+                                  subCtrl: subCtrl,
                                   keyboardType: TextInputType.number,
                                   inputFormatters:
                                       PhoneUtils.whatsAppInputFormatters,
@@ -699,7 +775,6 @@ class _SubmitScreenState extends State<SubmitScreen> {
                               ),
                               const SizedBox(height: 14),
 
-                              // Attachment area
                               _label(
                                   'Lampiran Berkas PDF Surat Resmi (Maks. 5 MB) *'),
                               InkWell(
@@ -715,9 +790,12 @@ class _SubmitScreenState extends State<SubmitScreen> {
                                         : const Color(0xFFF8FAFC),
                                     borderRadius: BorderRadius.circular(8),
                                     border: Border.all(
-                                      color: _fileAttached
-                                          ? AppTheme.sealGreenBorder
-                                          : AppTheme.borderStrong,
+                                      color: subCtrl.fieldErrors['attachment'] !=
+                                              null
+                                          ? AppTheme.sealRed
+                                          : (_fileAttached
+                                              ? AppTheme.sealGreenBorder
+                                              : AppTheme.borderStrong),
                                       width: 1.5,
                                     ),
                                   ),
@@ -819,6 +897,17 @@ class _SubmitScreenState extends State<SubmitScreen> {
                                   ),
                                 ),
                               ),
+                              if (subCtrl.fieldErrors['attachment'] != null) ...[
+                                const SizedBox(height: 6),
+                                Text(
+                                  subCtrl.fieldErrors['attachment']!,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: AppTheme.sealRed,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
                               const SizedBox(height: 20),
 
                               Row(
@@ -826,13 +915,16 @@ class _SubmitScreenState extends State<SubmitScreen> {
                                   SizedBox(
                                     height: 48,
                                     child: OutlinedButton(
-                                      onPressed: () {
-                                        if (widget.isTab) {
-                                          widget.onSubmitted?.call();
-                                        } else if (Navigator.canPop(context)) {
-                                          Navigator.pop(context);
-                                        }
-                                      },
+                                      onPressed: subCtrl.submitting
+                                          ? null
+                                          : () {
+                                              if (widget.isTab) {
+                                                widget.onSubmitted?.call();
+                                              } else if (Navigator.canPop(
+                                                  context)) {
+                                                Navigator.pop(context);
+                                              }
+                                            },
                                       style: OutlinedButton.styleFrom(
                                         foregroundColor: AppTheme.textSecondary,
                                         side: const BorderSide(
@@ -847,7 +939,7 @@ class _SubmitScreenState extends State<SubmitScreen> {
                                       height: 48,
                                       child: ElevatedButton(
                                         onPressed:
-                                            (_isSubmitting || !canSubmit)
+                                            (subCtrl.submitting || !canSubmit)
                                                 ? null
                                                 : _submit,
                                         style: ElevatedButton.styleFrom(
@@ -857,14 +949,37 @@ class _SubmitScreenState extends State<SubmitScreen> {
                                               borderRadius:
                                                   BorderRadius.circular(8)),
                                         ),
-                                        child: Text(
-                                          _isSubmitting
-                                              ? 'Mengirim ke Server...'
-                                              : 'Daftarkan Surat Resmi',
-                                          style: const TextStyle(
-                                              fontSize: 13,
-                                              fontWeight: FontWeight.w700),
-                                        ),
+                                        child: subCtrl.submitting
+                                            ? const Row(
+                                                mainAxisAlignment:
+                                                    MainAxisAlignment.center,
+                                                children: [
+                                                  SizedBox(
+                                                    width: 18,
+                                                    height: 18,
+                                                    child:
+                                                        CircularProgressIndicator(
+                                                      strokeWidth: 2,
+                                                      color: Colors.white,
+                                                    ),
+                                                  ),
+                                                  SizedBox(width: 10),
+                                                  Text(
+                                                    'Mengirim...',
+                                                    style: TextStyle(
+                                                        fontSize: 13,
+                                                        fontWeight:
+                                                            FontWeight.w700),
+                                                  ),
+                                                ],
+                                              )
+                                            : const Text(
+                                                'Daftarkan Surat Resmi',
+                                                style: TextStyle(
+                                                    fontSize: 13,
+                                                    fontWeight:
+                                                        FontWeight.w700),
+                                              ),
                                       ),
                                     ),
                                   ),
@@ -898,6 +1013,246 @@ class _SubmitScreenState extends State<SubmitScreen> {
     );
   }
 
+  Widget _buildAvailabilityBar(SubmissionController subCtrl) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: AppTheme.borderLight),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.event_available_outlined,
+                  size: 16, color: AppTheme.navy900),
+              const SizedBox(width: 6),
+              const Expanded(
+                child: Text(
+                  'Cek ketersediaan slot ruangan sebelum mengirim',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.textPrimary,
+                  ),
+                ),
+              ),
+              TextButton(
+                onPressed: subCtrl.checkingSlots ? null : _checkRoomSlots,
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(44, 38),
+                ),
+                child: Text(
+                  subCtrl.checkingSlots ? 'Memeriksa...' : 'Cek Slot',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (subCtrl.busySlots.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            ...subCtrl.busySlots.take(3).map(
+                  (slot) => Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Text(
+                      'Sudah dipesan: ${slot.eventDate} • ${slot.eventTime} (${slot.regNumber})',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF92400E),
+                      ),
+                    ),
+                  ),
+                ),
+          ] else if (_checkedAvailabilityOnce &&
+              _locationCtrl.text.trim().length >= 3 &&
+              !subCtrl.checkingSlots) ...[
+            const SizedBox(height: 4),
+            const Text(
+              'Belum ada jadwal peminjaman bentrok pada ruangan & tanggal tersebut.',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: AppTheme.sealGreen,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildOfflineQueueCard(SubmissionController subCtrl) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.sync_problem_outlined,
+                    size: 18, color: AppTheme.navy900),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Antrean Offline (${subCtrl.pendingCount})',
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                      color: AppTheme.navy900,
+                    ),
+                  ),
+                ),
+                SizedBox(
+                  height: 44,
+                  child: ElevatedButton.icon(
+                    onPressed: subCtrl.syncing ? null : _syncOfflineQueueNow,
+                    icon: subCtrl.syncing
+                        ? const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Icon(Icons.sync, size: 16),
+                    label: Text(
+                      subCtrl.syncing ? 'Sinkron...' : 'Sinkronkan',
+                      style: const TextStyle(
+                          fontSize: 12, fontWeight: FontWeight.w700),
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.navy900,
+                      foregroundColor: Colors.white,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            ...subCtrl.pending.map((draft) {
+              final hasError =
+                  draft.lastError != null && draft.lastError!.isNotEmpty;
+              return Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: hasError
+                      ? const Color(0xFFFEF2F2)
+                      : AppTheme.sealAmberBg,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: hasError
+                        ? const Color(0xFFFCA5A5)
+                        : AppTheme.sealAmberBorder,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          hasError ? Icons.error_outline : Icons.schedule_send,
+                          size: 16,
+                          color:
+                              hasError ? AppTheme.sealRed : AppTheme.sealAmber,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            draft.title,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                              color: AppTheme.navy900,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '${draft.location} • ${draft.eventDate} (${draft.eventTime})',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: AppTheme.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'client_ref: ${draft.clientRef.substring(0, 8)}...',
+                      style: const TextStyle(
+                        fontSize: 10,
+                        fontFamily: 'monospace',
+                        color: AppTheme.textSecondary,
+                      ),
+                    ),
+                    if (hasError) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        'Ditolak server: ${draft.lastError}',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF991B1B),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        if (hasError)
+                          SizedBox(
+                            height: 44,
+                            child: OutlinedButton.icon(
+                              onPressed: () =>
+                                  _loadPendingDraftToForm(draft.clientRef),
+                              icon: const Icon(Icons.edit_outlined, size: 15),
+                              label: const Text(
+                                'Perbaiki & Ajukan Ulang',
+                                style: TextStyle(fontSize: 11),
+                              ),
+                            ),
+                          ),
+                        SizedBox(
+                          height: 44,
+                          child: TextButton.icon(
+                            onPressed: () =>
+                                subCtrl.discardDraft(draft.clientRef),
+                            icon: const Icon(Icons.delete_outline,
+                                size: 15, color: AppTheme.sealRed),
+                            label: const Text(
+                              'Buang dari Antrean',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: AppTheme.sealRed,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              );
+            }),
+          ],
+        ),
+      ),
+    );
+  }
+
   String? _validateNpm(String? v) {
     if (v == null || !RegExp(r'^[0-9]{10}$').hasMatch(v.trim())) {
       return 'NPM wajib 10 digit angka';
@@ -922,6 +1277,8 @@ class _SubmitScreenState extends State<SubmitScreen> {
   Widget _field(
     TextEditingController ctrl,
     String label, {
+    required String fieldErrorKey,
+    required SubmissionController subCtrl,
     Key? fieldKey,
     TextInputType? keyboardType,
     List<TextInputFormatter>? inputFormatters,
@@ -938,12 +1295,14 @@ class _SubmitScreenState extends State<SubmitScreen> {
           controller: ctrl,
           keyboardType: keyboardType,
           inputFormatters: inputFormatters,
+          onChanged: (_) => subCtrl.clearFieldError(fieldErrorKey),
           decoration: InputDecoration(
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(6)),
             contentPadding:
                 const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
             hintText: hintText,
             helperText: helperText,
+            errorText: subCtrl.fieldErrors[fieldErrorKey],
             helperStyle: const TextStyle(fontSize: 11),
           ),
           style: const TextStyle(fontSize: 13),

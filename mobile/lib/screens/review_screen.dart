@@ -1,17 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import '../core/api_config.dart';
+import '../data/models.dart';
+import '../state/auth_controller.dart';
+import '../state/documents_controller.dart';
 import '../theme/app_theme.dart';
-import '../models/letter_document.dart';
-import '../services/api_service.dart';
-import '../services/local_store.dart';
 import '../utils/phone_utils.dart';
 
 class ReviewScreen extends StatefulWidget {
   final LetterDocument doc;
-  final LocalStore store;
 
-  const ReviewScreen({super.key, required this.doc, required this.store});
+  const ReviewScreen({super.key, required this.doc});
 
   @override
   State<ReviewScreen> createState() => _ReviewScreenState();
@@ -19,6 +20,7 @@ class ReviewScreen extends StatefulWidget {
 
 class _ReviewScreenState extends State<ReviewScreen> {
   late LetterDocument _doc;
+  bool _busy = false;
 
   @override
   void initState() {
@@ -38,20 +40,25 @@ class _ReviewScreenState extends State<ReviewScreen> {
   // ── Actions ──────────────────────────────────────────────────────────────
 
   Future<void> _handleAction(
-    Future<StoreActionResult<LetterDocument>> future,
+    Future<ActionFeedback<LetterDocument>> Function() run,
     String successMessage, {
     Color snackColor = AppTheme.sealGreen,
   }) async {
-    final res = await future;
+    if (_busy) return;
+    setState(() => _busy = true);
+    final res = await run();
     if (!mounted) return;
+    setState(() => _busy = false);
+
     if (!res.isOk || res.data == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(res.errorMessage ?? 'Gagal memproses tindakan di server.'),
+          content:
+              Text(res.errorMessage ?? 'Gagal memproses tindakan di server.'),
           backgroundColor: AppTheme.sealRed,
         ),
       );
-      if (!widget.store.isAuthenticated) {
+      if (!context.read<AuthController>().loggedIn) {
         Navigator.of(context).popUntil((route) => route.isFirst);
       }
       return;
@@ -63,7 +70,8 @@ class _ReviewScreenState extends State<ReviewScreen> {
   }
 
   Future<void> _signAsSekretaris() async {
-    final user = widget.store.currentUser;
+    final user = context.read<AuthController>().user;
+    final docsCtrl = context.read<DocumentsController>();
     final localUpdated = _doc.copyWith(
       secretaryApproval: ApprovalStage(
         by: user?.name.isNotEmpty == true ? user!.name : _doc.secretaryName,
@@ -75,13 +83,14 @@ class _ReviewScreenState extends State<ReviewScreen> {
       revisionNotes: '',
     );
     await _handleAction(
-      widget.store.approveDoc(localUpdated, 'sekretaris'),
+      () => docsCtrl.approve(localUpdated, 'sekretaris'),
       'Paraf Sekretaris berhasil dibubuhkan.',
     );
   }
 
   Future<void> _signAsPelaksana() async {
-    final user = widget.store.currentUser;
+    final user = context.read<AuthController>().user;
+    final docsCtrl = context.read<DocumentsController>();
     final nextStatus = (!_doc.requiresKetua && !_doc.requiresPembina)
         ? 'disetujui'
         : (!_doc.requiresKetua ? 'menunggu_pembina' : 'menunggu_ketua');
@@ -95,7 +104,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
       status: nextStatus,
     );
     await _handleAction(
-      widget.store.approveDoc(localUpdated, 'ketua_pelaksana'),
+      () => docsCtrl.approve(localUpdated, 'ketua_pelaksana'),
       nextStatus == 'disetujui'
           ? 'Surat disahkan oleh Ketua Pelaksana dan QR Code aktif.'
           : 'Tanda tangan Ketua Pelaksana dan Cap Panitia berhasil.',
@@ -103,7 +112,8 @@ class _ReviewScreenState extends State<ReviewScreen> {
   }
 
   Future<void> _approveAsKetuaHimatif() async {
-    final user = widget.store.currentUser;
+    final user = context.read<AuthController>().user;
+    final docsCtrl = context.read<DocumentsController>();
     final needsPembina = _doc.requiresPembina;
     final localUpdated = _doc.copyWith(
       ketuaApproval: ApprovalStage(
@@ -116,7 +126,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
       status: needsPembina ? 'menunggu_pembina' : 'disetujui',
     );
     await _handleAction(
-      widget.store.approveDoc(localUpdated, 'ketua_himatif'),
+      () => docsCtrl.approve(localUpdated, 'ketua_himatif'),
       needsPembina
           ? 'Surat diparaf dan diteruskan ke Dekanat FT UNTIDAR.'
           : 'Surat disahkan resmi oleh Ketua HIMATIF UNTIDAR dan QR Code aktif.',
@@ -128,7 +138,8 @@ class _ReviewScreenState extends State<ReviewScreen> {
       context: context,
       builder: (_) => _DispositionModal(
         onConfirm: (note) async {
-          final user = widget.store.currentUser;
+          final user = context.read<AuthController>().user;
+          final docsCtrl = context.read<DocumentsController>();
           final localUpdated = _doc.copyWith(
             pembinaApproval: ApprovalStage(
               by: user?.name.isNotEmpty == true
@@ -143,7 +154,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
             status: 'disetujui',
           );
           await _handleAction(
-            widget.store.approveDoc(
+            () => docsCtrl.approve(
               localUpdated,
               'wadek',
               dispositionNote: note,
@@ -160,16 +171,14 @@ class _ReviewScreenState extends State<ReviewScreen> {
       context: context,
       builder: (_) => _RevisionRequestModal(
         onConfirm: (reason) async {
+          final role = context.read<AuthController>().currentRole;
+          final docsCtrl = context.read<DocumentsController>();
           final localUpdated = _doc.copyWith(
             status: 'revisi',
             revisionNotes: reason,
           );
           await _handleAction(
-            widget.store.rejectDoc(
-              localUpdated,
-              widget.store.currentRole,
-              reason,
-            ),
+            () => docsCtrl.reject(localUpdated, role, reason),
             'Surat dikembalikan ke Sekretaris Panitia untuk revisi.',
             snackColor: AppTheme.sealAmber,
           );
@@ -184,7 +193,8 @@ class _ReviewScreenState extends State<ReviewScreen> {
       builder: (_) => _EditRevisionModal(
         doc: _doc,
         onSave: (editedFields) async {
-          final user = widget.store.currentUser;
+          final user = context.read<AuthController>().user;
+          final docsCtrl = context.read<DocumentsController>();
           final localUpdated = _doc.copyWith(
             title: editedFields['title'],
             eventName: editedFields['eventName'],
@@ -209,7 +219,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
             dispositionNote: '',
           );
           await _handleAction(
-            widget.store.editDoc(localUpdated, editedFields),
+            () => docsCtrl.edit(localUpdated, editedFields),
             'Berkas diperbaiki dan diajukan ulang ke Ketua Pelaksana.',
           );
         },
@@ -219,8 +229,8 @@ class _ReviewScreenState extends State<ReviewScreen> {
 
   void _copyShareSummary() {
     final verifyLink = _doc.qrToken.isNotEmpty
-        ? '${ApiService.webOrigin}/verify.html?token=${_doc.qrToken}'
-        : '${ApiService.webOrigin}/review.html?id=${_doc.id}';
+        ? '${ApiConfig.webOrigin}/verify.html?token=${_doc.qrToken}'
+        : '${ApiConfig.webOrigin}/review.html?id=${_doc.id}';
     final summary = [
       'ValidIn FT UNTIDAR',
       'Nomor Surat: ${_doc.regNumber}',
@@ -254,7 +264,8 @@ class _ReviewScreenState extends State<ReviewScreen> {
           ),
           ElevatedButton(
             onPressed: () async {
-              final res = await widget.store.deleteDocRemoteOrLocal(_doc.id);
+              final docsCtrl = context.read<DocumentsController>();
+              final res = await docsCtrl.delete(_doc.id);
               if (!ctx.mounted || !mounted) return;
               Navigator.pop(ctx);
               if (!res.isOk) {
@@ -289,7 +300,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final role = widget.store.currentRole;
+    final role = context.watch<AuthController>().currentRole;
 
     return Scaffold(
       backgroundColor: const Color(0xFFF1F1EF),
@@ -959,7 +970,7 @@ class _QrSeal extends StatelessWidget {
               borderRadius: BorderRadius.circular(4),
             ),
             child: QrImageView(
-              data: '${ApiService.webOrigin}/verify.html?token=${doc.qrToken}',
+              data: '${ApiConfig.webOrigin}/verify.html?token=${doc.qrToken}',
               version: QrVersions.auto,
               size: 60,
             ),

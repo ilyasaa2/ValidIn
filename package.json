@@ -1,9 +1,10 @@
 {
   "name": "validin-untidar",
-  "version": "1.0.0",
+  "version": "0.4.0",
   "description": "ValidIn FT UNTIDAR - Web Portal & Serverless API Suite",
   "scripts": {
-    "dev": "node backend/local-gateway.js",
+    "dev": "node backend/server-v04.js",
+    "gateway": "node backend/local-gateway.js",
     "build": "echo Static web and Vercel serverless API ready"
   },
   "dependencies": {

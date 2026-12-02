@@ -1,7 +1,8 @@
-# OS files
+# OS & Office temp files
 .DS_Store
 Thumbs.db
 desktop.ini
+~$*
 
 # Environment files
 .env

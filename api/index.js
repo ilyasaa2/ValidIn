@@ -12,19 +12,25 @@ app.use((req, res, next) => {
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
   res.setHeader(
     'Access-Control-Allow-Headers',
-    'Authorization, Content-Type, Accept, Origin, X-Requested-With, X-Client-Type'
+    'Authorization, Content-Type, Accept, Origin, X-Requested-With, X-Client-Type, X-Client-Ref, Idempotency-Key'
   );
+  res.setHeader('Access-Control-Expose-Headers', 'Retry-After');
   if (req.method === 'OPTIONS') {
     return res.status(204).end();
   }
   next();
 });
 
-const TMP_STORE_PATH = path.join('/tmp', 'validin_vercel_store_v2.json');
-const LEGACY_TMP_PATH = path.join('/tmp', 'validin_vercel_docs_v1.json');
+const os = require('os');
+const TMP_DIR = fs.existsSync('/tmp') ? '/tmp' : os.tmpdir();
+const TMP_STORE_PATH = path.join(TMP_DIR, 'validin_vercel_store_v2.json');
+const LEGACY_TMP_PATH = path.join(TMP_DIR, 'validin_vercel_docs_v1.json');
 const AUTH_SECRET = process.env.VALIDIN_AUTH_SECRET || 'validin-untidar-ft-2026-hmac-secret';
 const TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_PDF_BYTES = 5 * 1024 * 1024;
+const LOGIN_WINDOW_MS = 60 * 1000;
+const LOGIN_MAX_FAILURES = 5;
+const loginFailures = new Map();
 
 function getKvConfig() {
   const url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
@@ -204,7 +210,8 @@ function createDefaultStore() {
     docs: JSON.parse(JSON.stringify(DEFAULT_DOCS)),
     users: JSON.parse(JSON.stringify(DEFAULT_USERS)),
     securityLogs: JSON.parse(JSON.stringify(DEFAULT_LOGS)),
-    attachments: {}
+    attachments: {},
+    revokedTokens: []
   };
 }
 
@@ -246,7 +253,8 @@ async function loadStore() {
           docs: remote.docs,
           users: Array.isArray(remote.users) && remote.users.length ? remote.users : JSON.parse(JSON.stringify(DEFAULT_USERS)),
           securityLogs: Array.isArray(remote.securityLogs) ? remote.securityLogs : JSON.parse(JSON.stringify(DEFAULT_LOGS)),
-          attachments: remote.attachments && typeof remote.attachments === 'object' ? remote.attachments : {}
+          attachments: remote.attachments && typeof remote.attachments === 'object' ? remote.attachments : {},
+          revokedTokens: Array.isArray(remote.revokedTokens) ? remote.revokedTokens : []
         };
         return memoryStore;
       }
@@ -261,7 +269,8 @@ async function loadStore() {
           docs: parsed.docs,
           users: Array.isArray(parsed.users) && parsed.users.length ? parsed.users : JSON.parse(JSON.stringify(DEFAULT_USERS)),
           securityLogs: Array.isArray(parsed.securityLogs) ? parsed.securityLogs : JSON.parse(JSON.stringify(DEFAULT_LOGS)),
-          attachments: parsed.attachments && typeof parsed.attachments === 'object' ? parsed.attachments : {}
+          attachments: parsed.attachments && typeof parsed.attachments === 'object' ? parsed.attachments : {},
+          revokedTokens: Array.isArray(parsed.revokedTokens) ? parsed.revokedTokens : []
         };
         return memoryStore;
       }
@@ -290,6 +299,10 @@ async function saveStore(store) {
   } catch (_) {}
 }
 
+function hashTokenDigest(token) {
+  return crypto.createHash('sha256').update(String(token || '')).digest('hex').slice(0, 32);
+}
+
 function signAuthToken(user) {
   const payload = {
     sub: user.id,
@@ -297,6 +310,8 @@ function signAuthToken(user) {
     name: user.name,
     idNum: user.idNum,
     email: user.email,
+    jti: crypto.randomBytes(6).toString('hex'),
+    iat: Date.now(),
     exp: Date.now() + TOKEN_TTL_MS
   };
   const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
@@ -304,8 +319,11 @@ function signAuthToken(user) {
   return `${encoded}.${sig}`;
 }
 
-function verifyAuthToken(token) {
+function verifyAuthToken(token, store = null) {
   if (!token || typeof token !== 'string' || !token.includes('.')) return null;
+  if (store && Array.isArray(store.revokedTokens) && store.revokedTokens.includes(hashTokenDigest(token))) {
+    return null;
+  }
   const parts = token.split('.');
   if (parts.length !== 2) return null;
   const [encoded, providedSig] = parts;
@@ -322,25 +340,73 @@ function verifyAuthToken(token) {
   }
 }
 
-function authenticateIfPresent(req, res, next) {
+async function authenticateIfPresent(req, res, next) {
+  const store = await loadStore();
   const header = req.headers.authorization || '';
   if (header.startsWith('Bearer ')) {
     const rawToken = header.slice(7).trim();
-    const verified = verifyAuthToken(rawToken);
+    const verified = verifyAuthToken(rawToken, store);
     if (!verified) {
       return res.status(401).json({
         status: 'error',
-        message: 'Sesi login tidak valid atau telah kedaluwarsa. Silakan masuk ulang.'
+        message: 'Sesi tidak valid atau telah dicabut, silakan login kembali.'
       });
     }
     req.authUser = verified;
+    req.rawToken = rawToken;
   } else if (req.headers['x-client-type'] === 'mobile') {
     return res.status(401).json({
       status: 'error',
-      message: 'Silakan login terlebih dahulu sebelum melakukan aksi ini.'
+      message: 'Sesi tidak valid, silakan login kembali terlebih dahulu.'
     });
   }
   next();
+}
+
+function parseTimeRangeMinutes(str) {
+  const m = String(str || '').match(/(\d{1,2})[:.](\d{2})\s*[-–—s/d]+\s*(\d{1,2})[:.](\d{2})/i);
+  if (!m) return null;
+  const startH = Number(m[1]);
+  const startM = Number(m[2]);
+  const endH = Number(m[3]);
+  const endM = Number(m[4]);
+  if (startH > 23 || endH > 24 || startM > 59 || endM > 59) return null;
+  return { start: startH * 60 + startM, end: endH * 60 + endM };
+}
+
+function normalizeScheduleKey(str) {
+  return String(str || '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function isRoomBookingType(typeStr) {
+  const t = String(typeStr || '').toLowerCase();
+  return t.includes('tempat') || t.includes('gedung') || t.includes('ruang');
+}
+
+function findRoomScheduleConflict(docs, candidate) {
+  if (!isRoomBookingType(candidate.type)) return null;
+  const candLoc = normalizeScheduleKey(candidate.location);
+  const candDate = normalizeScheduleKey(candidate.eventDate);
+  if (!candLoc || !candDate || candDate === 'menyesuaikan jadwal') return null;
+  const candRange = parseTimeRangeMinutes(candidate.eventTime);
+
+  for (const doc of docs) {
+    if (doc.id === candidate.id) continue;
+    if (doc.status === 'revisi' || doc.status === 'perlu_revisi' || doc.status === 'ditolak') continue;
+    if (!isRoomBookingType(doc.type)) continue;
+    if (normalizeScheduleKey(doc.location) !== candLoc) continue;
+    if (normalizeScheduleKey(doc.eventDate) !== candDate) continue;
+
+    const docRange = parseTimeRangeMinutes(doc.eventTime);
+    if (candRange && docRange) {
+      if (candRange.start < docRange.end && docRange.start < candRange.end) {
+        return doc;
+      }
+    } else if (normalizeScheduleKey(doc.eventTime) === normalizeScheduleKey(candidate.eventTime)) {
+      return doc;
+    }
+  }
+  return null;
 }
 
 function formatDateID() {
@@ -398,7 +464,7 @@ app.get(['/health', '/api/v1/health'], async (req, res) => {
   res.json({
     status: 'healthy',
     system: 'ValidIn Vercel Serverless API',
-    version: '2.0.0',
+    version: '0.4.0',
     storageMode: getKvConfig() ? 'vercel-kv' : 'ephemeral-tmp',
     documentsCount: store.docs.length
   });
@@ -407,12 +473,31 @@ app.get(['/health', '/api/v1/health'], async (req, res) => {
 // Auth endpoints
 app.post('/api/v1/auth/login', async (req, res) => {
   const store = await loadStore();
-  const { identifier, password } = req.body || {};
+  const identifier = req.body?.identifier ?? req.body?.nim_nip;
+  const password = req.body?.password;
+  const clientIp = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'local').split(',')[0].trim();
+  const rateKey = `${clientIp}:${String(identifier || 'anon').trim().toLowerCase()}`;
+  const now = Date.now();
+  const attempt = loginFailures.get(rateKey);
+
+  if (attempt && attempt.count >= LOGIN_MAX_FAILURES && now < attempt.resetAt) {
+    const retryAfter = Math.max(1, Math.ceil((attempt.resetAt - now) / 1000));
+    res.setHeader('Retry-After', String(retryAfter));
+    return res.status(429).json({
+      status: 'error',
+      message: `Terlalu banyak percobaan login gagal. Silakan tunggu ${retryAfter} detik sebelum mencoba kembali.`,
+      retryAfter
+    });
+  }
 
   if (!identifier || !password) {
-    return res.status(400).json({
+    return res.status(422).json({
       status: 'error',
-      message: 'NPM/NIP/Email dan kata sandi wajib diisi.'
+      message: 'NPM/NIP/Email dan kata sandi wajib diisi.',
+      errors: {
+        ...(!identifier ? { identifier: ['NPM/NIP atau email wajib diisi.'] } : {}),
+        ...(!password ? { password: ['PIN atau kata sandi wajib diisi.'] } : {})
+      }
     });
   }
 
@@ -424,12 +509,16 @@ app.post('/api/v1/auth/login', async (req, res) => {
   );
 
   if (!user || !verifyPassword(password, user.passwordHash, user.salt)) {
+    const base = attempt && now < attempt.resetAt ? attempt : { count: 0, resetAt: now + LOGIN_WINDOW_MS };
+    base.count += 1;
+    loginFailures.set(rateKey, base);
     return res.status(401).json({
       status: 'error',
       message: 'NPM/NIP/Email atau PIN/Kata sandi tidak cocok.'
     });
   }
 
+  loginFailures.delete(rateKey);
   const token = signAuthToken(user);
   res.json({
     status: 'success',
@@ -438,6 +527,31 @@ app.post('/api/v1/auth/login', async (req, res) => {
       token,
       expiresIn: '7d'
     }
+  });
+});
+
+app.post('/api/v1/auth/logout', authenticateIfPresent, async (req, res) => {
+  const store = await loadStore();
+  if (!req.authUser || !req.rawToken) {
+    return res.status(401).json({
+      status: 'error',
+      message: 'Sesi tidak valid, silakan login kembali.'
+    });
+  }
+  if (!Array.isArray(store.revokedTokens)) {
+    store.revokedTokens = [];
+  }
+  const digest = hashTokenDigest(req.rawToken);
+  if (!store.revokedTokens.includes(digest)) {
+    store.revokedTokens.unshift(digest);
+    if (store.revokedTokens.length > 500) {
+      store.revokedTokens = store.revokedTokens.slice(0, 500);
+    }
+    await saveStore(store);
+  }
+  res.json({
+    status: 'success',
+    message: 'Berhasil keluar dan sesi token pada perangkat ini telah dicabut.'
   });
 });
 
@@ -522,6 +636,34 @@ app.get('/api/v1/auth/me', authenticateIfPresent, async (req, res) => {
 });
 
 // Document endpoints
+app.get('/api/v1/documents/availability', async (req, res) => {
+  const store = await loadStore();
+  const locQuery = normalizeScheduleKey(req.query.location || '');
+  const dateQuery = normalizeScheduleKey(req.query.eventDate || '');
+  const slots = store.docs
+    .filter((d) => {
+      if (d.status === 'revisi' || d.status === 'perlu_revisi' || d.status === 'ditolak') return false;
+      if (!isRoomBookingType(d.type)) return false;
+      if (locQuery && !normalizeScheduleKey(d.location).includes(locQuery) && !locQuery.includes(normalizeScheduleKey(d.location))) {
+        return false;
+      }
+      if (dateQuery && normalizeScheduleKey(d.eventDate) !== dateQuery) {
+        return false;
+      }
+      return true;
+    })
+    .map((d) => ({
+      id: d.id,
+      regNumber: d.regNumber,
+      title: d.title,
+      location: d.location,
+      eventDate: d.eventDate,
+      eventTime: d.eventTime,
+      status: d.status
+    }));
+  res.json({ status: 'success', total: slots.length, data: slots });
+});
+
 app.get('/api/v1/documents', async (req, res) => {
   const store = await loadStore();
   const { status, type } = req.query;
@@ -564,41 +706,132 @@ app.post('/api/v1/documents', authenticateIfPresent, async (req, res) => {
     });
   }
 
+  const clientRef = String(
+    body.client_ref || body.clientRef || req.headers['x-client-ref'] || req.headers['idempotency-key'] || ''
+  ).trim();
+
+  if (clientRef) {
+    const existing = store.docs.find(
+      (d) => (d.clientRef && d.clientRef === clientRef) || (d.client_ref && d.client_ref === clientRef)
+    );
+    if (existing) {
+      return res.status(200).json({
+        status: 'success',
+        alreadyRecorded: true,
+        message: 'Pengajuan sudah tercatat',
+        data: existing
+      });
+    }
+  }
+
+  const enforceFieldValidation =
+    req.headers['x-client-type'] === 'mobile' ||
+    Boolean(clientRef) ||
+    body.strictValidation === true ||
+    body.title === '' ||
+    body.location === '' ||
+    body.eventDate === '' ||
+    body.eventTime === '';
+
+  const errors = {};
+  if (enforceFieldValidation) {
+    if (!String(body.title || '').trim() || String(body.title || '').trim().length < 5) {
+      errors.title = ['Perihal atau judul surat wajib diisi minimal 5 karakter.'];
+    }
+    if (!String(body.eventName || '').trim() || String(body.eventName || '').trim().length < 3) {
+      errors.eventName = ['Nama kegiatan wajib diisi minimal 3 karakter.'];
+    }
+    if (!String(body.location || '').trim() || String(body.location || '').trim().length < 3) {
+      errors.location = ['Tempat atau ruangan yang dipinjam wajib diisi.'];
+    }
+    if (!String(body.eventDate || '').trim()) {
+      errors.eventDate = ['Hari dan tanggal kegiatan wajib diisi.'];
+    }
+    if (!String(body.eventTime || '').trim()) {
+      errors.eventTime = ['Waktu pelaksanaan kegiatan wajib diisi.'];
+    } else {
+      const range = parseTimeRangeMinutes(body.eventTime);
+      if (range && range.end <= range.start) {
+        errors.eventTime = ['Jam selesai kegiatan harus setelah jam mulai.'];
+      }
+    }
+    if (!String(body.submitterName || '').trim()) {
+      errors.submitterName = ['Nama Ketua Pelaksana wajib diisi.'];
+    }
+    if (!String(body.contactPerson || '').trim() || !isValidWhatsAppE164(body.contactPerson)) {
+      errors.contactPerson = ['Nomor WhatsApp wajib 10 sampai 15 digit angka sesuai standar E.164.'];
+    }
+  }
+
   let contactPerson = '6285184709553';
   if (body.contactPerson !== undefined && String(body.contactPerson).trim() !== '') {
     if (!isValidWhatsAppE164(body.contactPerson)) {
-      return res.status(400).json({
-        status: 'error',
-        message: 'Nomor WhatsApp harus 10 sampai 15 digit angka sesuai standar E.164'
-      });
+      errors.contactPerson = ['Nomor WhatsApp harus 10 sampai 15 digit angka sesuai standar E.164.'];
+    } else {
+      contactPerson = normalizeWhatsAppNumber(body.contactPerson);
     }
-    contactPerson = normalizeWhatsAppNumber(body.contactPerson);
   }
 
   const pdfCheck = validatePdfAttachment(body.attachmentBase64, body.attachmentName);
   if (!pdfCheck.ok) {
-    return res.status(400).json({ status: 'error', message: pdfCheck.message });
+    errors.attachment = [pdfCheck.message];
+  }
+
+  if (Object.keys(errors).length > 0) {
+    const firstMsg = Object.values(errors)[0][0];
+    return res.status(422).json({
+      status: 'error',
+      message: firstMsg || 'Periksa kembali isian formulir pengajuan surat.',
+      errors
+    });
   }
 
   const suffix = crypto.randomBytes(2).toString('hex').toUpperCase();
   const seq = String(store.docs.length + 1).padStart(3, '0');
   const docId = body.id || `DOC-UNTIDAR-${Date.now().toString(36).toUpperCase()}-${suffix}`;
-  const code = String(body.type || '').includes('Kegiatan') ? 'PH' : 'PM';
+  const docType = body.type || 'Peminjaman Fasilitas / Alat';
+  const cleanLocation = body.location || 'Gedung FT 03 Ruang Kelas';
+  const cleanEventDate = body.eventDate || 'Menyesuaikan Jadwal';
+  const cleanEventTime = body.eventTime || '08.00 - 16.00 WIB';
+
+  if (body.checkConflict !== false) {
+    const conflictingDoc = findRoomScheduleConflict(store.docs, {
+      id: docId,
+      type: docType,
+      location: cleanLocation,
+      eventDate: cleanEventDate,
+      eventTime: cleanEventTime
+    });
+    if (conflictingDoc) {
+      return res.status(409).json({
+        status: 'error',
+        message: `Jadwal ruangan bentrok dengan pengajuan ${conflictingDoc.regNumber} (${conflictingDoc.eventTime}).`,
+        errors: {
+          eventTime: [`Slot waktu bentrok dengan surat ${conflictingDoc.regNumber} (${conflictingDoc.eventTime}).`],
+          location: [`Ruangan "${conflictingDoc.location}" sudah diajukan pada tanggal tersebut.`]
+        }
+      });
+    }
+  }
+
+  const code = String(docType).includes('Kegiatan') ? 'PH' : 'PM';
   const secName = body.secretaryName || req.authUser?.name || 'Hanif Abdillah Alatas';
   const secNim = body.secretaryNim || req.authUser?.idNum || '2420506041';
 
   const newDoc = {
     id: docId,
+    clientRef: clientRef || null,
+    client_ref: clientRef || null,
     regNumber: body.regNumber || `${seq}.${suffix}/E/${code}/HIMATIF/UNTIDAR/${new Date().getFullYear()}`,
-    title: body.title || `Surat Permohonan Izin ${body.location || 'Fasilitas Kampus'}`,
-    type: body.type || 'Peminjaman Fasilitas / Alat',
+    title: body.title || `Surat Permohonan Izin ${cleanLocation}`,
+    type: docType,
     eventName: body.eventName || 'Agenda Kegiatan Mahasiswa FT UNTIDAR',
     organization: body.organization || 'Himpunan Mahasiswa Teknologi Informasi (HIMATIF UNTIDAR)',
     destination: body.destination || 'Yth. Dekan Fakultas Teknik di Universitas Tidar',
-    location: body.location || 'Gedung FT 03 Ruang Kelas',
-    borrowedItems: body.borrowedItems || body.location || 'Gedung FT 03 Ruang Kelas',
-    eventDate: body.eventDate || 'Menyesuaikan Jadwal',
-    eventTime: body.eventTime || '08.00 - 16.00 WIB',
+    location: cleanLocation,
+    borrowedItems: body.borrowedItems || cleanLocation,
+    eventDate: cleanEventDate,
+    eventTime: cleanEventTime,
     submitterName: body.submitterName || 'Emannuel Henji Pratama Putra',
     submitterNim: body.submitterNim || '2505060012',
     secretaryName: secName,

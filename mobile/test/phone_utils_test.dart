@@ -1,7 +1,16 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:provider/provider.dart';
+import 'package:validin_mobile/core/api_client.dart';
+import 'package:validin_mobile/data/stores.dart';
+import 'package:validin_mobile/data/validin_repository.dart';
 import 'package:validin_mobile/screens/submit_screen.dart';
-import 'package:validin_mobile/services/local_store.dart';
+import 'package:validin_mobile/state/auth_controller.dart';
+import 'package:validin_mobile/state/documents_controller.dart';
+import 'package:validin_mobile/state/submission_controller.dart';
 import 'package:validin_mobile/utils/phone_utils.dart';
 
 void main() {
@@ -26,15 +35,15 @@ void main() {
     });
 
     test('isValidWhatsApp enforces E.164 10-15 digits after normalization', () {
-      expect(PhoneUtils.isValidWhatsApp('0812345678'), isTrue); // 10 -> 11 digits
-      expect(PhoneUtils.isValidWhatsApp('6281234567'), isTrue); // 10 digits
-      expect(PhoneUtils.isValidWhatsApp('628123456789012'), isTrue); // 15 digits
-      expect(PhoneUtils.isValidWhatsApp('08123456789012'), isTrue); // 14 -> 15 digits
+      expect(PhoneUtils.isValidWhatsApp('0812345678'), isTrue);
+      expect(PhoneUtils.isValidWhatsApp('6281234567'), isTrue);
+      expect(PhoneUtils.isValidWhatsApp('628123456789012'), isTrue);
+      expect(PhoneUtils.isValidWhatsApp('08123456789012'), isTrue);
 
-      expect(PhoneUtils.isValidWhatsApp('081234567'), isFalse); // 9 digits
-      expect(PhoneUtils.isValidWhatsApp('6281234567890123'), isFalse); // 16 digits
-      expect(PhoneUtils.isValidWhatsApp('081234567890123'), isFalse); // 15 -> 16 digits
-      expect(PhoneUtils.isValidWhatsApp('0211234567'), isFalse); // non-E.164 leading 0
+      expect(PhoneUtils.isValidWhatsApp('081234567'), isFalse);
+      expect(PhoneUtils.isValidWhatsApp('6281234567890123'), isFalse);
+      expect(PhoneUtils.isValidWhatsApp('081234567890123'), isFalse);
+      expect(PhoneUtils.isValidWhatsApp('0211234567'), isFalse);
     });
 
     test('whatsAppInputFormatters strips non-digits before 15-digit limit', () {
@@ -43,8 +52,8 @@ void main() {
 
       TextEditingValue current = oldValue;
       for (final formatter in PhoneUtils.whatsAppInputFormatters) {
-        current = formatter.formatEditUpdate(current,
-            current == oldValue ? pasted : current);
+        current = formatter.formatEditUpdate(
+            current, current == oldValue ? pasted : current);
       }
       expect(current.text, '6285184709553');
     });
@@ -52,12 +61,28 @@ void main() {
 
   testWidgets('SubmitScreen WhatsApp field sanitizes pasted input and validates',
       (WidgetTester tester) async {
-    final store = LocalStore();
+    final mockClient = MockClient(
+      (_) async => http.Response(jsonEncode({'data': []}), 200),
+    );
+    final repo = ValidInRepository(
+      api: ApiClient(httpClient: mockClient),
+      store: InMemoryKeyValueStore(),
+      tokens: InMemoryTokenStore(),
+    );
+
     await tester.pumpWidget(
-      MaterialApp(
-        home: SubmitScreen(store: store),
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider(create: (_) => AuthController(repo)..restore()),
+          ChangeNotifierProvider(create: (_) => DocumentsController(repo)),
+          ChangeNotifierProvider(create: (_) => SubmissionController(repo)),
+        ],
+        child: const MaterialApp(
+          home: SubmitScreen(),
+        ),
       ),
     );
+    await tester.pump();
 
     final waFieldFinder = find.byKey(const Key('whatsapp_field'));
     expect(waFieldFinder, findsOneWidget);
