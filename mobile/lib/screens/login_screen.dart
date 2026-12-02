@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import '../services/local_store.dart';
+import 'package:provider/provider.dart';
+import '../state/auth_controller.dart';
+import '../state/documents_controller.dart';
+import '../state/security_logs_controller.dart';
+import '../state/submission_controller.dart';
 import '../theme/app_theme.dart';
 
 class LoginScreen extends StatefulWidget {
-  final LocalStore store;
-
-  const LoginScreen({super.key, required this.store});
+  const LoginScreen({super.key});
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -14,9 +16,7 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> {
   bool _isRegisterTab = false;
-  bool _isLoading = false;
   bool _obscurePassword = true;
-  String? _errorMsg;
 
   final _loginFormKey = GlobalKey<FormState>();
   final _identifierCtrl = TextEditingController();
@@ -40,42 +40,45 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Future<void> _submitLogin() async {
     if (!_loginFormKey.currentState!.validate()) return;
-    setState(() {
-      _isLoading = true;
-      _errorMsg = null;
-    });
-    final err = await widget.store.login(
+    final auth = context.read<AuthController>();
+    final docsCtrl = context.read<DocumentsController>();
+    final logsCtrl = context.read<SecurityLogsController>();
+    final subCtrl = context.read<SubmissionController>();
+
+    final ok = await auth.login(
       identifier: _identifierCtrl.text.trim(),
       password: _loginPasswordCtrl.text,
     );
-    if (!mounted) return;
-    setState(() {
-      _isLoading = false;
-      _errorMsg = err;
-    });
+    if (!mounted || !ok) return;
+    docsCtrl.load();
+    logsCtrl.load();
+    subCtrl.loadPending();
   }
 
   Future<void> _submitRegister() async {
     if (!_registerFormKey.currentState!.validate()) return;
-    setState(() {
-      _isLoading = true;
-      _errorMsg = null;
-    });
-    final err = await widget.store.registerStudent(
+    final auth = context.read<AuthController>();
+    final docsCtrl = context.read<DocumentsController>();
+    final logsCtrl = context.read<SecurityLogsController>();
+    final subCtrl = context.read<SubmissionController>();
+
+    final ok = await auth.registerStudent(
       name: _regNameCtrl.text.trim(),
       npm: _regNpmCtrl.text.trim(),
       password: _regPasswordCtrl.text,
       role: _regRole,
     );
-    if (!mounted) return;
-    setState(() {
-      _isLoading = false;
-      _errorMsg = err;
-    });
+    if (!mounted || !ok) return;
+    docsCtrl.load();
+    logsCtrl.load();
+    subCtrl.loadPending();
   }
 
   @override
   Widget build(BuildContext context) {
+    final auth = context.watch<AuthController>();
+    final isLoading = auth.submitting;
+
     return Scaffold(
       backgroundColor: AppTheme.bgCanvas,
       body: SafeArea(
@@ -95,16 +98,16 @@ class _LoginScreenState extends State<LoginScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          _buildModeSwitcher(),
+                          _buildModeSwitcher(auth),
                           const SizedBox(height: 18),
-                          if (_errorMsg != null) ...[
-                            _buildErrorBanner(_errorMsg!),
+                          if (auth.errorMessage != null) ...[
+                            _buildErrorBanner(auth.errorMessage!),
                             const SizedBox(height: 14),
                           ],
                           if (_isRegisterTab)
-                            _buildRegisterForm()
+                            _buildRegisterForm(auth)
                           else
-                            _buildLoginForm(),
+                            _buildLoginForm(auth),
                         ],
                       ),
                     ),
@@ -113,9 +116,14 @@ class _LoginScreenState extends State<LoginScreen> {
                   SizedBox(
                     height: 48,
                     child: OutlinedButton.icon(
-                      onPressed: _isLoading
+                      onPressed: isLoading
                           ? null
-                          : () => widget.store.enterGuestVerifyMode(),
+                          : () {
+                              context
+                                  .read<AuthController>()
+                                  .enterGuestVerifyMode();
+                              context.read<SecurityLogsController>().load();
+                            },
                       icon: const Icon(Icons.qr_code_scanner, size: 18),
                       label: const Text(
                         'Pindai / Cek QR Surat Publik (Tanpa Login)',
@@ -151,55 +159,51 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Widget _buildHeader() {
-    return Column(
-      children: [
-        Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: AppTheme.navy900,
-            borderRadius: BorderRadius.circular(14),
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppTheme.navy900,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        children: [
+          Image.asset(
+            'assets/img/logo_untidar.png',
+            width: 40,
+            height: 40,
+            errorBuilder: (_, __, ___) =>
+                const Icon(Icons.school, size: 36, color: Colors.amber),
           ),
-          child: Row(
-            children: [
-              Image.asset(
-                'assets/img/logo_untidar.png',
-                width: 40,
-                height: 40,
-                errorBuilder: (_, __, ___) =>
-                    const Icon(Icons.school, size: 36, color: Colors.amber),
-              ),
-              const SizedBox(width: 12),
-              const Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'ValidIn FT UNTIDAR',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
-                        color: Colors.white,
-                      ),
-                    ),
-                    SizedBox(height: 2),
-                    Text(
-                      'Portal Pengajuan, Paraf Berjenjang & Verifikasi QR',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: Color(0xFFCBD5E1),
-                      ),
-                    ),
-                  ],
+          const SizedBox(width: 12),
+          const Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'ValidIn FT UNTIDAR',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                  ),
                 ),
-              ),
-            ],
+                SizedBox(height: 2),
+                Text(
+                  'Portal Pengajuan, Paraf Berjenjang & Verifikasi QR',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: Color(0xFFCBD5E1),
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
-  Widget _buildModeSwitcher() {
+  Widget _buildModeSwitcher(AuthController auth) {
     return Container(
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
@@ -212,18 +216,20 @@ class _LoginScreenState extends State<LoginScreen> {
           _tabItem(
             title: 'Masuk Akun',
             selected: !_isRegisterTab,
-            onTap: () => setState(() {
-              _isRegisterTab = false;
-              _errorMsg = null;
-            }),
+            disabled: auth.submitting,
+            onTap: () {
+              auth.clearError();
+              setState(() => _isRegisterTab = false);
+            },
           ),
           _tabItem(
             title: 'Daftar Mahasiswa',
             selected: _isRegisterTab,
-            onTap: () => setState(() {
-              _isRegisterTab = true;
-              _errorMsg = null;
-            }),
+            disabled: auth.submitting,
+            onTap: () {
+              auth.clearError();
+              setState(() => _isRegisterTab = true);
+            },
           ),
         ],
       ),
@@ -233,11 +239,12 @@ class _LoginScreenState extends State<LoginScreen> {
   Widget _tabItem({
     required String title,
     required bool selected,
+    required bool disabled,
     required VoidCallback onTap,
   }) {
     return Expanded(
       child: InkWell(
-        onTap: _isLoading ? null : onTap,
+        onTap: disabled ? null : onTap,
         borderRadius: BorderRadius.circular(6),
         child: Container(
           height: 44,
@@ -288,7 +295,8 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
-  Widget _buildLoginForm() {
+  Widget _buildLoginForm(AuthController auth) {
+    final isLoading = auth.submitting;
     return Form(
       key: _loginFormKey,
       child: Column(
@@ -297,24 +305,29 @@ class _LoginScreenState extends State<LoginScreen> {
           TextFormField(
             controller: _identifierCtrl,
             textInputAction: TextInputAction.next,
+            onChanged: (_) => auth.clearError(),
             decoration: InputDecoration(
               labelText: 'NPM / NIP / Email UNTIDAR',
               hintText: 'Contoh: 2420506041',
+              errorText: auth.fieldErrors['identifier'],
               prefixIcon: const Icon(Icons.badge_outlined, size: 20),
               border:
                   OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
             ),
-            validator: (v) =>
-                (v == null || v.trim().isEmpty) ? 'NPM/NIP/Email wajib diisi' : null,
+            validator: (v) => (v == null || v.trim().isEmpty)
+                ? 'NPM/NIP/Email wajib diisi'
+                : null,
           ),
           const SizedBox(height: 14),
           TextFormField(
             controller: _loginPasswordCtrl,
             obscureText: _obscurePassword,
             textInputAction: TextInputAction.done,
-            onFieldSubmitted: (_) => _isLoading ? null : _submitLogin(),
+            onChanged: (_) => auth.clearError(),
+            onFieldSubmitted: (_) => isLoading ? null : _submitLogin(),
             decoration: InputDecoration(
               labelText: 'PIN / Kata Sandi',
+              errorText: auth.fieldErrors['password'],
               prefixIcon: const Icon(Icons.lock_outline, size: 20),
               suffixIcon: IconButton(
                 icon: Icon(
@@ -323,7 +336,9 @@ class _LoginScreenState extends State<LoginScreen> {
                       : Icons.visibility_off_outlined,
                   size: 20,
                 ),
-                tooltip: _obscurePassword ? 'Tampilkan sandi' : 'Sembunyikan sandi',
+                tooltip: _obscurePassword
+                    ? 'Tampilkan sandi'
+                    : 'Sembunyikan sandi',
                 onPressed: () =>
                     setState(() => _obscurePassword = !_obscurePassword),
               ),
@@ -337,14 +352,14 @@ class _LoginScreenState extends State<LoginScreen> {
           SizedBox(
             height: 48,
             child: ElevatedButton(
-              onPressed: _isLoading ? null : _submitLogin,
+              onPressed: isLoading ? null : _submitLogin,
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppTheme.navy900,
                 foregroundColor: Colors.white,
                 shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(8)),
               ),
-              child: _isLoading
+              child: isLoading
                   ? const SizedBox(
                       width: 20,
                       height: 20,
@@ -362,15 +377,17 @@ class _LoginScreenState extends State<LoginScreen> {
           ),
           const SizedBox(height: 12),
           const Text(
-            'Masuk menggunakan NPM mahasiswa, NIP Pejabat Fakultas Teknik, atau ID Petugas Keamanan yang terdaftar.',
-            style: TextStyle(fontSize: 11, color: AppTheme.textSecondary, height: 1.4),
+            'Token sesi disimpan terenkripsi pada Secure Storage perangkat (Android Keystore / iOS Keychain).',
+            style: TextStyle(
+                fontSize: 11, color: AppTheme.textSecondary, height: 1.4),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildRegisterForm() {
+  Widget _buildRegisterForm(AuthController auth) {
+    final isLoading = auth.submitting;
     return Form(
       key: _registerFormKey,
       child: Column(
@@ -380,8 +397,10 @@ class _LoginScreenState extends State<LoginScreen> {
             controller: _regNameCtrl,
             textCapitalization: TextCapitalization.words,
             textInputAction: TextInputAction.next,
+            onChanged: (_) => auth.clearError(),
             decoration: InputDecoration(
               labelText: 'Nama Lengkap Mahasiswa *',
+              errorText: auth.fieldErrors['name'],
               prefixIcon: const Icon(Icons.person_outline, size: 20),
               border:
                   OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
@@ -398,6 +417,7 @@ class _LoginScreenState extends State<LoginScreen> {
             controller: _regNpmCtrl,
             keyboardType: TextInputType.number,
             textInputAction: TextInputAction.next,
+            onChanged: (_) => auth.clearError(),
             inputFormatters: [
               FilteringTextInputFormatter.digitsOnly,
               LengthLimitingTextInputFormatter(10),
@@ -405,6 +425,7 @@ class _LoginScreenState extends State<LoginScreen> {
             decoration: InputDecoration(
               labelText: 'NPM Mahasiswa (10 Digit) *',
               hintText: '2420506041',
+              errorText: auth.fieldErrors['npm'],
               prefixIcon: const Icon(Icons.numbers, size: 20),
               border:
                   OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
@@ -447,9 +468,11 @@ class _LoginScreenState extends State<LoginScreen> {
             controller: _regPasswordCtrl,
             obscureText: _obscurePassword,
             textInputAction: TextInputAction.done,
-            onFieldSubmitted: (_) => _isLoading ? null : _submitRegister(),
+            onChanged: (_) => auth.clearError(),
+            onFieldSubmitted: (_) => isLoading ? null : _submitRegister(),
             decoration: InputDecoration(
               labelText: 'Buat PIN / Kata Sandi (Min. 6 Karakter) *',
+              errorText: auth.fieldErrors['password'],
               prefixIcon: const Icon(Icons.lock_outline, size: 20),
               suffixIcon: IconButton(
                 icon: Icon(
@@ -475,14 +498,14 @@ class _LoginScreenState extends State<LoginScreen> {
           SizedBox(
             height: 48,
             child: ElevatedButton(
-              onPressed: _isLoading ? null : _submitRegister,
+              onPressed: isLoading ? null : _submitRegister,
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppTheme.sealGreen,
                 foregroundColor: Colors.white,
                 shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(8)),
               ),
-              child: _isLoading
+              child: isLoading
                   ? const SizedBox(
                       width: 20,
                       height: 20,
@@ -501,7 +524,8 @@ class _LoginScreenState extends State<LoginScreen> {
           const SizedBox(height: 10),
           const Text(
             'Akun Pejabat (Ketua HIMATIF, Wakil Dekan I) dan Petugas Satpam hanya diterbitkan oleh administrator FT UNTIDAR.',
-            style: TextStyle(fontSize: 11, color: AppTheme.textSecondary, height: 1.4),
+            style: TextStyle(
+                fontSize: 11, color: AppTheme.textSecondary, height: 1.4),
           ),
         ],
       ),

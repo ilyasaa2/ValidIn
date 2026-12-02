@@ -22,6 +22,7 @@ class ApprovalStage {
 
 class LetterDocument {
   final String id;
+  final String? clientRef;
   final String regNumber;
   final String title;
   final String type;
@@ -56,6 +57,7 @@ class LetterDocument {
 
   LetterDocument({
     required this.id,
+    this.clientRef,
     required this.regNumber,
     required this.title,
     required this.type,
@@ -94,6 +96,7 @@ class LetterDocument {
 
   LetterDocument copyWith({
     String? id,
+    String? clientRef,
     String? regNumber,
     String? title,
     String? type,
@@ -132,6 +135,7 @@ class LetterDocument {
   }) {
     return LetterDocument(
       id: id ?? this.id,
+      clientRef: clientRef ?? this.clientRef,
       regNumber: regNumber ?? this.regNumber,
       title: title ?? this.title,
       type: type ?? this.type,
@@ -175,6 +179,7 @@ class LetterDocument {
 
   Map<String, dynamic> toJson() => {
         'id': id,
+        if (clientRef != null) 'clientRef': clientRef,
         'regNumber': regNumber,
         'title': title,
         'type': type,
@@ -211,6 +216,7 @@ class LetterDocument {
   factory LetterDocument.fromJson(Map<String, dynamic> json) {
     return LetterDocument(
       id: json['id'] ?? '',
+      clientRef: (json['clientRef'] ?? json['client_ref'])?.toString(),
       regNumber: json['regNumber'] ?? '',
       title: json['title'] ?? '',
       type: json['type'] ?? '',

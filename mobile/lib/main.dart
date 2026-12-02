@@ -1,73 +1,100 @@
+import 'package:device_preview/device_preview.dart';
+import 'package:device_preview/presets.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:qr_flutter/qr_flutter.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
-import 'package:device_preview/device_preview.dart';
-import 'package:device_preview/presets.dart';
-import 'theme/app_theme.dart';
-import 'models/letter_document.dart';
-import 'services/api_service.dart';
-import 'services/local_store.dart';
+import 'package:provider/provider.dart';
+import 'package:qr_flutter/qr_flutter.dart';
+import 'core/api_client.dart';
+import 'core/api_config.dart';
+import 'data/models.dart';
+import 'data/validin_repository.dart';
+import 'platform/flutter_stores.dart';
 import 'screens/login_screen.dart';
 import 'screens/review_screen.dart';
 import 'screens/submit_screen.dart';
+import 'state/auth_controller.dart';
+import 'state/documents_controller.dart';
+import 'state/security_logs_controller.dart';
+import 'state/submission_controller.dart';
+import 'theme/app_theme.dart';
+import 'ui/widgets/state_view.dart';
 
 void main() {
+  WidgetsFlutterBinding.ensureInitialized();
   if (!kReleaseMode) {
     DevicePreviewBindingMixin.latchConfiguration(
       initialSimulation: DevicePresets.iPhone16.resolve(),
     );
     DevicePreview.enable();
   }
-  runApp(const ValidInMobileApp());
+
+  final repo = ValidInRepository(
+    api: ApiClient(),
+    store: PrefsKeyValueStore(),
+    tokens: SecureTokenStore(),
+  );
+
+  runApp(ValidInMobileApp(repository: repo));
 }
 
-class ValidInMobileApp extends StatefulWidget {
-  const ValidInMobileApp({super.key});
+class ValidInMobileApp extends StatelessWidget {
+  const ValidInMobileApp({
+    super.key,
+    required this.repository,
+  });
 
-  @override
-  State<ValidInMobileApp> createState() => _ValidInMobileAppState();
-}
-
-class _ValidInMobileAppState extends State<ValidInMobileApp> {
-  final LocalStore _store = LocalStore();
-
-  @override
-  void initState() {
-    super.initState();
-    _store.addListener(_onChanged);
-    _store.init();
-  }
-
-  @override
-  void dispose() {
-    _store.removeListener(_onChanged);
-    super.dispose();
-  }
-
-  void _onChanged() {
-    if (mounted) setState(() {});
-  }
+  final ValidInRepository repository;
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'ValidIn FT UNTIDAR - Layanan Surat & Verifikasi QR',
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.lightTheme,
-      home: _store.canEnterShell
-          ? MainShell(store: _store)
-          : LoginScreen(store: _store),
+    return MultiProvider(
+      providers: [
+        Provider<ValidInRepository>.value(value: repository),
+        ChangeNotifierProvider<AuthController>(
+          create: (_) => AuthController(repository)..restore(),
+        ),
+        ChangeNotifierProvider<DocumentsController>(
+          create: (_) => DocumentsController(repository),
+        ),
+        ChangeNotifierProvider<SubmissionController>(
+          create: (_) => SubmissionController(repository)..loadPending(),
+        ),
+        ChangeNotifierProvider<SecurityLogsController>(
+          create: (_) => SecurityLogsController(repository),
+        ),
+      ],
+      child: MaterialApp(
+        title: 'ValidIn FT UNTIDAR - Layanan Surat & Verifikasi QR',
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.lightTheme,
+        home: const AuthGate(),
+      ),
     );
+  }
+}
+
+class AuthGate extends StatelessWidget {
+  const AuthGate({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final auth = context.watch<AuthController>();
+    if (auth.restoring) {
+      return const Scaffold(
+        backgroundColor: AppTheme.bgCanvas,
+        body: Center(child: CircularProgressIndicator()),
+      );
+    }
+    return auth.canEnterApp ? const MainShell() : const LoginScreen();
   }
 }
 
 // ── Main Shell ───────────────────────────────────────────────────────────────
 
 class MainShell extends StatefulWidget {
-  final LocalStore store;
-  const MainShell({super.key, required this.store});
+  const MainShell({super.key});
 
   @override
   State<MainShell> createState() => _MainShellState();
@@ -75,17 +102,142 @@ class MainShell extends StatefulWidget {
 
 class _MainShellState extends State<MainShell> {
   late int _tabIndex;
+  late final AppLifecycleListener _lifecycleListener;
 
   @override
   void initState() {
     super.initState();
-    _tabIndex = widget.store.currentRole == 'satpam' ? 3 : 0;
+    final role = context.read<AuthController>().currentRole;
+    _tabIndex = role == 'satpam' ? 3 : 0;
+
+    _lifecycleListener = AppLifecycleListener(
+      onResume: _syncOnForeground,
+    );
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _initialFetchAndSync();
+    });
+  }
+
+  @override
+  void dispose() {
+    _lifecycleListener.dispose();
+    super.dispose();
+  }
+
+  Future<void> _initialFetchAndSync() async {
+    if (!mounted) return;
+    final auth = context.read<AuthController>();
+    final docsCtrl = context.read<DocumentsController>();
+    final logsCtrl = context.read<SecurityLogsController>();
+    final subCtrl = context.read<SubmissionController>();
+
+    await subCtrl.loadPending();
+    if (!mounted) return;
+
+    if (auth.loggedIn && subCtrl.pendingCount > 0) {
+      final report = await subCtrl.syncPending();
+      if (mounted && report != null && report.sent > 0) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+                'Sinkron otomatis: ${report.sent} pengajuan offline berhasil dikirim ke server.'),
+            backgroundColor: AppTheme.sealGreen,
+          ),
+        );
+      }
+    }
+
+    if (!mounted) return;
+    if (!auth.isGuestMode) {
+      docsCtrl.load();
+    }
+    logsCtrl.load();
+  }
+
+  Future<void> _syncOnForeground() async {
+    if (!mounted) return;
+    final auth = context.read<AuthController>();
+    final subCtrl = context.read<SubmissionController>();
+    final docsCtrl = context.read<DocumentsController>();
+
+    if (auth.loggedIn && subCtrl.pendingCount > 0) {
+      final report = await subCtrl.syncPending();
+      if (mounted && report != null && report.sent > 0) {
+        await docsCtrl.load();
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+                'Aplikasi aktif kembali: ${report.sent} antrean offline berhasil disinkronkan.'),
+            backgroundColor: AppTheme.sealGreen,
+          ),
+        );
+      }
+    }
   }
 
   void _switchTab(int i) => setState(() => _tabIndex = i);
 
+  Future<void> _confirmAndLogout() async {
+    final auth = context.read<AuthController>();
+    final subCtrl = context.read<SubmissionController>();
+    final docsCtrl = context.read<DocumentsController>();
+    final logsCtrl = context.read<SecurityLogsController>();
+
+    if (auth.isGuestMode || subCtrl.pendingCount == 0) {
+      await auth.logout();
+      docsCtrl.reset();
+      logsCtrl.reset();
+      return;
+    }
+
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Masih Ada Antrean Offline'),
+        content: Text(
+          'Terdapat ${subCtrl.pendingCount} pengajuan surat di antrean perangkat yang belum terkirim ke server. Bagaimana Anda ingin melanjutkan?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, 'cancel'),
+            child: const Text('Batal'),
+          ),
+          OutlinedButton(
+            onPressed: () => Navigator.pop(ctx, 'keep'),
+            child: const Text('Keluar & Simpan Antrean'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, 'discard'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppTheme.sealRed,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Keluar & Hapus Antrean'),
+          ),
+        ],
+      ),
+    );
+
+    if (choice == 'keep') {
+      await auth.logout(clearQueue: false);
+      docsCtrl.reset();
+      logsCtrl.reset();
+    } else if (choice == 'discard') {
+      await auth.logout(clearQueue: true);
+      await subCtrl.loadPending();
+      docsCtrl.reset();
+      logsCtrl.reset();
+    }
+  }
+
   void _showAccountModal() {
-    final profile = widget.store.getProfile(widget.store.currentRole);
+    final auth = context.read<AuthController>();
+    final docsCtrl = context.read<DocumentsController>();
+    final profile = auth.activeProfile;
+    final usingCache = docsCtrl.isFromCache;
+
     showDialog(
       context: context,
       builder: (ctx) => Dialog(
@@ -103,7 +255,7 @@ class _MainShellState extends State<MainShell> {
                       backgroundColor: AppTheme.navy900,
                       foregroundColor: Colors.white,
                       child: Icon(
-                        widget.store.isGuestMode
+                        auth.isGuestMode
                             ? Icons.qr_code_scanner
                             : Icons.verified_user,
                         size: 20,
@@ -165,26 +317,26 @@ class _MainShellState extends State<MainShell> {
                       Row(
                         children: [
                           Icon(
-                            widget.store.isApiConnected
-                                ? Icons.cloud_done_outlined
-                                : Icons.cloud_off_outlined,
+                            usingCache
+                                ? Icons.cloud_off_outlined
+                                : Icons.cloud_done_outlined,
                             size: 16,
-                            color: widget.store.isApiConnected
-                                ? AppTheme.sealGreen
-                                : AppTheme.sealAmber,
+                            color: usingCache
+                                ? AppTheme.sealAmber
+                                : AppTheme.sealGreen,
                           ),
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(
-                              widget.store.isApiConnected
-                                  ? 'Terhubung ke ${ApiService.webOrigin}'
-                                  : 'Menggunakan cache lokal (offline)',
+                              usingCache
+                                  ? 'Mode Offline (Cache Lokal)'
+                                  : 'Terhubung ke ${ApiConfig.webOrigin}',
                               style: TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w600,
-                                color: widget.store.isApiConnected
-                                    ? AppTheme.sealGreen
-                                    : AppTheme.sealAmber,
+                                color: usingCache
+                                    ? AppTheme.sealAmber
+                                    : AppTheme.sealGreen,
                               ),
                             ),
                           ),
@@ -212,19 +364,16 @@ class _MainShellState extends State<MainShell> {
                         child: ElevatedButton.icon(
                           onPressed: () async {
                             Navigator.pop(ctx);
-                            await widget.store.logout();
+                            await _confirmAndLogout();
                           },
                           icon: Icon(
-                            widget.store.isGuestMode
-                                ? Icons.login
-                                : Icons.logout,
+                            auth.isGuestMode ? Icons.login : Icons.logout,
                             size: 16,
                           ),
-                          label: Text(widget.store.isGuestMode
-                              ? 'Masuk Akun'
-                              : 'Keluar'),
+                          label: Text(
+                              auth.isGuestMode ? 'Masuk Akun' : 'Keluar'),
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: widget.store.isGuestMode
+                            backgroundColor: auth.isGuestMode
                                 ? AppTheme.navy900
                                 : AppTheme.sealRed,
                             foregroundColor: Colors.white,
@@ -244,8 +393,11 @@ class _MainShellState extends State<MainShell> {
 
   @override
   Widget build(BuildContext context) {
-    final profile = widget.store.getProfile(widget.store.currentRole);
-    final guestOnly = widget.store.isGuestMode;
+    final auth = context.watch<AuthController>();
+    final subCtrl = context.watch<SubmissionController>();
+    final profile = auth.activeProfile;
+    final guestOnly = auth.isGuestMode;
+    final pendingCount = subCtrl.pendingCount;
 
     return Scaffold(
       appBar: AppBar(
@@ -323,8 +475,8 @@ class _MainShellState extends State<MainShell> {
                     break;
                 }
               },
-              itemBuilder: (context) => [
-                const PopupMenuItem(
+              itemBuilder: (context) => const [
+                PopupMenuItem(
                   value: 'iphone16',
                   child: Row(
                     children: [
@@ -335,7 +487,7 @@ class _MainShellState extends State<MainShell> {
                     ],
                   ),
                 ),
-                const PopupMenuItem(
+                PopupMenuItem(
                   value: 's25',
                   child: Row(
                     children: [
@@ -346,7 +498,7 @@ class _MainShellState extends State<MainShell> {
                     ],
                   ),
                 ),
-                const PopupMenuItem(
+                PopupMenuItem(
                   value: 'pixel9',
                   child: Row(
                     children: [
@@ -357,7 +509,7 @@ class _MainShellState extends State<MainShell> {
                     ],
                   ),
                 ),
-                const PopupMenuItem(
+                PopupMenuItem(
                   value: 'ipad10',
                   child: Row(
                     children: [
@@ -368,8 +520,8 @@ class _MainShellState extends State<MainShell> {
                     ],
                   ),
                 ),
-                const PopupMenuDivider(height: 1),
-                const PopupMenuItem(
+                PopupMenuDivider(height: 1),
+                PopupMenuItem(
                   value: 'rotate',
                   child: Row(
                     children: [
@@ -381,7 +533,7 @@ class _MainShellState extends State<MainShell> {
                     ],
                   ),
                 ),
-                const PopupMenuItem(
+                PopupMenuItem(
                   value: 'fullscreen',
                   child: Row(
                     children: [
@@ -433,18 +585,17 @@ class _MainShellState extends State<MainShell> {
         ],
       ),
       body: guestOnly
-          ? ScanTab(store: widget.store)
+          ? const ScanTab()
           : IndexedStack(
               index: _tabIndex,
               children: [
-                HomeTab(store: widget.store, onNavigate: _switchTab),
+                HomeTab(onNavigate: _switchTab),
                 SubmitScreen(
-                  store: widget.store,
                   onSubmitted: () => _switchTab(0),
                   isTab: true,
                 ),
-                PassQrTab(store: widget.store),
-                ScanTab(store: widget.store),
+                const PassQrTab(),
+                const ScanTab(),
               ],
             ),
       bottomNavigationBar: guestOnly
@@ -452,23 +603,33 @@ class _MainShellState extends State<MainShell> {
           : BottomNavigationBar(
               currentIndex: _tabIndex,
               onTap: _switchTab,
-              items: const [
-                BottomNavigationBarItem(
+              items: [
+                const BottomNavigationBarItem(
                   icon: Icon(Icons.description_outlined),
                   activeIcon: Icon(Icons.description),
                   label: 'Surat',
                 ),
                 BottomNavigationBarItem(
-                  icon: Icon(Icons.add_circle_outline),
-                  activeIcon: Icon(Icons.add_circle),
+                  icon: Badge(
+                    isLabelVisible: pendingCount > 0,
+                    label: Text('$pendingCount'),
+                    backgroundColor: AppTheme.sealRed,
+                    child: const Icon(Icons.add_circle_outline),
+                  ),
+                  activeIcon: Badge(
+                    isLabelVisible: pendingCount > 0,
+                    label: Text('$pendingCount'),
+                    backgroundColor: AppTheme.sealRed,
+                    child: const Icon(Icons.add_circle),
+                  ),
                   label: 'Ajukan',
                 ),
-                BottomNavigationBarItem(
+                const BottomNavigationBarItem(
                   icon: Icon(Icons.shield_outlined),
                   activeIcon: Icon(Icons.shield),
                   label: 'Pass QR',
                 ),
-                BottomNavigationBarItem(
+                const BottomNavigationBarItem(
                   icon: Icon(Icons.qr_code_scanner),
                   activeIcon: Icon(Icons.qr_code_scanner),
                   label: 'Scan',
@@ -479,12 +640,11 @@ class _MainShellState extends State<MainShell> {
   }
 }
 
-// ── TAB 1: HOME (Daftar Surat & Tracking) ───────────────────────────────────
+// ── TAB 1: HOME (Layar Baca #1 dengan StateView + Pull-to-Refresh) ──────────
 
 class HomeTab extends StatefulWidget {
-  final LocalStore store;
   final void Function(int) onNavigate;
-  const HomeTab({super.key, required this.store, required this.onNavigate});
+  const HomeTab({super.key, required this.onNavigate});
 
   @override
   State<HomeTab> createState() => _HomeTabState();
@@ -501,8 +661,8 @@ class _HomeTabState extends State<HomeTab> {
     super.dispose();
   }
 
-  List<LetterDocument> get _filtered {
-    var docs = widget.store.getDocs().toList();
+  List<LetterDocument> _applyFilter(List<LetterDocument> source) {
+    var docs = source.toList();
     if (_filter == 'active') {
       docs = docs
           .where((d) => d.status != 'disetujui' && d.status != 'ditolak')
@@ -522,63 +682,97 @@ class _HomeTabState extends State<HomeTab> {
     return docs;
   }
 
+  Future<void> _refreshHome() async {
+    final subCtrl = context.read<SubmissionController>();
+    final docsCtrl = context.read<DocumentsController>();
+    if (subCtrl.pendingCount > 0) {
+      await subCtrl.syncPending();
+    }
+    await docsCtrl.load();
+  }
+
   @override
   Widget build(BuildContext context) {
-    final all = widget.store.getDocs();
+    final auth = context.watch<AuthController>();
+    final docsCtrl = context.watch<DocumentsController>();
+    final subCtrl = context.watch<SubmissionController>();
+
+    final all = docsCtrl.currentDocs;
     final countAll = all.length;
     final countActive = all
         .where((d) => d.status != 'disetujui' && d.status != 'ditolak')
         .length;
     final countApproved = all.where((d) => d.status == 'disetujui').length;
-    final profile = widget.store.getProfile(widget.store.currentRole);
-    final canCreate = widget.store.currentRole == 'sekretaris' ||
-        widget.store.currentRole == 'ketua_pelaksana';
+    final profile = auth.activeProfile;
+    final canCreate = auth.currentRole == 'sekretaris' ||
+        auth.currentRole == 'ketua_pelaksana';
 
     return RefreshIndicator(
-      onRefresh: () async {
-        await widget.store.syncWithApi();
-        if (mounted) setState(() {});
-      },
+      onRefresh: _refreshHome,
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 720),
           child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 84),
             children: [
-              if (!widget.store.isApiConnected && !widget.store.isSyncing)
+              if (subCtrl.pendingCount > 0) ...[
                 Container(
                   margin: const EdgeInsets.only(bottom: 12),
                   padding:
                       const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                   decoration: BoxDecoration(
-                    color: AppTheme.sealAmberBg,
+                    color: subCtrl.failedPendingCount > 0
+                        ? const Color(0xFFFEF2F2)
+                        : AppTheme.sealAmberBg,
                     borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: AppTheme.sealAmberBorder),
+                    border: Border.all(
+                      color: subCtrl.failedPendingCount > 0
+                          ? const Color(0xFFFCA5A5)
+                          : AppTheme.sealAmberBorder,
+                    ),
                   ),
                   child: Row(
                     children: [
-                      const Icon(Icons.cloud_off,
-                          size: 18, color: AppTheme.sealAmber),
+                      Icon(
+                        subCtrl.failedPendingCount > 0
+                            ? Icons.error_outline
+                            : Icons.schedule_send,
+                        size: 18,
+                        color: subCtrl.failedPendingCount > 0
+                            ? AppTheme.sealRed
+                            : AppTheme.sealAmber,
+                      ),
                       const SizedBox(width: 8),
-                      const Expanded(
+                      Expanded(
                         child: Text(
-                          'Menampilkan cache lokal. Tarik ke bawah atau muat ulang untuk sinkron ke server.',
+                          subCtrl.failedPendingCount > 0
+                              ? '${subCtrl.failedPendingCount} pengajuan antrean ditolak server (bentrok/validasi). Buka tab Ajukan untuk memperbaiki.'
+                              : '${subCtrl.pendingCount} pengajuan tersimpan di antrean offline perangkat.',
                           style: TextStyle(
-                              fontSize: 11, color: Color(0xFF92400E)),
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: subCtrl.failedPendingCount > 0
+                                ? const Color(0xFF991B1B)
+                                : const Color(0xFF92400E),
+                          ),
                         ),
                       ),
                       TextButton(
-                        onPressed: () => widget.store.syncWithApi(),
+                        onPressed: () => widget.onNavigate(1),
                         style: TextButton.styleFrom(
-                          minimumSize: const Size(44, 36),
+                          minimumSize: const Size(44, 38),
                         ),
-                        child: const Text('Muat Ulang',
-                            style: TextStyle(
-                                fontSize: 11, fontWeight: FontWeight.w700)),
+                        child: const Text(
+                          'Lihat Antrean',
+                          style: TextStyle(
+                              fontSize: 11, fontWeight: FontWeight.w800),
+                        ),
                       ),
                     ],
                   ),
                 ),
+              ],
 
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -663,23 +857,32 @@ class _HomeTabState extends State<HomeTab> {
               ),
               const SizedBox(height: 14),
 
-              if (widget.store.isSyncing && all.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 48),
-                  child: Center(child: CircularProgressIndicator()),
-                )
-              else if (_filtered.isEmpty)
-                _emptyState()
-              else
-                ..._filtered.map((doc) => _LetterCard(
-                      doc: doc,
-                      store: widget.store,
-                      onOpenPass: () {
-                        widget.store.selectPassDoc(doc.id);
-                        widget.onNavigate(2);
-                      },
-                      onChanged: () => setState(() {}),
-                    )),
+              StateView<List<LetterDocument>>(
+                state: docsCtrl.state,
+                onRetry: () => docsCtrl.load(),
+                isEmpty: (docs) => _applyFilter(docs).isEmpty,
+                emptyTitle: _query.isNotEmpty
+                    ? 'Tidak ditemukan surat dengan kata kunci "$_query".'
+                    : 'Belum ada permohonan surat dalam kategori ini.',
+                emptySubtitle:
+                    'Tarik layar ke bawah untuk memuat ulang data terbaru dari server.',
+                builder: (docs) {
+                  final filtered = _applyFilter(docs);
+                  return Column(
+                    children: filtered
+                        .map(
+                          (doc) => _LetterCard(
+                            doc: doc,
+                            onOpenPass: () {
+                              docsCtrl.selectPassDoc(doc.id);
+                              widget.onNavigate(2);
+                            },
+                          ),
+                        )
+                        .toList(),
+                  );
+                },
+              ),
             ],
           ),
         ),
@@ -714,46 +917,16 @@ class _HomeTabState extends State<HomeTab> {
       ),
     );
   }
-
-  Widget _emptyState() {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 16),
-        child: Column(
-          children: [
-            const Icon(Icons.inbox_outlined,
-                size: 36, color: AppTheme.textSecondary),
-            const SizedBox(height: 8),
-            Text(
-              _query.isNotEmpty
-                  ? 'Tidak ditemukan surat dengan kata kunci "$_query".'
-                  : 'Tidak ada dokumen dalam kategori ini.',
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: AppTheme.textSecondary,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 }
 
 // ── Letter Card ──────────────────────────────────────────────────────────────
 
 class _LetterCard extends StatelessWidget {
   final LetterDocument doc;
-  final LocalStore store;
   final VoidCallback onOpenPass;
-  final VoidCallback onChanged;
   const _LetterCard({
     required this.doc,
-    required this.store,
     required this.onOpenPass,
-    required this.onChanged,
   });
 
   void _confirmDelete(BuildContext context) {
@@ -770,7 +943,8 @@ class _LetterCard extends StatelessWidget {
           ),
           ElevatedButton(
             onPressed: () async {
-              final res = await store.deleteDocRemoteOrLocal(doc.id);
+              final docsCtrl = context.read<DocumentsController>();
+              final res = await docsCtrl.delete(doc.id);
               if (!ctx.mounted || !context.mounted) return;
               Navigator.pop(ctx);
               if (!res.isOk) {
@@ -788,7 +962,6 @@ class _LetterCard extends StatelessWidget {
                     content:
                         Text('Berkas surat ${doc.regNumber} berhasil dihapus.')),
               );
-              onChanged();
             },
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFFDC2626),
@@ -803,9 +976,9 @@ class _LetterCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final canDelete = !doc.isApproved &&
-        (store.currentRole == 'sekretaris' ||
-            store.currentRole == 'ketua_pelaksana');
+    final role = context.watch<AuthController>().currentRole;
+    final canDelete =
+        !doc.isApproved && (role == 'sekretaris' || role == 'ketua_pelaksana');
 
     final s1 = doc.secretaryApproval != null ? 'done' : 'waiting';
     final s2 = doc.pelaksanaApproval != null
@@ -903,17 +1076,13 @@ class _LetterCard extends StatelessWidget {
                   child: SizedBox(
                     height: 44,
                     child: OutlinedButton(
-                      onPressed: () async {
-                        await Navigator.push(
+                      onPressed: () {
+                        Navigator.push(
                           context,
                           MaterialPageRoute(
-                            builder: (_) => ReviewScreen(
-                              doc: doc,
-                              store: store,
-                            ),
+                            builder: (_) => ReviewScreen(doc: doc),
                           ),
                         );
-                        onChanged();
                       },
                       style: OutlinedButton.styleFrom(
                         foregroundColor: AppTheme.textPrimary,
@@ -953,27 +1122,23 @@ class _LetterCard extends StatelessWidget {
                             ),
                           )
                         : ElevatedButton(
-                            onPressed: () async {
-                              await Navigator.push(
+                            onPressed: () {
+                              Navigator.push(
                                 context,
                                 MaterialPageRoute(
-                                  builder: (_) => ReviewScreen(
-                                    doc: doc,
-                                    store: store,
-                                  ),
+                                  builder: (_) => ReviewScreen(doc: doc),
                                 ),
                               );
-                              onChanged();
                             },
                             style: ElevatedButton.styleFrom(
-                              backgroundColor: AppTheme.navy900,
+                              backgroundColor: AppTheme.untidarBlue,
                               foregroundColor: Colors.white,
                               shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(6)),
                             ),
                             child: const FittedBox(
                               fit: BoxFit.scaleDown,
-                              child: Text('Periksa Alur',
+                              child: Text('Tinjau / Paraf',
                                   style: TextStyle(
                                       fontSize: 12,
                                       fontWeight: FontWeight.w700)),
@@ -982,21 +1147,22 @@ class _LetterCard extends StatelessWidget {
                   ),
                 ),
                 if (canDelete) ...[
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 6),
                   SizedBox(
                     width: 44,
                     height: 44,
-                    child: OutlinedButton(
+                    child: IconButton(
                       onPressed: () => _confirmDelete(context),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: const Color(0xFFDC2626),
-                        side: const BorderSide(color: Color(0xFFFCA5A5)),
-                        padding: EdgeInsets.zero,
+                      tooltip: 'Hapus Berkas',
+                      icon: const Icon(Icons.delete_outline,
+                          size: 19, color: Color(0xFFDC2626)),
+                      style: IconButton.styleFrom(
+                        backgroundColor: const Color(0xFFFEF2F2),
                         shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(6)),
+                          borderRadius: BorderRadius.circular(6),
+                          side: const BorderSide(color: Color(0xFFFECACA)),
+                        ),
                       ),
-                      child: const Icon(Icons.delete_outline,
-                          size: 18, color: Color(0xFFDC2626)),
                     ),
                   ),
                 ],
@@ -1010,20 +1176,21 @@ class _LetterCard extends StatelessWidget {
 
   Widget _metaRow(IconData icon, String text) {
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Icon(icon, size: 13, color: AppTheme.textSecondary),
-        const SizedBox(width: 5),
+        const SizedBox(width: 6),
         Expanded(
-          child: Text(text,
-              style:
-                  const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+          child: Text(
+            text,
+            style:
+                const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+          ),
         ),
       ],
     );
   }
 }
-
-// ── Stepper ──────────────────────────────────────────────────────────────────
 
 class _StepData {
   final String label;
@@ -1041,129 +1208,114 @@ class _Stepper extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
         color: const Color(0xFFF8FAFC),
         borderRadius: BorderRadius.circular(6),
         border: Border.all(color: AppTheme.borderLight),
       ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text('ALUR PENGESAHAN BERJENJANG',
-                  style: TextStyle(
-                      fontSize: 9,
-                      fontWeight: FontWeight.w800,
-                      color: AppTheme.textSecondary,
-                      letterSpacing: 0.5)),
-              Text(
-                  isComplete
-                      ? 'Selesai ${stages.length}/${stages.length}'
-                      : 'Dalam Proses',
-                  style: const TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                      color: AppTheme.textSecondary)),
-            ],
-          ),
-          const SizedBox(height: 8),
-          ...stages
-              .asMap()
-              .entries
-              .map((e) => _StepRow(index: e.key + 1, data: e.value)),
+          for (var i = 0; i < stages.length; i++) ...[
+            Row(
+              children: [
+                _dot(stages[i].state, i + 1),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: RichText(
+                    text: TextSpan(
+                      style: const TextStyle(
+                          fontSize: 11, color: AppTheme.textPrimary),
+                      children: [
+                        TextSpan(
+                          text: stages[i].label,
+                          style: TextStyle(
+                            fontWeight: stages[i].state == 'active'
+                                ? FontWeight.w800
+                                : FontWeight.w600,
+                            color: stages[i].state == 'done'
+                                ? AppTheme.sealGreen
+                                : (stages[i].state == 'active'
+                                    ? AppTheme.navy900
+                                    : AppTheme.textSecondary),
+                          ),
+                        ),
+                        if (stages[i].sub.isNotEmpty)
+                          TextSpan(
+                            text: ' ${stages[i].sub}',
+                            style: const TextStyle(
+                                fontSize: 10, color: AppTheme.textSecondary),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            if (i < stages.length - 1) const SizedBox(height: 6),
+          ],
+          if (isComplete) ...[
+            const Divider(height: 14),
+            const Row(
+              children: [
+                Icon(Icons.qr_code_2, size: 15, color: AppTheme.sealGreen),
+                SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'QR Code Pengesahan Aktif — Siap Dipindai Satpam',
+                    style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        color: AppTheme.sealGreen),
+                  ),
+                ),
+              ],
+            ),
+          ],
         ],
       ),
     );
   }
-}
 
-class _StepRow extends StatelessWidget {
-  final int index;
-  final _StepData data;
-  const _StepRow({required this.index, required this.data});
-
-  @override
-  Widget build(BuildContext context) {
-    Color bgColor, borderColor, textColor;
-    String indicator;
-
-    switch (data.state) {
-      case 'done':
-        bgColor = const Color(0xFFECFDF5);
-        borderColor = const Color(0xFF15803D);
-        textColor = const Color(0xFF15803D);
-        indicator = '✓';
-        break;
-      case 'active':
-        bgColor = const Color(0xFFEFF6FF);
-        borderColor = const Color(0xFF2563EB);
-        textColor = const Color(0xFF2563EB);
-        indicator = '$index';
-        break;
-      default:
-        bgColor = const Color(0xFFF4F4F5);
-        borderColor = const Color(0xFFD4D4D8);
-        textColor = AppTheme.textSecondary;
-        indicator = '$index';
+  Widget _dot(String state, int num) {
+    Color bg;
+    Color fg;
+    Widget child;
+    if (state == 'done') {
+      bg = AppTheme.sealGreen;
+      fg = Colors.white;
+      child = const Icon(Icons.check, size: 11, color: Colors.white);
+    } else if (state == 'active') {
+      bg = AppTheme.navy900;
+      fg = Colors.white;
+      child = Text('$num',
+          style: TextStyle(
+              fontSize: 9, fontWeight: FontWeight.w800, color: fg));
+    } else {
+      bg = const Color(0xFFE2E8F0);
+      fg = AppTheme.textSecondary;
+      child = Text('$num',
+          style: TextStyle(
+              fontSize: 9, fontWeight: FontWeight.w700, color: fg));
     }
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: Row(
-        children: [
-          Container(
-            width: 20,
-            height: 20,
-            decoration: BoxDecoration(
-              color: bgColor,
-              shape: BoxShape.circle,
-              border: Border.all(color: borderColor, width: 1.5),
-            ),
-            alignment: Alignment.center,
-            child: Text(indicator,
-                style: TextStyle(
-                    fontSize: 9,
-                    fontWeight: FontWeight.w800,
-                    color: textColor)),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: RichText(
-              text: TextSpan(
-                text: data.label,
-                style: const TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: AppTheme.textPrimary),
-                children: data.sub.isNotEmpty
-                    ? [
-                        TextSpan(
-                            text: ' ${data.sub}',
-                            style: const TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w400,
-                                color: AppTheme.textSecondary))
-                      ]
-                    : [],
-              ),
-            ),
-          ),
-        ],
-      ),
+    return Container(
+      width: 18,
+      height: 18,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(color: bg, shape: BoxShape.circle),
+      child: child,
     );
   }
 }
 
 class _DispositionCard extends StatelessWidget {
-  final String text;
-  const _DispositionCard(this.text);
+  final String note;
+  const _DispositionCard(this.note);
 
   @override
   Widget build(BuildContext context) {
     return Container(
+      width: double.infinity,
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
         color: const Color(0xFFFEFCE8),
@@ -1173,19 +1325,22 @@ class _DispositionCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('DISPOSISI RESMI PEJABAT:',
-              style: TextStyle(
-                  fontSize: 9,
-                  fontWeight: FontWeight.w800,
-                  color: Color(0xFF854D0E),
-                  letterSpacing: 0.5)),
-          const SizedBox(height: 4),
-          Text('"$text"',
-              style: const TextStyle(
-                  fontSize: 11,
-                  fontStyle: FontStyle.italic,
-                  color: Color(0xFF713F12),
-                  height: 1.4)),
+          const Text(
+            'DISPOSISI WAKIL DEKAN I FT:',
+            style: TextStyle(
+                fontSize: 9,
+                fontWeight: FontWeight.w800,
+                color: Color(0xFF854D0E),
+                letterSpacing: 0.5),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            '"$note"',
+            style: const TextStyle(
+                fontSize: 11,
+                fontStyle: FontStyle.italic,
+                color: Color(0xFF713F12)),
+          ),
         ],
       ),
     );
@@ -1198,20 +1353,44 @@ class _StatusBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (status == 'disetujui') {
-      return _badge('✓ Disahkan Wadek', AppTheme.sealGreen,
-          AppTheme.sealGreenBg, AppTheme.sealGreenBorder);
-    } else if (status == 'revisi' || status == 'perlu_revisi') {
-      return _badge('⚠ Perlu Revisi', AppTheme.sealAmber, AppTheme.sealAmberBg,
-          AppTheme.sealAmberBorder);
+    Color bg;
+    Color border;
+    Color text;
+    String label;
+    switch (status) {
+      case 'disetujui':
+        bg = AppTheme.sealGreenBg;
+        border = AppTheme.sealGreenBorder;
+        text = AppTheme.sealGreen;
+        label = 'Disetujui';
+        break;
+      case 'revisi':
+      case 'perlu_revisi':
+        bg = const Color(0xFFFEF2F2);
+        border = const Color(0xFFFECACA);
+        text = AppTheme.sealRed;
+        label = 'Perlu Revisi';
+        break;
+      case 'menunggu_pembina':
+        bg = AppTheme.sealAmberBg;
+        border = AppTheme.sealAmberBorder;
+        text = AppTheme.sealAmber;
+        label = 'Meja Wadek';
+        break;
+      case 'menunggu_ketua':
+        bg = const Color(0xFFE0F2FE);
+        border = const Color(0xFFBAE6FD);
+        text = const Color(0xFF0369A1);
+        label = 'Meja HIMATIF';
+        break;
+      default:
+        bg = const Color(0xFFF1F5F9);
+        border = AppTheme.borderStrong;
+        text = AppTheme.navy900;
+        label = 'Meja Panitia';
     }
-    return _badge('● Menunggu', const Color(0xFF2563EB),
-        const Color(0xFFEFF6FF), const Color(0xFFBFDBFE));
-  }
-
-  Widget _badge(String label, Color text, Color bg, Color border) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(12),
@@ -1224,264 +1403,265 @@ class _StatusBadge extends StatelessWidget {
   }
 }
 
-// ── TAB 3: PASS QR ───────────────────────────────────────────────────────────
+// ── TAB 3: PASS QR (Layar Baca #2 dengan StateView + Pull-to-Refresh) ───────
 
 class PassQrTab extends StatelessWidget {
-  final LocalStore store;
-  const PassQrTab({super.key, required this.store});
+  const PassQrTab({super.key});
 
   @override
   Widget build(BuildContext context) {
-    final approvedDocs = store.getDocs().where((d) => d.isApproved).toList();
-    if (approvedDocs.isEmpty) {
-      return const Center(
-        child: Padding(
-          padding: EdgeInsets.all(24),
-          child: Card(
-            child: Padding(
-              padding: EdgeInsets.all(24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.shield_outlined,
-                      size: 44, color: AppTheme.textSecondary),
-                  SizedBox(height: 12),
-                  Text(
-                    'Belum Ada Pass QR Sah',
-                    style: TextStyle(
-                      fontSize: 15,
+    final docsCtrl = context.watch<DocumentsController>();
+
+    return RefreshIndicator(
+      onRefresh: () => docsCtrl.load(),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.all(16),
+            children: [
+              const Text('Pass Izin Resmi Satpam',
+                  style: TextStyle(
+                      fontSize: 16,
                       fontWeight: FontWeight.w800,
-                      color: AppTheme.navy900,
-                    ),
-                  ),
-                  SizedBox(height: 6),
-                  Text(
-                    'Pass QR resmi hanya diterbitkan setelah surat memperoleh disposisi dan pengesahan dari Wakil Dekan I FT UNTIDAR.',
-                    textAlign: TextAlign.center,
-                    style:
-                        TextStyle(fontSize: 12, color: AppTheme.textSecondary),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      );
-    }
+                      color: AppTheme.navy900)),
+              const SizedBox(height: 2),
+              const Text(
+                  'Tunjukkan layar ini langsung di depan petugas Satpam di pos jaga FT UNTIDAR.',
+                  style:
+                      TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+              const SizedBox(height: 14),
+              StateView<List<LetterDocument>>(
+                state: docsCtrl.state,
+                onRetry: () => docsCtrl.load(),
+                emptyIcon: Icons.shield_outlined,
+                isEmpty: (docs) => docs.where((d) => d.isApproved).isEmpty,
+                emptyTitle: 'Belum Ada Pass QR Sah',
+                emptySubtitle:
+                    'Pass QR resmi diterbitkan otomatis setelah surat selesai disahkan.',
+                builder: (docs) {
+                  final approvedDocs =
+                      docs.where((d) => d.isApproved).toList();
+                  final selectedId = docsCtrl.selectedPassDocId;
+                  final approved = approvedDocs.firstWhere(
+                    (d) => d.id == selectedId,
+                    orElse: () => approvedDocs.first,
+                  );
+                  final qrPayload =
+                      '${ApiConfig.webOrigin}/verify.html?token=${approved.qrToken}';
 
-    final selectedId = store.selectedPassDocId;
-    final approved = approvedDocs.firstWhere(
-      (d) => d.id == selectedId,
-      orElse: () => approvedDocs.first,
-    );
-    final qrPayload = '${ApiService.webOrigin}/verify.html?token=${approved.qrToken}';
-
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 520),
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            const Text('Pass Izin Resmi Satpam',
-                style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
-                    color: AppTheme.navy900)),
-            const SizedBox(height: 2),
-            const Text(
-                'Tunjukkan layar ini langsung di depan petugas Satpam di pos jaga FT UNTIDAR.',
-                style: TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
-            if (approvedDocs.length > 1) ...[
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                initialValue: approved.id,
-                isExpanded: true,
-                decoration: InputDecoration(
-                  labelText: 'Pilih Surat Disahkan',
-                  filled: true,
-                  fillColor: Colors.white,
-                  border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(8)),
-                  contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                ),
-                items: approvedDocs
-                    .map((d) => DropdownMenuItem(
-                          value: d.id,
-                          child: Text(
-                            '${d.regNumber} (${d.title})',
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 12),
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (approvedDocs.length > 1) ...[
+                        DropdownButtonFormField<String>(
+                          initialValue: approved.id,
+                          isExpanded: true,
+                          decoration: InputDecoration(
+                            labelText: 'Pilih Surat Disahkan',
+                            filled: true,
+                            fillColor: Colors.white,
+                            border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(8)),
+                            contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 10),
                           ),
-                        ))
-                    .toList(),
-                onChanged: (id) {
-                  if (id != null) store.selectPassDoc(id);
-                },
-              ),
-            ],
-            const SizedBox(height: 14),
-            Card(
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-                side: const BorderSide(color: AppTheme.navy900, width: 2),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Image.asset('assets/img/logo_untidar.png',
-                            width: 20,
-                            height: 20,
-                            errorBuilder: (_, __, ___) =>
-                                const Icon(Icons.school, size: 18)),
-                        const SizedBox(width: 6),
-                        const Text('FAKULTAS TEKNIK UNIVERSITAS TIDAR',
-                            style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: 0.5)),
+                          items: approvedDocs
+                              .map((d) => DropdownMenuItem(
+                                    value: d.id,
+                                    child: Text(
+                                      '${d.regNumber} (${d.title})',
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(fontSize: 12),
+                                    ),
+                                  ))
+                              .toList(),
+                          onChanged: (id) {
+                            if (id != null) docsCtrl.selectPassDoc(id);
+                          },
+                        ),
+                        const SizedBox(height: 14),
                       ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(approved.regNumber,
-                        style: const TextStyle(
-                            fontSize: 10,
-                            fontFamily: 'monospace',
-                            color: AppTheme.textSecondary)),
-                    const SizedBox(height: 8),
-                    Text(approved.title,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w800,
-                            color: AppTheme.navy900)),
-                    const SizedBox(height: 10),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: AppTheme.sealGreenBg,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: AppTheme.sealGreenBorder),
-                      ),
-                      child: const Text('✓ TERVERIFIKASI SAH DEKANAT FT',
-                          style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w800,
-                              color: AppTheme.sealGreen)),
-                    ),
-                    const SizedBox(height: 16),
-                    GestureDetector(
-                      onTap: () => _showQrModal(context, approved, qrPayload),
-                      child: Container(
-                        width: 180,
-                        height: 180,
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: AppTheme.borderLight),
+                      Card(
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8),
+                          side: const BorderSide(
+                              color: AppTheme.navy900, width: 2),
                         ),
-                        child: QrImageView(
-                          data: qrPayload,
-                          version: QrVersions.auto,
-                          size: 160,
-                          embeddedImage:
-                              const AssetImage('assets/img/logo_untidar.png'),
-                          embeddedImageStyle:
-                              const QrEmbeddedImageStyle(size: Size(28, 28)),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                        'Token: ${approved.qrToken.length > 16 ? approved.qrToken.substring(0, 16) : approved.qrToken}...',
-                        style: const TextStyle(
-                            fontSize: 10,
-                            fontFamily: 'monospace',
-                            color: AppTheme.textSecondary)),
-                    const SizedBox(height: 12),
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF8FAFC),
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: AppTheme.borderLight),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('Izin Ruang: ${approved.location}',
-                              style: const TextStyle(
-                                  fontSize: 12, fontWeight: FontWeight.w600)),
-                          const SizedBox(height: 3),
-                          Text(
-                              'Waktu Izin: ${approved.eventDate} (${approved.eventTime})',
-                              style: const TextStyle(fontSize: 12)),
-                          const SizedBox(height: 3),
-                          Text(
-                              'Pemohon: ${approved.submitterName} (Ketua Pelaksana)',
-                              style: const TextStyle(fontSize: 12)),
-                        ],
-                      ),
-                    ),
-                    if (approved.dispositionNote.isNotEmpty) ...[
-                      const SizedBox(height: 12),
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFFEFCE8),
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: const Color(0xFFCA8A04)),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text('INSTRUKSI RESMI UNTUK SATPAM:',
-                                style: TextStyle(
-                                    fontSize: 9,
-                                    fontWeight: FontWeight.w800,
-                                    color: Color(0xFF854D0E),
-                                    letterSpacing: 0.5)),
-                            const SizedBox(height: 3),
-                            Text('"${approved.dispositionNote}"',
-                                style: const TextStyle(
-                                    fontSize: 11,
-                                    fontStyle: FontStyle.italic,
-                                    color: Color(0xFF713F12),
-                                    height: 1.4)),
-                          ],
+                        child: Padding(
+                          padding: const EdgeInsets.all(20),
+                          child: Column(
+                            children: [
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Image.asset('assets/img/logo_untidar.png',
+                                      width: 20,
+                                      height: 20,
+                                      errorBuilder: (_, __, ___) =>
+                                          const Icon(Icons.school, size: 18)),
+                                  const SizedBox(width: 6),
+                                  const Text(
+                                      'FAKULTAS TEKNIK UNIVERSITAS TIDAR',
+                                      style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w800,
+                                          letterSpacing: 0.5)),
+                                ],
+                              ),
+                              const SizedBox(height: 4),
+                              Text(approved.regNumber,
+                                  style: const TextStyle(
+                                      fontSize: 10,
+                                      fontFamily: 'monospace',
+                                      color: AppTheme.textSecondary)),
+                              const SizedBox(height: 8),
+                              Text(approved.title,
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w800,
+                                      color: AppTheme.navy900)),
+                              const SizedBox(height: 10),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 10, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: AppTheme.sealGreenBg,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                      color: AppTheme.sealGreenBorder),
+                                ),
+                                child: const Text(
+                                    '✓ TERVERIFIKASI SAH FT UNTIDAR',
+                                    style: TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w800,
+                                        color: AppTheme.sealGreen)),
+                              ),
+                              const SizedBox(height: 16),
+                              GestureDetector(
+                                onTap: () =>
+                                    _showQrModal(context, approved, qrPayload),
+                                child: Container(
+                                  width: 180,
+                                  height: 180,
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(
+                                        color: AppTheme.borderLight),
+                                  ),
+                                  child: QrImageView(
+                                    data: qrPayload,
+                                    version: QrVersions.auto,
+                                    size: 160,
+                                    embeddedImage: const AssetImage(
+                                        'assets/img/logo_untidar.png'),
+                                    embeddedImageStyle:
+                                        const QrEmbeddedImageStyle(
+                                            size: Size(28, 28)),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                  'Token: ${approved.qrToken.length > 16 ? approved.qrToken.substring(0, 16) : approved.qrToken}...',
+                                  style: const TextStyle(
+                                      fontSize: 10,
+                                      fontFamily: 'monospace',
+                                      color: AppTheme.textSecondary)),
+                              const SizedBox(height: 12),
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFF8FAFC),
+                                  borderRadius: BorderRadius.circular(6),
+                                  border:
+                                      Border.all(color: AppTheme.borderLight),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text('Izin Ruang: ${approved.location}',
+                                        style: const TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w600)),
+                                    const SizedBox(height: 3),
+                                    Text(
+                                        'Waktu Izin: ${approved.eventDate} (${approved.eventTime})',
+                                        style: const TextStyle(fontSize: 12)),
+                                    const SizedBox(height: 3),
+                                    Text(
+                                        'Pemohon: ${approved.submitterName} (Ketua Pelaksana)',
+                                        style: const TextStyle(fontSize: 12)),
+                                  ],
+                                ),
+                              ),
+                              if (approved.dispositionNote.isNotEmpty) ...[
+                                const SizedBox(height: 12),
+                                Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFFEFCE8),
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(
+                                        color: const Color(0xFFCA8A04)),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      const Text(
+                                          'INSTRUKSI RESMI UNTUK SATPAM:',
+                                          style: TextStyle(
+                                              fontSize: 9,
+                                              fontWeight: FontWeight.w800,
+                                              color: Color(0xFF854D0E),
+                                              letterSpacing: 0.5)),
+                                      const SizedBox(height: 3),
+                                      Text('"${approved.dispositionNote}"',
+                                          style: const TextStyle(
+                                              fontSize: 11,
+                                              fontStyle: FontStyle.italic,
+                                              color: Color(0xFF713F12),
+                                              height: 1.4)),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                              const SizedBox(height: 16),
+                              SizedBox(
+                                width: double.infinity,
+                                height: 46,
+                                child: ElevatedButton.icon(
+                                  onPressed: () => _showQrModal(
+                                      context, approved, qrPayload),
+                                  icon: const Icon(Icons.zoom_in, size: 18),
+                                  label: const Text(
+                                      'Perbesar Layar Penuh (Untuk Satpam)'),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: AppTheme.navy900,
+                                    foregroundColor: Colors.white,
+                                    shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(6)),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ],
-                    const SizedBox(height: 16),
-                    SizedBox(
-                      width: double.infinity,
-                      height: 46,
-                      child: ElevatedButton.icon(
-                        onPressed: () =>
-                            _showQrModal(context, approved, qrPayload),
-                        icon: const Icon(Icons.zoom_in, size: 18),
-                        label: const Text('Perbesar Layar Penuh (Untuk Satpam)'),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppTheme.navy900,
-                          foregroundColor: Colors.white,
-                          shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(6)),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+                  );
+                },
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -1598,11 +1778,10 @@ class _QrFullscreenModal extends StatelessWidget {
   }
 }
 
-// ── TAB 4: SCAN (PETUGAS KEAMANAN / VERIFIKASI PUBLIK) ───────────────────────
+// ── TAB 4: SCAN & LOGBOOK (Layar Baca #3 dengan StateView + Pull-to-Refresh) ─
 
 class ScanTab extends StatefulWidget {
-  final LocalStore store;
-  const ScanTab({super.key, required this.store});
+  const ScanTab({super.key});
 
   @override
   State<ScanTab> createState() => _ScanTabState();
@@ -1619,8 +1798,10 @@ class _ScanTabState extends State<ScanTab> {
 
   bool _torchOn = false;
   bool _isVerifying = false;
+  bool _isRecordingLog = false;
   LetterDocument? _scanResult;
   bool _unknownTokenScanned = false;
+  String? _verifyNetworkError;
   String? _lastRawScanned;
 
   @override
@@ -1635,29 +1816,44 @@ class _ScanTabState extends State<ScanTab> {
       _lastRawScanned = null;
       _scanResult = null;
       _unknownTokenScanned = false;
+      _verifyNetworkError = null;
     });
   }
 
   Future<void> _processScannedCode(String rawCode) async {
     final cleanInput = rawCode.trim();
-    if (cleanInput.isEmpty) return;
+    if (cleanInput.isEmpty || _isVerifying) return;
 
-    setState(() => _isVerifying = true);
-    final doc = await widget.store.verifyQrToken(cleanInput);
+    setState(() {
+      _isVerifying = true;
+      _verifyNetworkError = null;
+    });
+
+    final outcome =
+        await context.read<SecurityLogsController>().verifyQr(cleanInput);
     if (!mounted) return;
 
     setState(() {
       _isVerifying = false;
       _lastRawScanned = rawCode;
-      _scanResult = doc;
-      _unknownTokenScanned = (doc == null);
+      _scanResult = outcome.document;
+      _unknownTokenScanned = outcome.notFound;
+      _verifyNetworkError = outcome.networkError;
     });
 
-    if (doc != null) {
+    if (outcome.networkError != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(outcome.networkError!),
+          backgroundColor: AppTheme.sealRed,
+        ),
+      );
+    } else if (outcome.document != null) {
+      final doc = outcome.document!;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(doc.isApproved
-              ? 'QR Valid: Surat resmi disahkan Wadek FT.'
+              ? 'QR Valid: Surat resmi terverifikasi sah.'
               : 'QR terdeteksi, namun surat belum sah.'),
           backgroundColor:
               doc.isApproved ? AppTheme.sealGreen : AppTheme.sealAmber,
@@ -1668,136 +1864,155 @@ class _ScanTabState extends State<ScanTab> {
   }
 
   Future<void> _recordSecurityAction(LetterDocument doc) async {
-    final user = widget.store.currentUser;
-    final officer = user != null
-        ? '${user.name} (Satpam FT)'
-        : 'Petugas Satpam FT';
-    final now = DateTime.now();
-    final synced = await widget.store.addSecurityLog(
-      SecurityScanLog(
-        docId: doc.id,
-        title: doc.title,
-        room: doc.location,
-        scannedAt: now,
-        isApproved: doc.isApproved,
-        officerName: officer,
-        actionTaken: 'Kunci Ruang Diserahkan dan Izin Diverifikasi',
-      ),
-    );
+    if (_isRecordingLog) return;
+    setState(() => _isRecordingLog = true);
+
+    final user = context.read<AuthController>().user;
+    final officer =
+        user != null ? '${user.name} (Satpam FT)' : 'Petugas Satpam FT';
+    final err = await context.read<SecurityLogsController>().recordScan(
+          SecurityScanLog(
+            docId: doc.id,
+            title: doc.title,
+            room: doc.location,
+            scannedAt: DateTime.now(),
+            isApproved: doc.isApproved,
+            officerName: officer,
+            actionTaken: 'Kunci Ruang Diserahkan dan Izin Diverifikasi',
+          ),
+        );
     if (!mounted) return;
+    setState(() => _isRecordingLog = false);
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(synced
-            ? 'Pemeriksaan dicatat ke Logbook Server Satpam.'
-            : 'Pemeriksaan dicatat ke Logbook lokal perangkat.'),
-        backgroundColor: AppTheme.sealGreen,
+        content: Text(
+            err ?? 'Pemeriksaan berhasil dicatat ke Logbook Server Satpam.'),
+        backgroundColor: err != null ? AppTheme.sealRed : AppTheme.sealGreen,
         duration: const Duration(seconds: 3),
       ),
     );
-    setState(() {});
   }
 
   @override
   Widget build(BuildContext context) {
-    final logs = widget.store.getSecurityLogs();
+    final auth = context.watch<AuthController>();
+    final logsCtrl = context.watch<SecurityLogsController>();
+    final logsCount = logsCtrl.currentLogs.length;
 
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 540),
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 32),
-          children: [
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: AppTheme.navy900,
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: const Color(0x2EFFFFFF),
-                      borderRadius: BorderRadius.circular(6),
+    return RefreshIndicator(
+      onRefresh: () => logsCtrl.load(),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 540),
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 32),
+            children: [
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppTheme.navy900,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: const Color(0x2EFFFFFF),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: const Icon(Icons.security,
+                          color: Colors.amber, size: 22),
                     ),
-                    child: const Icon(Icons.security,
-                        color: Colors.amber, size: 22),
-                  ),
-                  const SizedBox(width: 10),
-                  const Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('Pos Verifikasi QR FT UNTIDAR',
-                            style: TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w800,
-                                fontSize: 13)),
-                        Text(
-                            'Pemeriksaan keabsahan surat izin pembukaan gedung dan kelas',
-                            style: TextStyle(
-                                color: Color(0xFFCBD5E1), fontSize: 10)),
-                      ],
-                    ),
-                  ),
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: const Color(0x33FFC107),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: const Color(0x66FFC107)),
-                    ),
-                    child: Text(
-                      widget.store.currentRole == 'satpam'
-                          ? 'SATPAM'
-                          : 'VERIFIKASI',
-                      style: const TextStyle(
-                        color: Colors.amber,
-                        fontSize: 9,
-                        fontWeight: FontWeight.w800,
+                    const SizedBox(width: 10),
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('Pos Verifikasi QR FT UNTIDAR',
+                              style: TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 13)),
+                          Text(
+                              'Pemeriksaan keabsahan surat izin pembukaan gedung dan kelas',
+                              style: TextStyle(
+                                  color: Color(0xFFCBD5E1), fontSize: 10)),
+                        ],
                       ),
                     ),
-                  ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: const Color(0x33FFC107),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0x66FFC107)),
+                      ),
+                      child: Text(
+                        auth.currentRole == 'satpam' ? 'SATPAM' : 'VERIFIKASI',
+                        style: const TextStyle(
+                          color: Colors.amber,
+                          fontSize: 9,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+
+              Container(
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF1F5F9),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: AppTheme.borderLight),
+                ),
+                padding: const EdgeInsets.all(4),
+                child: Row(
+                  children: [
+                    _modeButton(0, 'Kamera Live', Icons.camera_alt),
+                    _modeButton(1, 'Input Kode', Icons.keyboard),
+                    _modeButton(2, 'Logbook ($logsCount)', Icons.history),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+
+              if (_activeMode == 0) _buildCameraScanner(),
+              if (_activeMode == 1) _buildManualInput(),
+              if (_activeMode == 2)
+                StateView<List<SecurityScanLog>>(
+                  state: logsCtrl.state,
+                  onRetry: () => logsCtrl.load(),
+                  emptyIcon: Icons.history,
+                  isEmpty: (logs) => logs.isEmpty,
+                  emptyTitle: 'Belum ada riwayat pemeriksaan Satpam.',
+                  emptySubtitle:
+                      'Tarik ke bawah untuk memuat ulang logbook dari server.',
+                  builder: _buildLogbookList,
+                ),
+
+              if (_activeMode != 2) ...[
+                if (_isVerifying) ...[
+                  const SizedBox(height: 16),
+                  const Center(child: CircularProgressIndicator()),
+                ] else if (_verifyNetworkError != null) ...[
+                  const SizedBox(height: 16),
+                  _buildNetworkErrorCard(_verifyNetworkError!),
+                ] else if (_scanResult != null) ...[
+                  const SizedBox(height: 16),
+                  _buildResultCard(_scanResult!, auth.currentRole == 'satpam'),
+                ] else if (_unknownTokenScanned) ...[
+                  const SizedBox(height: 16),
+                  _buildUnknownCard(),
                 ],
-              ),
-            ),
-            const SizedBox(height: 12),
-
-            Container(
-              decoration: BoxDecoration(
-                color: const Color(0xFFF1F5F9),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: AppTheme.borderLight),
-              ),
-              padding: const EdgeInsets.all(4),
-              child: Row(
-                children: [
-                  _modeButton(0, 'Kamera Live', Icons.camera_alt),
-                  _modeButton(1, 'Input Kode', Icons.keyboard),
-                  _modeButton(2, 'Logbook (${logs.length})', Icons.history),
-                ],
-              ),
-            ),
-            const SizedBox(height: 14),
-
-            if (_activeMode == 0) _buildCameraScanner(),
-            if (_activeMode == 1) _buildManualInput(),
-            if (_activeMode == 2) _buildLogbook(logs),
-
-            if (_isVerifying) ...[
-              const SizedBox(height: 16),
-              const Center(child: CircularProgressIndicator()),
-            ] else if (_scanResult != null) ...[
-              const SizedBox(height: 16),
-              _buildResultCard(_scanResult!),
-            ] else if (_unknownTokenScanned) ...[
-              const SizedBox(height: 16),
-              _buildUnknownCard(),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );
@@ -1815,14 +2030,7 @@ class _ScanTabState extends State<ScanTab> {
           decoration: BoxDecoration(
             color: active ? Colors.white : Colors.transparent,
             borderRadius: BorderRadius.circular(6),
-            boxShadow: active
-                ? [
-                    const BoxShadow(
-                        color: Color(0x0F000000),
-                        blurRadius: 4,
-                        offset: Offset(0, 1))
-                  ]
-                : null,
+            border: active ? Border.all(color: AppTheme.borderLight) : null,
           ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
@@ -2009,7 +2217,9 @@ class _ScanTabState extends State<ScanTab> {
                         TextStyle(fontSize: 11, color: AppTheme.textSecondary),
                   ),
                 ),
-                if (_scanResult != null || _unknownTokenScanned)
+                if (_scanResult != null ||
+                    _unknownTokenScanned ||
+                    _verifyNetworkError != null)
                   TextButton.icon(
                     onPressed: _resetScan,
                     icon: const Icon(Icons.refresh, size: 15),
@@ -2087,8 +2297,10 @@ class _ScanTabState extends State<ScanTab> {
                     ? null
                     : () => _processScannedCode(_manualCodeCtrl.text),
                 icon: const Icon(Icons.qr_code_scanner, size: 16),
-                label: const Text('Verifikasi Dokumen',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                label: Text(
+                    _isVerifying ? 'Memverifikasi...' : 'Verifikasi Dokumen',
+                    style: const TextStyle(
+                        fontSize: 12, fontWeight: FontWeight.w700)),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppTheme.sealGreen,
                   foregroundColor: Colors.white,
@@ -2103,16 +2315,7 @@ class _ScanTabState extends State<ScanTab> {
     );
   }
 
-  Widget _buildLogbook(List<SecurityScanLog> logs) {
-    if (logs.isEmpty) {
-      return Container(
-        padding: const EdgeInsets.all(24),
-        alignment: Alignment.center,
-        child: const Text('Belum ada riwayat pemindaian.',
-            style: TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
-      );
-    }
-
+  Widget _buildLogbookList(List<SecurityScanLog> logs) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -2219,9 +2422,8 @@ class _ScanTabState extends State<ScanTab> {
     );
   }
 
-  Widget _buildResultCard(LetterDocument doc) {
+  Widget _buildResultCard(LetterDocument doc, bool isSatpam) {
     final ok = doc.isApproved;
-    final isSatpam = widget.store.currentRole == 'satpam';
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -2262,7 +2464,7 @@ class _ScanTabState extends State<ScanTab> {
                     Text(
                       ok
                           ? 'Petugas Satpam berwenang membuka ruangan sesuai jadwal'
-                          : 'Jangan membuka gedung sebelum ada disposisi resmi Wadek',
+                          : 'Jangan membuka gedung sebelum surat disahkan',
                       style: const TextStyle(
                           fontSize: 10, color: AppTheme.textSecondary),
                     ),
@@ -2329,11 +2531,15 @@ class _ScanTabState extends State<ScanTab> {
               width: double.infinity,
               height: 46,
               child: ElevatedButton.icon(
-                onPressed: () => _recordSecurityAction(doc),
+                onPressed:
+                    _isRecordingLog ? null : () => _recordSecurityAction(doc),
                 icon: const Icon(Icons.key, size: 16),
-                label: const Text('Serahkan Kunci & Catat Pemeriksaan',
-                    style:
-                        TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+                label: Text(
+                    _isRecordingLog
+                        ? 'Menyimpan...'
+                        : 'Serahkan Kunci & Catat Pemeriksaan',
+                    style: const TextStyle(
+                        fontSize: 12, fontWeight: FontWeight.w800)),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppTheme.sealGreen,
                   foregroundColor: Colors.white,
@@ -2343,6 +2549,33 @@ class _ScanTabState extends State<ScanTab> {
               ),
             ),
           ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildNetworkErrorCard(String message) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppTheme.sealAmberBg,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: AppTheme.sealAmberBorder),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.wifi_off, color: AppTheme.sealAmber, size: 22),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              message,
+              style: const TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: Color(0xFF92400E),
+              ),
+            ),
+          ),
         ],
       ),
     );
