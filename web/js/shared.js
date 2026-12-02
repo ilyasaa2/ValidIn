@@ -235,7 +235,13 @@ const DEFAULT_UNTIDAR_DOCUMENTS = [
 
 const STORAGE_KEY = 'validin_untidar_docs_v3';
 const ROLE_KEY = 'validin_active_role_untidar_v3';
-const API_BASE_URL = 'http://localhost:8000/api/v1';
+const API_BASE_URL = (
+  window.location.hostname === 'localhost' ||
+  window.location.hostname === '127.0.0.1' ||
+  window.location.protocol === 'file:'
+)
+  ? 'http://localhost:8000/api/v1'
+  : `${window.location.origin}/api/v1`;
 let isApiOnline = false;
 
 async function apiRequest(path, options = {}) {

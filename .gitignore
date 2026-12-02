@@ -20,7 +20,8 @@ desktop.ini
 *.sln
 *.sw?
 
-# PHP / Laravel
+# PHP / Laravel / Node
+/node_modules/
 /backend/vendor/
 /backend/node_modules/
 /backend/public/storage
