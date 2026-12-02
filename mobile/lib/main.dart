@@ -1436,45 +1436,148 @@ class PassQrTab extends StatelessWidget {
                 builder: (docs) {
                   final approvedDocs = docs.where((d) => d.isApproved).toList();
                   final selectedId = docsCtrl.selectedPassDocId;
-                  final approved = approvedDocs.firstWhere(
-                    (d) => d.id == selectedId,
-                    orElse: () => approvedDocs.first,
-                  );
+                  LetterDocument? approved;
+                  if (selectedId != null) {
+                    for (final d in approvedDocs) {
+                      if (d.id == selectedId) {
+                        approved = d;
+                        break;
+                      }
+                    }
+                  }
+
+                  if (approved == null) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          margin: const EdgeInsets.only(bottom: 12),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF8FAFC),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: AppTheme.borderLight),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.qr_code_2,
+                                  size: 18, color: AppTheme.navy900),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'Pilih salah satu surat yang telah disetujui (${approvedDocs.length}) untuk menampilkan Pass QR resminya.',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: AppTheme.textSecondary,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        ...approvedDocs.map(
+                          (doc) => Card(
+                            margin: const EdgeInsets.only(bottom: 10),
+                            child: InkWell(
+                              onTap: () => docsCtrl.selectPassDoc(doc.id),
+                              borderRadius: BorderRadius.circular(8),
+                              child: Padding(
+                                padding: const EdgeInsets.all(14),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.center,
+                                  children: [
+                                    Container(
+                                      width: 44,
+                                      height: 44,
+                                      decoration: BoxDecoration(
+                                        color: AppTheme.sealGreenBg,
+                                        borderRadius: BorderRadius.circular(8),
+                                        border: Border.all(
+                                            color: AppTheme.sealGreenBorder),
+                                      ),
+                                      child: const Icon(
+                                        Icons.shield,
+                                        size: 20,
+                                        color: AppTheme.sealGreen,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            doc.regNumber,
+                                            style: const TextStyle(
+                                              fontSize: 10,
+                                              fontFamily: 'monospace',
+                                              color: AppTheme.textSecondary,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            doc.title,
+                                            style: const TextStyle(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w800,
+                                              color: AppTheme.navy900,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 4),
+                                          Text(
+                                            '${doc.location} • ${doc.eventDate}',
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontSize: 11,
+                                              color: AppTheme.textSecondary,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    const Icon(
+                                      Icons.chevron_right,
+                                      size: 20,
+                                      color: AppTheme.navy900,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    );
+                  }
+
+                  final selectedDoc = approved;
                   final qrPayload =
-                      '${ApiConfig.webOrigin}/verify.html?token=${approved.qrToken}';
+                      '${ApiConfig.webOrigin}/verify.html?token=${selectedDoc.qrToken}';
 
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      if (approvedDocs.length > 1) ...[
-                        DropdownButtonFormField<String>(
-                          initialValue: approved.id,
-                          isExpanded: true,
-                          decoration: InputDecoration(
-                            labelText: 'Pilih Surat Disahkan',
-                            filled: true,
-                            fillColor: Colors.white,
-                            border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(8)),
-                            contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 12, vertical: 10),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                          onPressed: () => docsCtrl.selectPassDoc(null),
+                          icon: const Icon(Icons.arrow_back, size: 16),
+                          label: const Text(
+                            'Pilih Pass Surat Lain',
+                            style: TextStyle(
+                                fontSize: 12, fontWeight: FontWeight.w700),
                           ),
-                          items: approvedDocs
-                              .map((d) => DropdownMenuItem(
-                                    value: d.id,
-                                    child: Text(
-                                      '${d.regNumber} (${d.title})',
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(fontSize: 12),
-                                    ),
-                                  ))
-                              .toList(),
-                          onChanged: (id) {
-                            if (id != null) docsCtrl.selectPassDoc(id);
-                          },
+                          style: TextButton.styleFrom(
+                            minimumSize: const Size(44, 44),
+                            foregroundColor: AppTheme.navy900,
+                          ),
                         ),
-                        const SizedBox(height: 14),
-                      ],
+                      ),
+                      const SizedBox(height: 4),
                       Card(
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(8),
@@ -1503,13 +1606,13 @@ class PassQrTab extends StatelessWidget {
                                 ],
                               ),
                               const SizedBox(height: 4),
-                              Text(approved.regNumber,
+                              Text(selectedDoc.regNumber,
                                   style: const TextStyle(
                                       fontSize: 10,
                                       fontFamily: 'monospace',
                                       color: AppTheme.textSecondary)),
                               const SizedBox(height: 8),
-                              Text(approved.title,
+                              Text(selectedDoc.title,
                                   textAlign: TextAlign.center,
                                   style: const TextStyle(
                                       fontSize: 14,
@@ -1534,8 +1637,8 @@ class PassQrTab extends StatelessWidget {
                               ),
                               const SizedBox(height: 16),
                               GestureDetector(
-                                onTap: () =>
-                                    _showQrModal(context, approved, qrPayload),
+                                onTap: () => _showQrModal(
+                                    context, selectedDoc, qrPayload),
                                 child: Container(
                                   width: 180,
                                   height: 180,
@@ -1560,7 +1663,7 @@ class PassQrTab extends StatelessWidget {
                               ),
                               const SizedBox(height: 6),
                               Text(
-                                  'Token: ${approved.qrToken.length > 16 ? approved.qrToken.substring(0, 16) : approved.qrToken}...',
+                                  'Token: ${selectedDoc.qrToken.length > 16 ? selectedDoc.qrToken.substring(0, 16) : selectedDoc.qrToken}...',
                                   style: const TextStyle(
                                       fontSize: 10,
                                       fontFamily: 'monospace',
@@ -1578,22 +1681,22 @@ class PassQrTab extends StatelessWidget {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text('Izin Ruang: ${approved.location}',
+                                    Text('Izin Ruang: ${selectedDoc.location}',
                                         style: const TextStyle(
                                             fontSize: 12,
                                             fontWeight: FontWeight.w600)),
                                     const SizedBox(height: 3),
                                     Text(
-                                        'Waktu Izin: ${approved.eventDate} (${approved.eventTime})',
+                                        'Waktu Izin: ${selectedDoc.eventDate} (${selectedDoc.eventTime})',
                                         style: const TextStyle(fontSize: 12)),
                                     const SizedBox(height: 3),
                                     Text(
-                                        'Pemohon: ${approved.submitterName} (Ketua Pelaksana)',
+                                        'Pemohon: ${selectedDoc.submitterName} (Ketua Pelaksana)',
                                         style: const TextStyle(fontSize: 12)),
                                   ],
                                 ),
                               ),
-                              if (approved.dispositionNote.isNotEmpty) ...[
+                              if (selectedDoc.dispositionNote.isNotEmpty) ...[
                                 const SizedBox(height: 12),
                                 Container(
                                   width: double.infinity,
@@ -1616,7 +1719,7 @@ class PassQrTab extends StatelessWidget {
                                               color: Color(0xFF854D0E),
                                               letterSpacing: 0.5)),
                                       const SizedBox(height: 3),
-                                      Text('"${approved.dispositionNote}"',
+                                      Text('"${selectedDoc.dispositionNote}"',
                                           style: const TextStyle(
                                               fontSize: 11,
                                               fontStyle: FontStyle.italic,
@@ -1632,7 +1735,7 @@ class PassQrTab extends StatelessWidget {
                                 height: 46,
                                 child: ElevatedButton.icon(
                                   onPressed: () => _showQrModal(
-                                      context, approved, qrPayload),
+                                      context, selectedDoc, qrPayload),
                                   icon: const Icon(Icons.zoom_in, size: 18),
                                   label: const Text(
                                       'Perbesar Layar Penuh (Untuk Satpam)'),
