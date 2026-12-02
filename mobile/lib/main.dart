@@ -370,8 +370,8 @@ class _MainShellState extends State<MainShell> {
                             auth.isGuestMode ? Icons.login : Icons.logout,
                             size: 16,
                           ),
-                          label: Text(
-                              auth.isGuestMode ? 'Masuk Akun' : 'Keluar'),
+                          label:
+                              Text(auth.isGuestMode ? 'Masuk Akun' : 'Keluar'),
                           style: ElevatedButton.styleFrom(
                             backgroundColor: auth.isGuestMode
                                 ? AppTheme.navy900
@@ -773,7 +773,6 @@ class _HomeTabState extends State<HomeTab> {
                   ),
                 ),
               ],
-
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
@@ -813,7 +812,6 @@ class _HomeTabState extends State<HomeTab> {
                 ],
               ),
               const SizedBox(height: 12),
-
               TextField(
                 controller: _searchCtrl,
                 onChanged: (v) => setState(() => _query = v.trim()),
@@ -842,7 +840,6 @@ class _HomeTabState extends State<HomeTab> {
                 style: const TextStyle(fontSize: 13),
               ),
               const SizedBox(height: 12),
-
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 child: Row(
@@ -856,7 +853,6 @@ class _HomeTabState extends State<HomeTab> {
                 ),
               ),
               const SizedBox(height: 14),
-
               StateView<List<LetterDocument>>(
                 state: docsCtrl.state,
                 onRetry: () => docsCtrl.load(),
@@ -950,8 +946,7 @@ class _LetterCard extends StatelessWidget {
               if (!res.isOk) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
-                    content:
-                        Text(res.errorMessage ?? 'Gagal menghapus surat.'),
+                    content: Text(res.errorMessage ?? 'Gagal menghapus surat.'),
                     backgroundColor: AppTheme.sealRed,
                   ),
                 );
@@ -959,8 +954,8 @@ class _LetterCard extends StatelessWidget {
               }
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
-                    content:
-                        Text('Berkas surat ${doc.regNumber} berhasil dihapus.')),
+                    content: Text(
+                        'Berkas surat ${doc.regNumber} berhasil dihapus.')),
               );
             },
             style: ElevatedButton.styleFrom(
@@ -1183,8 +1178,7 @@ class _LetterCard extends StatelessWidget {
         Expanded(
           child: Text(
             text,
-            style:
-                const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+            style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
           ),
         ),
       ],
@@ -1289,14 +1283,14 @@ class _Stepper extends StatelessWidget {
       bg = AppTheme.navy900;
       fg = Colors.white;
       child = Text('$num',
-          style: TextStyle(
-              fontSize: 9, fontWeight: FontWeight.w800, color: fg));
+          style:
+              TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: fg));
     } else {
       bg = const Color(0xFFE2E8F0);
       fg = AppTheme.textSecondary;
       child = Text('$num',
-          style: TextStyle(
-              fontSize: 9, fontWeight: FontWeight.w700, color: fg));
+          style:
+              TextStyle(fontSize: 9, fontWeight: FontWeight.w700, color: fg));
     }
     return Container(
       width: 18,
@@ -1441,8 +1435,7 @@ class PassQrTab extends StatelessWidget {
                 emptySubtitle:
                     'Pass QR resmi diterbitkan otomatis setelah surat selesai disahkan.',
                 builder: (docs) {
-                  final approvedDocs =
-                      docs.where((d) => d.isApproved).toList();
+                  final approvedDocs = docs.where((d) => d.isApproved).toList();
                   final selectedId = docsCtrl.selectedPassDocId;
                   final approved = approvedDocs.firstWhere(
                     (d) => d.id == selectedId,
@@ -1551,8 +1544,8 @@ class PassQrTab extends StatelessWidget {
                                   decoration: BoxDecoration(
                                     color: Colors.white,
                                     borderRadius: BorderRadius.circular(6),
-                                    border: Border.all(
-                                        color: AppTheme.borderLight),
+                                    border:
+                                        Border.all(color: AppTheme.borderLight),
                                   ),
                                   child: QrImageView(
                                     data: qrPayload,
@@ -1734,7 +1727,8 @@ class _QrFullscreenModal extends StatelessWidget {
                   onTap: () {
                     Clipboard.setData(ClipboardData(text: doc.qrToken));
                     ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Token disalin ke clipboard.')),
+                      const SnackBar(
+                          content: Text('Token disalin ke clipboard.')),
                     );
                   },
                   child: Padding(
@@ -1964,7 +1958,6 @@ class _ScanTabState extends State<ScanTab> {
                 ),
               ),
               const SizedBox(height: 12),
-
               Container(
                 decoration: BoxDecoration(
                   color: const Color(0xFFF1F5F9),
@@ -1981,7 +1974,6 @@ class _ScanTabState extends State<ScanTab> {
                 ),
               ),
               const SizedBox(height: 14),
-
               if (_activeMode == 0) _buildCameraScanner(),
               if (_activeMode == 1) _buildManualInput(),
               if (_activeMode == 2)
@@ -1995,7 +1987,6 @@ class _ScanTabState extends State<ScanTab> {
                       'Tarik ke bawah untuk memuat ulang logbook dari server.',
                   builder: _buildLogbookList,
                 ),
-
               if (_activeMode != 2) ...[
                 if (_isVerifying) ...[
                   const SizedBox(height: 16),
@@ -2271,8 +2262,8 @@ class _ScanTabState extends State<ScanTab> {
                 hintText: 'Contoh: 7e4b2d19-8663-4871-9f93-c4083a48e89f',
                 filled: true,
                 fillColor: Colors.white,
-                border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(8)),
+                border:
+                    OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
                 contentPadding:
                     const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
                 suffixIcon: IconButton(

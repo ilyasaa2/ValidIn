@@ -1,10 +1,10 @@
 name: validin_mobile
 description: "Aplikasi Mobile Pengajuan & Pelacakan Surat Izin Resmi FT UNTIDAR"
-publish_to: 'none'
+publish_to: "none"
 version: 0.4.0+4
 
 environment:
-  sdk: '>=3.0.0 <4.0.0'
+  sdk: ">=3.0.0 <4.0.0"
 
 dependencies:
   flutter:

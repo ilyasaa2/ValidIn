@@ -36,7 +36,8 @@ void main() {
     expect(find.text('Daftar & Masuk Sekarang'), findsOneWidget);
   });
 
-  test('AuthController guest mode switches to publik read-only verify state', () {
+  test('AuthController guest mode switches to publik read-only verify state',
+      () {
     final repo = ValidInRepository(
       api: ApiClient(
         httpClient: MockClient((_) async => http.Response('{}', 200)),

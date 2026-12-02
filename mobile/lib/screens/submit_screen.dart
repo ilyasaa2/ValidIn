@@ -241,8 +241,8 @@ class _SubmitScreenState extends State<SubmitScreen> {
     });
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content:
-            Text('Draf dimuat ke formulir. Silakan perbaiki jadwal/isian lalu kirim ulang.'),
+        content: Text(
+            'Draf dimuat ke formulir. Silakan perbaiki jadwal/isian lalu kirim ulang.'),
       ),
     );
   }
@@ -313,8 +313,8 @@ class _SubmitScreenState extends State<SubmitScreen> {
     if (!_fileAttached || _attachmentName.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content:
-              Text('Harap lampirkan berkas PDF surat permohonan terlebih dahulu.'),
+          content: Text(
+              'Harap lampirkan berkas PDF surat permohonan terlebih dahulu.'),
           backgroundColor: AppTheme.sealAmber,
         ),
       );
@@ -328,8 +328,7 @@ class _SubmitScreenState extends State<SubmitScreen> {
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     final code = _docType.contains('Kegiatan') ? 'PH' : 'PM';
     final seqSuffix = (nowMs % 10000).toString().padLeft(4, '0');
-    final newReg =
-        '$seqSuffix/E/$code/HIMATIF/UNTIDAR/${DateTime.now().year}';
+    final newReg = '$seqSuffix/E/$code/HIMATIF/UNTIDAR/${DateTime.now().year}';
 
     final draft = SubmissionDraft(
       clientRef: _draftClientRef,
@@ -510,8 +509,8 @@ class _SubmitScreenState extends State<SubmitScreen> {
                                 onPressed: _clearForm,
                                 style: TextButton.styleFrom(
                                   minimumSize: const Size(44, 36),
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 8),
+                                  padding:
+                                      const EdgeInsets.symmetric(horizontal: 8),
                                 ),
                                 child: const Text('Kosongkan Form',
                                     style: TextStyle(fontSize: 11)),
@@ -524,10 +523,8 @@ class _SubmitScreenState extends State<SubmitScreen> {
                             runSpacing: 8,
                             children: [
                               _templatePill('Pinjam Gedung FT 03', 'gedung'),
-                              _templatePill(
-                                  'Pinjam Sound & Mikrofon', 'sound'),
-                              _templatePill(
-                                  'Izin Kegiatan Ormawa', 'seminar'),
+                              _templatePill('Pinjam Sound & Mikrofon', 'sound'),
+                              _templatePill('Izin Kegiatan Ormawa', 'seminar'),
                             ],
                           ),
                         ],
@@ -586,7 +583,6 @@ class _SubmitScreenState extends State<SubmitScreen> {
                                 ),
                               ),
                               const SizedBox(height: 14),
-
                               _field(
                                 _destinationCtrl,
                                 'Tujuan Surat (Kepada Yth.) *',
@@ -596,7 +592,6 @@ class _SubmitScreenState extends State<SubmitScreen> {
                                     'Mis. Yth. Dekan Fakultas Teknik di Universitas Tidar',
                               ),
                               const SizedBox(height: 12),
-
                               _field(
                                 _eventNameCtrl,
                                 'Nama Program Kerja / Kegiatan *',
@@ -605,7 +600,6 @@ class _SubmitScreenState extends State<SubmitScreen> {
                                 hintText: 'Mis. Workshop Cloud HIMATIF 2026',
                               ),
                               const SizedBox(height: 12),
-
                               _field(
                                 _docTitleCtrl,
                                 'Perihal Surat *',
@@ -615,7 +609,6 @@ class _SubmitScreenState extends State<SubmitScreen> {
                                     'Mis. Permohonan Peminjaman Ruang Kelas FT 03',
                               ),
                               const SizedBox(height: 12),
-
                               _responsivePair(
                                 isWide,
                                 _field(
@@ -640,7 +633,6 @@ class _SubmitScreenState extends State<SubmitScreen> {
                                 ),
                               ),
                               const SizedBox(height: 12),
-
                               _responsivePair(
                                 isWide,
                                 _field(
@@ -665,7 +657,6 @@ class _SubmitScreenState extends State<SubmitScreen> {
                                 ),
                               ),
                               const SizedBox(height: 12),
-
                               _responsivePair(
                                 isWide,
                                 _field(
@@ -684,7 +675,6 @@ class _SubmitScreenState extends State<SubmitScreen> {
                                 ),
                               ),
                               const SizedBox(height: 12),
-
                               _field(
                                 _locationCtrl,
                                 'Tempat / Ruangan yang Dipinjam *',
@@ -696,7 +686,6 @@ class _SubmitScreenState extends State<SubmitScreen> {
                               const SizedBox(height: 8),
                               _buildAvailabilityBar(subCtrl),
                               const SizedBox(height: 12),
-
                               _responsivePair(
                                 isWide,
                                 _field(
@@ -723,7 +712,6 @@ class _SubmitScreenState extends State<SubmitScreen> {
                                 ),
                               ),
                               const SizedBox(height: 12),
-
                               Material(
                                 color: const Color(0xFFF8FAFC),
                                 shape: RoundedRectangleBorder(
@@ -774,7 +762,6 @@ class _SubmitScreenState extends State<SubmitScreen> {
                                 ),
                               ),
                               const SizedBox(height: 14),
-
                               _label(
                                   'Lampiran Berkas PDF Surat Resmi (Maks. 5 MB) *'),
                               InkWell(
@@ -790,12 +777,13 @@ class _SubmitScreenState extends State<SubmitScreen> {
                                         : const Color(0xFFF8FAFC),
                                     borderRadius: BorderRadius.circular(8),
                                     border: Border.all(
-                                      color: subCtrl.fieldErrors['attachment'] !=
-                                              null
-                                          ? AppTheme.sealRed
-                                          : (_fileAttached
-                                              ? AppTheme.sealGreenBorder
-                                              : AppTheme.borderStrong),
+                                      color:
+                                          subCtrl.fieldErrors['attachment'] !=
+                                                  null
+                                              ? AppTheme.sealRed
+                                              : (_fileAttached
+                                                  ? AppTheme.sealGreenBorder
+                                                  : AppTheme.borderStrong),
                                       width: 1.5,
                                     ),
                                   ),
@@ -897,7 +885,8 @@ class _SubmitScreenState extends State<SubmitScreen> {
                                   ),
                                 ),
                               ),
-                              if (subCtrl.fieldErrors['attachment'] != null) ...[
+                              if (subCtrl.fieldErrors['attachment'] !=
+                                  null) ...[
                                 const SizedBox(height: 6),
                                 Text(
                                   subCtrl.fieldErrors['attachment']!,
@@ -909,7 +898,6 @@ class _SubmitScreenState extends State<SubmitScreen> {
                                 ),
                               ],
                               const SizedBox(height: 20),
-
                               Row(
                                 children: [
                                   SizedBox(
@@ -1144,9 +1132,8 @@ class _SubmitScreenState extends State<SubmitScreen> {
                 margin: const EdgeInsets.only(bottom: 8),
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: hasError
-                      ? const Color(0xFFFEF2F2)
-                      : AppTheme.sealAmberBg,
+                  color:
+                      hasError ? const Color(0xFFFEF2F2) : AppTheme.sealAmberBg,
                   borderRadius: BorderRadius.circular(8),
                   border: Border.all(
                     color: hasError
