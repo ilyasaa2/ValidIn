@@ -1,6 +1,10 @@
 allprojects {
     repositories {
         google()
+        maven {
+            name = "GoogleMavenMirror"
+            url = uri("https://maven-central.storage-download.googleapis.com/maven2")
+        }
         mavenCentral()
     }
 }
