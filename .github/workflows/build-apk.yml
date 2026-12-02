@@ -49,13 +49,24 @@ jobs:
 
       - name: Build Android Release APK
         working-directory: mobile
+        shell: bash
         env:
           API_URL: ${{ github.event.inputs.api_base_url || vars.API_BASE_URL || '' }}
         run: |
+          set -o pipefail
           if [ -n "$API_URL" ]; then
-            flutter build apk --release --dart-define=API_BASE_URL="$API_URL"
+            flutter build apk --release --dart-define=API_BASE_URL="$API_URL" 2>&1 | tee /tmp/apk-build.log
           else
-            flutter build apk --release
+            flutter build apk --release 2>&1 | tee /tmp/apk-build.log
+          fi
+
+      - name: Report APK Build Failure Details
+        if: failure()
+        shell: bash
+        run: |
+          if [ -f /tmp/apk-build.log ]; then
+            SUMMARY=$(tail -n 30 /tmp/apk-build.log | sed ':a;N;$!ba;s/\n/%0A/g' | cut -c1-3500)
+            echo "::error title=Gradle APK Build Failure::${SUMMARY}"
           fi
 
       - name: Upload APK Artifact

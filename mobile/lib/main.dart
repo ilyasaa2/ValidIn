@@ -1563,7 +1563,7 @@ class _ScanTabState extends State<ScanTab> {
                 width: double.infinity,
                 child: MobileScanner(
                   controller: _cameraController,
-                  errorBuilder: (context, error, child) {
+                  errorBuilder: (context, error) {
                     return Container(
                       color: const Color(0xFF0F172A),
                       padding: const EdgeInsets.all(20),

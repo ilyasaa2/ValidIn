@@ -14,9 +14,8 @@ dependencies:
   dio: ^5.4.0
   # QR & Verification
   qr_flutter: ^4.1.0
-  mobile_scanner: ^3.5.6
-  # PDF Viewing & Files
-  flutter_pdfview: ^1.3.2
+  mobile_scanner: ^7.5.0
+  # Files
   path_provider: ^2.1.2
   # UI & Typography
   google_fonts: ^6.1.0
