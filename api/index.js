@@ -4,53 +4,101 @@ const fs = require('fs');
 const path = require('path');
 
 const app = express();
-app.use(express.json());
+app.use(express.json({ limit: '8mb' }));
 
 // CORS middleware for Vercel / Mobile Flutter / Browser clients
 app.use((req, res, next) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, Accept, Origin, X-Requested-With');
+  res.setHeader(
+    'Access-Control-Allow-Headers',
+    'Authorization, Content-Type, Accept, Origin, X-Requested-With, X-Client-Type'
+  );
   if (req.method === 'OPTIONS') {
     return res.status(204).end();
   }
   next();
 });
 
-const TMP_STORE_PATH = path.join('/tmp', 'validin_vercel_docs_v1.json');
+const TMP_STORE_PATH = path.join('/tmp', 'validin_vercel_store_v2.json');
+const LEGACY_TMP_PATH = path.join('/tmp', 'validin_vercel_docs_v1.json');
+const AUTH_SECRET = process.env.VALIDIN_AUTH_SECRET || 'validin-untidar-ft-2026-hmac-secret';
+const TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const MAX_PDF_BYTES = 5 * 1024 * 1024;
 
-const USERS = [
+function getKvConfig() {
+  const url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
+  const token = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
+  if (url && token) {
+    return { url: url.replace(/\/$/, ''), token };
+  }
+  return null;
+}
+
+function hashPassword(password, salt = 'validin_ft_2026') {
+  return crypto.scryptSync(String(password), salt, 32).toString('hex');
+}
+
+function verifyPassword(password, storedHash, salt = 'validin_ft_2026') {
+  const actual = Buffer.from(hashPassword(password, salt), 'hex');
+  const expected = Buffer.from(String(storedHash || ''), 'hex');
+  if (actual.length !== expected.length) return false;
+  return crypto.timingSafeEqual(actual, expected);
+}
+
+function stripSensitiveUser(user) {
+  const { passwordHash, salt, ...safe } = user;
+  return safe;
+}
+
+const DEFAULT_USERS = [
   {
     id: 'usr-1',
     role: 'sekretaris',
     name: 'Hanif Abdillah Alatas',
-    idNum: 'NPM. 2420506041',
+    idNum: '2420506041',
     title: 'Sekretaris Panitia DigitalWave 2026',
-    email: 'hanif.abdillah@students.untidar.ac.id'
+    dept: 'Panitia DigitalWave FT UNTIDAR',
+    dutyDesc: 'Membuat dan mengunggah surat permohonan resmi.',
+    email: 'hanif.abdillah@students.untidar.ac.id',
+    salt: 'validin_seed_1',
+    passwordHash: hashPassword(process.env.VALIDIN_PIN_SEKRETARIS || '123456', 'validin_seed_1')
   },
   {
     id: 'usr-2',
     role: 'ketua_pelaksana',
     name: 'Emannuel Henji Pratama Putra',
-    idNum: 'NPM. 2505060012',
+    idNum: '2505060012',
     title: 'Ketua Panitia Pelaksana',
-    email: 'emannuel.henji@students.untidar.ac.id'
+    dept: 'Panitia DigitalWave FT UNTIDAR',
+    dutyDesc: 'Menandatangani pertanggungjawaban teknis kegiatan.',
+    email: 'emannuel.henji@students.untidar.ac.id',
+    salt: 'validin_seed_2',
+    passwordHash: hashPassword(process.env.VALIDIN_PIN_PELAKSANA || '123456', 'validin_seed_2')
   },
   {
     id: 'usr-3',
     role: 'ketua_himatif',
     name: 'Naufal Miftakhul Siddiq',
-    idNum: 'NPM. 2440506060',
+    idNum: '2440506060',
     title: 'Ketua Umum HIMATIF UNTIDAR',
-    email: 'naufal.miftakhul@students.untidar.ac.id'
+    dept: 'Himpunan Mahasiswa Teknologi Informasi',
+    dutyDesc: 'Memberikan paraf persetujuan perwakilan ormawa.',
+    email: 'naufal.miftakhul@students.untidar.ac.id',
+    salt: 'validin_seed_3',
+    passwordHash: hashPassword(process.env.VALIDIN_PIN_KETUA || '244050', 'validin_seed_3')
   },
   {
     id: 'usr-4',
     role: 'wadek',
     name: 'Dr. Sigit Iswahyudi, S.T., M.T.',
-    idNum: 'NIP. 197510302021211005',
+    idNum: '197510302021211005',
     title: 'Wakil Dekan Bidang Akademik & Kemahasiswaan FT UNTIDAR',
-    email: 'sigit.iswahyudi@untidar.ac.id'
+    dept: 'Dekanat Fakultas Teknik UNTIDAR',
+    dutyDesc: 'Memberikan disposisi dan pengesahan resmi QR Code surat.',
+    email: 'sigit.iswahyudi@untidar.ac.id',
+    salt: 'validin_seed_4',
+    passwordHash: hashPassword(process.env.VALIDIN_PIN_WADEK || '197510', 'validin_seed_4')
   },
   {
     id: 'usr-5',
@@ -58,7 +106,11 @@ const USERS = [
     name: 'Sutrisno',
     idNum: 'SAT-UNTIDAR-09',
     title: 'Petugas Keamanan Kampus FT UNTIDAR',
-    email: 'keamanan.ft@untidar.ac.id'
+    dept: 'Pos Jaga Keamanan FT UNTIDAR',
+    dutyDesc: 'Memeriksa keabsahan izin QR dan membuka akses gedung kuliah.',
+    email: 'keamanan.ft@untidar.ac.id',
+    salt: 'validin_seed_5',
+    passwordHash: hashPassword(process.env.VALIDIN_PIN_SATPAM || '000009', 'validin_seed_5')
   }
 ];
 
@@ -79,8 +131,10 @@ const DEFAULT_DOCS = [
     submitterNim: '2505060012',
     secretaryName: 'Hanif Abdillah Alatas',
     secretaryNim: '2420506041',
-    contactPerson: '+62 851-8470-9553 (Ilyasa)',
+    contactPerson: '6285184709553',
     attachmentName: 'surat_permohonan_digitalwave_2026.pdf',
+    attachmentSizeBytes: 1468006,
+    hasAttachmentFile: false,
     status: 'disetujui',
     createdAt: '9 September 2026',
     qrToken: '7e4b2d19-8663-4871-9f93-c4083a48e89f',
@@ -114,8 +168,10 @@ const DEFAULT_DOCS = [
     submitterNim: '2505060012',
     secretaryName: 'Hanif Abdillah Alatas',
     secretaryNim: '2420506041',
-    contactPerson: '+62 851-8470-9553 (Ilyasa)',
+    contactPerson: '6285184709553',
     attachmentName: 'surat_peminjaman_sound_ft.pdf',
+    attachmentSizeBytes: 942080,
+    hasAttachmentFile: false,
     status: 'menunggu_pembina',
     createdAt: '18 September 2026',
     qrToken: '3c71a99b-f722-4882-a901-b208941bc391',
@@ -129,33 +185,170 @@ const DEFAULT_DOCS = [
   }
 ];
 
-let memoryDocs = null;
+const DEFAULT_LOGS = [
+  {
+    docId: 'DOC-UNTIDAR-026A',
+    title: 'Surat Permohonan Peminjaman Gedung FT 03 Ruang Kelas',
+    room: 'Gedung FT 03 Ruang Kelas E.03.3.04 - E.03.3.06',
+    scannedAt: new Date(Date.now() - 2 * 3600 * 1000).toISOString(),
+    isApproved: true,
+    officerName: 'Sutrisno (Satpam FT)',
+    actionTaken: 'Kunci Ruang Kelas Diserahkan'
+  }
+];
 
-function readDocs() {
-  if (memoryDocs) return memoryDocs;
+let memoryStore = null;
+
+function createDefaultStore() {
+  return {
+    docs: JSON.parse(JSON.stringify(DEFAULT_DOCS)),
+    users: JSON.parse(JSON.stringify(DEFAULT_USERS)),
+    securityLogs: JSON.parse(JSON.stringify(DEFAULT_LOGS)),
+    attachments: {}
+  };
+}
+
+async function kvGet(key) {
+  const kv = getKvConfig();
+  if (!kv) return null;
+  const res = await fetch(`${kv.url}/get/${encodeURIComponent(key)}`, {
+    headers: { Authorization: `Bearer ${kv.token}` }
+  });
+  if (!res.ok) return null;
+  const body = await res.json();
+  if (!body || body.result == null) return null;
+  return typeof body.result === 'string' ? JSON.parse(body.result) : body.result;
+}
+
+async function kvSet(key, value) {
+  const kv = getKvConfig();
+  if (!kv) return false;
+  const res = await fetch(`${kv.url}/set/${encodeURIComponent(key)}`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${kv.token}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify(JSON.stringify(value))
+  });
+  return res.ok;
+}
+
+async function loadStore() {
+  if (memoryStore) return memoryStore;
+
+  const kv = getKvConfig();
+  if (kv) {
+    try {
+      const remote = await kvGet('validin:store:v2');
+      if (remote && Array.isArray(remote.docs)) {
+        memoryStore = {
+          docs: remote.docs,
+          users: Array.isArray(remote.users) && remote.users.length ? remote.users : JSON.parse(JSON.stringify(DEFAULT_USERS)),
+          securityLogs: Array.isArray(remote.securityLogs) ? remote.securityLogs : JSON.parse(JSON.stringify(DEFAULT_LOGS)),
+          attachments: remote.attachments && typeof remote.attachments === 'object' ? remote.attachments : {}
+        };
+        return memoryStore;
+      }
+    } catch (_) {}
+  }
+
   try {
     if (fs.existsSync(TMP_STORE_PATH)) {
       const parsed = JSON.parse(fs.readFileSync(TMP_STORE_PATH, 'utf8'));
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        memoryDocs = parsed;
-        return memoryDocs;
+      if (parsed && Array.isArray(parsed.docs)) {
+        memoryStore = {
+          docs: parsed.docs,
+          users: Array.isArray(parsed.users) && parsed.users.length ? parsed.users : JSON.parse(JSON.stringify(DEFAULT_USERS)),
+          securityLogs: Array.isArray(parsed.securityLogs) ? parsed.securityLogs : JSON.parse(JSON.stringify(DEFAULT_LOGS)),
+          attachments: parsed.attachments && typeof parsed.attachments === 'object' ? parsed.attachments : {}
+        };
+        return memoryStore;
+      }
+    } else if (fs.existsSync(LEGACY_TMP_PATH)) {
+      const legacyDocs = JSON.parse(fs.readFileSync(LEGACY_TMP_PATH, 'utf8'));
+      if (Array.isArray(legacyDocs) && legacyDocs.length > 0) {
+        const fresh = createDefaultStore();
+        fresh.docs = legacyDocs;
+        memoryStore = fresh;
+        return memoryStore;
       }
     }
   } catch (_) {}
-  memoryDocs = JSON.parse(JSON.stringify(DEFAULT_DOCS));
-  return memoryDocs;
+
+  memoryStore = createDefaultStore();
+  return memoryStore;
 }
 
-function writeDocs(docs) {
-  memoryDocs = docs;
+async function saveStore(store) {
+  memoryStore = store;
   try {
-    fs.writeFileSync(TMP_STORE_PATH, JSON.stringify(docs, null, 2), 'utf8');
+    fs.writeFileSync(TMP_STORE_PATH, JSON.stringify(store), 'utf8');
   } catch (_) {}
+  try {
+    await kvSet('validin:store:v2', store);
+  } catch (_) {}
+}
+
+function signAuthToken(user) {
+  const payload = {
+    sub: user.id,
+    role: user.role,
+    name: user.name,
+    idNum: user.idNum,
+    email: user.email,
+    exp: Date.now() + TOKEN_TTL_MS
+  };
+  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto.createHmac('sha256', AUTH_SECRET).update(encoded).digest('base64url');
+  return `${encoded}.${sig}`;
+}
+
+function verifyAuthToken(token) {
+  if (!token || typeof token !== 'string' || !token.includes('.')) return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [encoded, providedSig] = parts;
+  const expectedSig = crypto.createHmac('sha256', AUTH_SECRET).update(encoded).digest('base64url');
+  const a = Buffer.from(providedSig, 'utf8');
+  const b = Buffer.from(expectedSig, 'utf8');
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  try {
+    const payload = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
+    if (!payload.exp || payload.exp < Date.now()) return null;
+    return payload;
+  } catch (_) {
+    return null;
+  }
+}
+
+function authenticateIfPresent(req, res, next) {
+  const header = req.headers.authorization || '';
+  if (header.startsWith('Bearer ')) {
+    const rawToken = header.slice(7).trim();
+    const verified = verifyAuthToken(rawToken);
+    if (!verified) {
+      return res.status(401).json({
+        status: 'error',
+        message: 'Sesi login tidak valid atau telah kedaluwarsa. Silakan masuk ulang.'
+      });
+    }
+    req.authUser = verified;
+  } else if (req.headers['x-client-type'] === 'mobile') {
+    return res.status(401).json({
+      status: 'error',
+      message: 'Silakan login terlebih dahulu sebelum melakukan aksi ini.'
+    });
+  }
+  next();
 }
 
 function formatDateID() {
   const now = new Date();
-  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+  const months = [
+    'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+    'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+  ];
   return `${now.getDate()} ${months[now.getMonth()]} ${now.getFullYear()}`;
 }
 
@@ -179,67 +372,226 @@ function isValidWhatsAppE164(val) {
   return /^[1-9][0-9]{9,14}$/.test(normalized);
 }
 
+function validatePdfAttachment(base64Str, fileName) {
+  if (!base64Str) return { ok: true, buffer: null };
+  if (typeof base64Str !== 'string') {
+    return { ok: false, message: 'Format lampiran PDF tidak valid.' };
+  }
+  const cleanB64 = base64Str.includes(',') ? base64Str.split(',').pop() : base64Str;
+  const buffer = Buffer.from(cleanB64, 'base64');
+  if (buffer.length === 0) {
+    return { ok: false, message: 'Berkas PDF kosong atau rusak.' };
+  }
+  if (buffer.length > MAX_PDF_BYTES) {
+    return { ok: false, message: 'Ukuran berkas PDF melebihi batas maksimal 5 MB.' };
+  }
+  const headerStr = buffer.subarray(0, 5).toString('ascii');
+  if (headerStr !== '%PDF-' && !String(fileName || '').toLowerCase().endsWith('.pdf')) {
+    return { ok: false, message: 'Lampiran harus berupa dokumen PDF yang valid.' };
+  }
+  return { ok: true, buffer, base64: cleanB64 };
+}
+
 // Health check
-app.get(['/health', '/api/v1/health'], (req, res) => {
-  res.json({ status: 'healthy', system: 'ValidIn Vercel Serverless API', version: '1.0.0' });
+app.get(['/health', '/api/v1/health'], async (req, res) => {
+  const store = await loadStore();
+  res.json({
+    status: 'healthy',
+    system: 'ValidIn Vercel Serverless API',
+    version: '2.0.0',
+    storageMode: getKvConfig() ? 'vercel-kv' : 'ephemeral-tmp',
+    documentsCount: store.docs.length
+  });
 });
 
 // Auth endpoints
-app.post('/api/v1/auth/login', (req, res) => {
-  const { role } = req.body || {};
-  const user = USERS.find((u) => u.role === role) || USERS[0];
+app.post('/api/v1/auth/login', async (req, res) => {
+  const store = await loadStore();
+  const { identifier, password } = req.body || {};
+
+  if (!identifier || !password) {
+    return res.status(400).json({
+      status: 'error',
+      message: 'NPM/NIP/Email dan kata sandi wajib diisi.'
+    });
+  }
+
+  const key = String(identifier).trim().toLowerCase();
+  const user = store.users.find(
+    (u) =>
+      String(u.idNum).toLowerCase() === key ||
+      String(u.email).toLowerCase() === key
+  );
+
+  if (!user || !verifyPassword(password, user.passwordHash, user.salt)) {
+    return res.status(401).json({
+      status: 'error',
+      message: 'NPM/NIP/Email atau PIN/Kata sandi tidak cocok.'
+    });
+  }
+
+  const token = signAuthToken(user);
   res.json({
     status: 'success',
     data: {
-      user,
-      token: `token_untidar_${user.role}_${Date.now()}`,
-      expiresIn: '24h'
+      user: stripSensitiveUser(user),
+      token,
+      expiresIn: '7d'
     }
   });
 });
 
-app.get('/api/v1/auth/me', (req, res) => {
-  const authHeader = req.headers.authorization || '';
-  const user = USERS.find((u) => authHeader.includes(u.role)) || USERS[0];
-  res.json({ status: 'success', data: user });
+app.post('/api/v1/auth/register', async (req, res) => {
+  const store = await loadStore();
+  const { name, npm, password, email, role } = req.body || {};
+
+  const cleanName = String(name || '').trim();
+  const cleanNpm = String(npm || '').replace(/\D/g, '');
+  const cleanPassword = String(password || '');
+  const requestedRole = role === 'ketua_pelaksana' ? 'ketua_pelaksana' : 'sekretaris';
+
+  if (role && role !== 'sekretaris' && role !== 'ketua_pelaksana') {
+    return res.status(403).json({
+      status: 'error',
+      message: 'Pendaftaran mandiri hanya dibuka untuk akun Mahasiswa/Panitia. Akun Pejabat dan Satpam diterbitkan oleh administrator kampus.'
+    });
+  }
+  if (cleanName.length < 3) {
+    return res.status(400).json({ status: 'error', message: 'Nama lengkap minimal 3 karakter.' });
+  }
+  if (!/^[0-9]{10}$/.test(cleanNpm)) {
+    return res.status(400).json({ status: 'error', message: 'NPM mahasiswa harus terdiri dari tepat 10 digit angka.' });
+  }
+  if (cleanPassword.length < 6) {
+    return res.status(400).json({ status: 'error', message: 'PIN/Kata sandi minimal 6 karakter.' });
+  }
+
+  const cleanEmail = String(email || `${cleanNpm}@students.untidar.ac.id`).trim().toLowerCase();
+  const duplicate = store.users.find(
+    (u) => String(u.idNum).toLowerCase() === cleanNpm || String(u.email).toLowerCase() === cleanEmail
+  );
+  if (duplicate) {
+    return res.status(409).json({
+      status: 'error',
+      message: 'NPM atau email tersebut sudah terdaftar. Silakan langsung masuk.'
+    });
+  }
+
+  const salt = crypto.randomBytes(8).toString('hex');
+  const newUser = {
+    id: `usr-${Date.now().toString(36)}-${crypto.randomBytes(2).toString('hex')}`,
+    role: requestedRole,
+    name: cleanName,
+    idNum: cleanNpm,
+    title: requestedRole === 'ketua_pelaksana' ? 'Ketua Panitia Pelaksana' : 'Sekretaris Panitia Kegiatan',
+    dept: 'Mahasiswa Fakultas Teknik UNTIDAR',
+    dutyDesc:
+      requestedRole === 'ketua_pelaksana'
+        ? 'Menandatangani pertanggungjawaban teknis kegiatan.'
+        : 'Membuat dan mengunggah surat permohonan resmi.',
+    email: cleanEmail,
+    salt,
+    passwordHash: hashPassword(cleanPassword, salt)
+  };
+
+  store.users.push(newUser);
+  await saveStore(store);
+
+  const token = signAuthToken(newUser);
+  res.status(201).json({
+    status: 'success',
+    message: 'Akun mahasiswa berhasil didaftarkan.',
+    data: {
+      user: stripSensitiveUser(newUser),
+      token,
+      expiresIn: '7d'
+    }
+  });
+});
+
+app.get('/api/v1/auth/me', authenticateIfPresent, async (req, res) => {
+  const store = await loadStore();
+  if (!req.authUser) {
+    return res.status(401).json({ status: 'error', message: 'Token sesi belum dikirim.' });
+  }
+  const user = store.users.find((u) => u.id === req.authUser.sub);
+  if (!user) {
+    return res.status(404).json({ status: 'error', message: 'Pengguna tidak ditemukan.' });
+  }
+  res.json({ status: 'success', data: stripSensitiveUser(user) });
 });
 
 // Document endpoints
-app.get('/api/v1/documents', (req, res) => {
+app.get('/api/v1/documents', async (req, res) => {
+  const store = await loadStore();
   const { status, type } = req.query;
-  let result = readDocs();
+  let result = store.docs;
   if (status && status !== 'all') result = result.filter((d) => d.status === status);
   if (type && type !== 'all') result = result.filter((d) => d.type === type);
   res.json({ status: 'success', total: result.length, data: result });
 });
 
-app.get('/api/v1/documents/:id', (req, res) => {
-  const doc = readDocs().find((d) => d.id === req.params.id);
+app.get('/api/v1/documents/:id', async (req, res) => {
+  const store = await loadStore();
+  const doc = store.docs.find((d) => d.id === req.params.id);
   if (!doc) return res.status(404).json({ status: 'error', message: 'Dokumen tidak ditemukan' });
   res.json({ status: 'success', data: doc });
 });
 
-app.post('/api/v1/documents', (req, res) => {
-  const docs = readDocs();
+app.get('/api/v1/documents/:id/attachment', async (req, res) => {
+  const store = await loadStore();
+  const doc = store.docs.find((d) => d.id === req.params.id);
+  const b64 = store.attachments[req.params.id];
+  if (!doc || !b64) {
+    return res.status(404).json({ status: 'error', message: 'Berkas lampiran PDF tidak tersimpan untuk surat ini.' });
+  }
+  const buffer = Buffer.from(b64, 'base64');
+  const safeName = String(doc.attachmentName || 'surat.pdf').replace(/[^a-zA-Z0-9._-]/g, '_');
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `inline; filename="${safeName}"`);
+  res.send(buffer);
+});
+
+app.post('/api/v1/documents', authenticateIfPresent, async (req, res) => {
+  const store = await loadStore();
   const dateStr = formatDateID();
   const body = req.body || {};
+
+  if (req.authUser && !['sekretaris', 'ketua_pelaksana'].includes(req.authUser.role)) {
+    return res.status(403).json({
+      status: 'error',
+      message: 'Hanya Sekretaris atau Ketua Pelaksana Panitia yang dapat mengajukan surat baru.'
+    });
+  }
 
   let contactPerson = '6285184709553';
   if (body.contactPerson !== undefined && String(body.contactPerson).trim() !== '') {
     if (!isValidWhatsAppE164(body.contactPerson)) {
       return res.status(400).json({
         status: 'error',
-        message: 'Nomor WhatsApp harus 10–15 digit angka sesuai standar E.164'
+        message: 'Nomor WhatsApp harus 10 sampai 15 digit angka sesuai standar E.164'
       });
     }
     contactPerson = normalizeWhatsAppNumber(body.contactPerson);
   }
 
+  const pdfCheck = validatePdfAttachment(body.attachmentBase64, body.attachmentName);
+  if (!pdfCheck.ok) {
+    return res.status(400).json({ status: 'error', message: pdfCheck.message });
+  }
+
+  const suffix = crypto.randomBytes(2).toString('hex').toUpperCase();
+  const seq = String(store.docs.length + 1).padStart(3, '0');
+  const docId = body.id || `DOC-UNTIDAR-${Date.now().toString(36).toUpperCase()}-${suffix}`;
+  const code = String(body.type || '').includes('Kegiatan') ? 'PH' : 'PM';
+  const secName = body.secretaryName || req.authUser?.name || 'Hanif Abdillah Alatas';
+  const secNim = body.secretaryNim || req.authUser?.idNum || '2420506041';
+
   const newDoc = {
-    id: body.id || `DOC-UNTIDAR-${Date.now()}`,
-    regNumber: body.regNumber || `${Math.floor(100 + Math.random() * 900)}/E/PM/HIMATIF/UNTIDAR/X/2026`,
+    id: docId,
+    regNumber: body.regNumber || `${seq}.${suffix}/E/${code}/HIMATIF/UNTIDAR/${new Date().getFullYear()}`,
     title: body.title || `Surat Permohonan Izin ${body.location || 'Fasilitas Kampus'}`,
-    type: body.type || 'Peminjaman Fasilitas Kampus',
+    type: body.type || 'Peminjaman Fasilitas / Alat',
     eventName: body.eventName || 'Agenda Kegiatan Mahasiswa FT UNTIDAR',
     organization: body.organization || 'Himpunan Mahasiswa Teknologi Informasi (HIMATIF UNTIDAR)',
     destination: body.destination || 'Yth. Dekan Fakultas Teknik di Universitas Tidar',
@@ -249,120 +601,256 @@ app.post('/api/v1/documents', (req, res) => {
     eventTime: body.eventTime || '08.00 - 16.00 WIB',
     submitterName: body.submitterName || 'Emannuel Henji Pratama Putra',
     submitterNim: body.submitterNim || '2505060012',
-    secretaryName: body.secretaryName || 'Hanif Abdillah Alatas',
-    secretaryNim: body.secretaryNim || '2420506041',
+    secretaryName: secName,
+    secretaryNim: secNim,
     contactPerson,
-    attachmentName: body.attachmentName || 'surat_permohonan_digitalwave_2026.pdf',
+    attachmentName: body.attachmentName || 'surat_permohonan_untidar.pdf',
+    attachmentSizeBytes: pdfCheck.buffer ? pdfCheck.buffer.length : (body.attachmentSizeBytes || null),
+    hasAttachmentFile: Boolean(pdfCheck.base64),
+    ownerId: req.authUser?.sub || null,
     status: 'menunggu_pelaksana',
     createdAt: dateStr,
     qrToken: body.qrToken || crypto.randomUUID(),
     hashSha256: body.hashSha256 || '',
     dispositionNote: '',
     revisionNotes: '',
-    secretaryApproval: body.secretaryApproval || { by: 'Hanif Abdillah Alatas', npm: '2420506041', at: dateStr },
+    secretaryApproval: body.secretaryApproval || { by: secName, npm: secNim, at: dateStr },
     pelaksanaApproval: null,
     ketuaApproval: null,
     pembinaApproval: null
   };
-  docs.unshift(newDoc);
-  writeDocs(docs);
+
+  if (pdfCheck.base64) {
+    store.attachments[docId] = pdfCheck.base64;
+  }
+
+  store.docs.unshift(newDoc);
+  await saveStore(store);
   res.status(201).json({ status: 'success', message: 'Draf surat berhasil diajukan', data: newDoc });
 });
 
-app.put('/api/v1/documents/:id', (req, res) => {
-  const docs = readDocs();
-  const doc = docs.find((d) => d.id === req.params.id);
+app.put('/api/v1/documents/:id', authenticateIfPresent, async (req, res) => {
+  const store = await loadStore();
+  const doc = store.docs.find((d) => d.id === req.params.id);
   if (!doc) return res.status(404).json({ status: 'error', message: 'Dokumen tidak ditemukan' });
+
+  if (req.authUser && req.authUser.role !== 'sekretaris') {
+    return res.status(403).json({
+      status: 'error',
+      message: 'Hanya Sekretaris Panitia yang berhak merevisi draf surat.'
+    });
+  }
+  if (doc.status === 'disetujui') {
+    return res.status(403).json({
+      status: 'error',
+      message: 'Surat yang sudah disahkan Wakil Dekan tidak dapat diubah lagi.'
+    });
+  }
 
   const body = req.body || {};
   if (body.contactPerson !== undefined && String(body.contactPerson).trim() !== '') {
     if (!isValidWhatsAppE164(body.contactPerson)) {
       return res.status(400).json({
         status: 'error',
-        message: 'Nomor WhatsApp harus 10–15 digit angka sesuai standar E.164'
+        message: 'Nomor WhatsApp harus 10 sampai 15 digit angka sesuai standar E.164'
       });
     }
     doc.contactPerson = normalizeWhatsAppNumber(body.contactPerson);
   }
-  for (const k of ['title', 'location', 'eventName', 'eventDate', 'eventTime', 'type']) {
+
+  if (body.attachmentBase64) {
+    const pdfCheck = validatePdfAttachment(body.attachmentBase64, body.attachmentName);
+    if (!pdfCheck.ok) {
+      return res.status(400).json({ status: 'error', message: pdfCheck.message });
+    }
+    store.attachments[doc.id] = pdfCheck.base64;
+    doc.attachmentName = body.attachmentName || doc.attachmentName;
+    doc.attachmentSizeBytes = pdfCheck.buffer.length;
+    doc.hasAttachmentFile = true;
+  }
+
+  for (const k of ['title', 'location', 'eventName', 'eventDate', 'eventTime', 'type', 'borrowedItems']) {
     if (body[k]) doc[k] = body[k];
   }
-  if (doc.status === 'revisi') {
+  if (doc.status === 'revisi' || doc.status === 'perlu_revisi') {
     doc.status = 'menunggu_pelaksana';
     doc.revisionNotes = '';
     doc.pelaksanaApproval = null;
     doc.ketuaApproval = null;
     doc.pembinaApproval = null;
     doc.dispositionNote = '';
+    doc.secretaryApproval = {
+      by: req.authUser?.name || doc.secretaryName || 'Sekretaris Panitia',
+      npm: req.authUser?.idNum || doc.secretaryNim || '-',
+      at: `${formatDateID()} (Revisi)`
+    };
   }
-  writeDocs(docs);
+  await saveStore(store);
   res.json({ status: 'success', message: 'Dokumen berhasil diperbarui', data: doc });
 });
 
-app.post('/api/v1/documents/:id/approve', (req, res) => {
-  const docs = readDocs();
-  const doc = docs.find((d) => d.id === req.params.id);
+app.post('/api/v1/documents/:id/approve', authenticateIfPresent, async (req, res) => {
+  const store = await loadStore();
+  const doc = store.docs.find((d) => d.id === req.params.id);
   if (!doc) return res.status(404).json({ status: 'error', message: 'Dokumen tidak ditemukan' });
 
-  const { role, dispositionNote } = req.body || {};
+  const { role: bodyRole, dispositionNote } = req.body || {};
+  const effectiveRole = req.authUser ? req.authUser.role : bodyRole;
   const dateStr = formatDateID();
+  const signerName = req.authUser?.name;
+  const signerId = req.authUser?.idNum;
 
-  if (role === 'sekretaris') {
-    doc.secretaryApproval = { by: 'Hanif Abdillah Alatas', npm: '2420506041', at: dateStr };
+  if (effectiveRole === 'sekretaris') {
+    doc.secretaryApproval = {
+      by: signerName || doc.secretaryName || 'Hanif Abdillah Alatas',
+      npm: signerId || doc.secretaryNim || '2420506041',
+      at: dateStr
+    };
     doc.status = 'menunggu_pelaksana';
-  } else if (role === 'ketua_pelaksana') {
-    doc.pelaksanaApproval = { by: 'Emannuel Henji Pratama Putra', npm: '2505060012', at: dateStr };
+  } else if (effectiveRole === 'ketua_pelaksana') {
+    if (req.authUser && !doc.secretaryApproval) {
+      return res.status(409).json({ status: 'error', message: 'Surat belum diparaf Sekretaris Panitia.' });
+    }
+    doc.pelaksanaApproval = {
+      by: signerName || doc.submitterName || 'Emannuel Henji Pratama Putra',
+      npm: signerId || doc.submitterNim || '2505060012',
+      at: dateStr
+    };
     doc.status = 'menunggu_ketua';
-  } else if (role === 'ketua_himatif') {
-    doc.ketuaApproval = { by: 'Naufal Miftakhul Siddiq', npm: '2440506060', role: 'Ketua HIMATIF UNTIDAR', at: dateStr };
+  } else if (effectiveRole === 'ketua_himatif') {
+    if (req.authUser && !doc.pelaksanaApproval) {
+      return res.status(409).json({ status: 'error', message: 'Surat belum ditandatangani Ketua Pelaksana.' });
+    }
+    doc.ketuaApproval = {
+      by: signerName || 'Naufal Miftakhul Siddiq',
+      npm: signerId || '2440506060',
+      role: 'Ketua HIMATIF UNTIDAR',
+      at: dateStr
+    };
     doc.status = 'menunggu_pembina';
-  } else if (role === 'wadek') {
+  } else if (effectiveRole === 'wadek') {
+    if (req.authUser && !doc.ketuaApproval) {
+      return res.status(409).json({ status: 'error', message: 'Surat belum disetujui Ketua HIMATIF.' });
+    }
+    const nip = signerId || '197510302021211005';
     doc.pembinaApproval = {
-      by: 'Dr. Sigit Iswahyudi, S.T., M.T.',
-      nip: '197510302021211005',
+      by: signerName || 'Dr. Sigit Iswahyudi, S.T., M.T.',
+      nip,
       role: 'Wakil Dekan Bidang Akademik dan Kemahasiswaan Fakultas Teknik',
       at: dateStr
     };
     doc.dispositionNote =
-      dispositionNote ||
-      'ACC: Satpam mhn bantuan u/ buka gd & kls sesuai jam pinjam. Mhn pastikan ketertiban & kebersihan dr mhs. Tks.';
+      dispositionNote && String(dispositionNote).trim()
+        ? String(dispositionNote).trim()
+        : 'ACC: Satpam mhn bantuan u/ buka gd & kls sesuai jam pinjam. Mhn pastikan ketertiban & kebersihan dr mhs. Tks.';
     doc.qrToken = doc.qrToken || crypto.randomUUID();
     doc.hashSha256 = crypto
       .createHash('sha256')
-      .update(`${doc.id}-${doc.regNumber}-${doc.pembinaApproval.nip}-${Date.now()}`)
+      .update(`${doc.id}-${doc.regNumber}-${nip}-${Date.now()}`)
       .digest('hex');
     doc.status = 'disetujui';
   } else {
-    return res.status(400).json({ status: 'error', message: `Peran ${role} tidak valid untuk pengesahan` });
+    return res.status(403).json({
+      status: 'error',
+      message: `Peran ${effectiveRole} tidak memiliki wewenang pengesahan surat.`
+    });
   }
 
-  writeDocs(docs);
+  await saveStore(store);
   res.json({ status: 'success', message: `Status surat berhasil diperbarui ke: ${doc.status}`, data: doc });
 });
 
-app.post('/api/v1/documents/:id/reject', (req, res) => {
-  const docs = readDocs();
-  const doc = docs.find((d) => d.id === req.params.id);
+app.post('/api/v1/documents/:id/reject', authenticateIfPresent, async (req, res) => {
+  const store = await loadStore();
+  const doc = store.docs.find((d) => d.id === req.params.id);
   if (!doc) return res.status(404).json({ status: 'error', message: 'Dokumen tidak ditemukan' });
 
-  const { role, reason } = req.body || {};
+  const { role: bodyRole, reason } = req.body || {};
+  const effectiveRole = req.authUser ? req.authUser.role : bodyRole;
+
+  if (req.authUser && !['ketua_pelaksana', 'ketua_himatif', 'wadek'].includes(effectiveRole)) {
+    return res.status(403).json({
+      status: 'error',
+      message: 'Hanya peninjau (Ketua Pelaksana, Ketua HIMATIF, atau Wadek FT) yang dapat mengembalikan revisi.'
+    });
+  }
+  if (doc.status === 'disetujui') {
+    return res.status(403).json({
+      status: 'error',
+      message: 'Surat yang sudah disahkan Wakil Dekan tidak dapat dikembalikan untuk revisi.'
+    });
+  }
+
   doc.status = 'revisi';
-  doc.revisionNotes = reason || `Perlu perbaikan draf berdasarkan evaluasi ${role}.`;
-  writeDocs(docs);
+  doc.revisionNotes = reason || `Perlu perbaikan draf berdasarkan evaluasi ${effectiveRole}.`;
+  await saveStore(store);
   res.json({ status: 'success', message: 'Surat telah dikembalikan untuk revisi', data: doc });
 });
 
-app.delete('/api/v1/documents/:id', (req, res) => {
-  const docs = readDocs();
-  const idx = docs.findIndex((d) => d.id === req.params.id);
+app.delete('/api/v1/documents/:id', authenticateIfPresent, async (req, res) => {
+  const store = await loadStore();
+  const idx = store.docs.findIndex((d) => d.id === req.params.id);
   if (idx === -1) return res.status(404).json({ status: 'error', message: 'Dokumen tidak ditemukan' });
-  const [deleted] = docs.splice(idx, 1);
-  writeDocs(docs);
+
+  const doc = store.docs[idx];
+  if (req.authUser) {
+    if (!['sekretaris', 'ketua_pelaksana'].includes(req.authUser.role)) {
+      return res.status(403).json({ status: 'error', message: 'Anda tidak memiliki izin menghapus berkas surat.' });
+    }
+    if (doc.status === 'disetujui') {
+      return res.status(403).json({
+        status: 'error',
+        message: 'Berkas yang telah disahkan Wakil Dekan bersifat arsip resmi dan tidak boleh dihapus.'
+      });
+    }
+  }
+
+  const [deleted] = store.docs.splice(idx, 1);
+  delete store.attachments[deleted.id];
+  await saveStore(store);
   res.json({ status: 'success', message: 'Dokumen berhasil dihapus', data: { id: deleted.id } });
 });
 
+// Security scan logs endpoints
+app.get('/api/v1/security-logs', async (req, res) => {
+  const store = await loadStore();
+  res.json({ status: 'success', total: store.securityLogs.length, data: store.securityLogs });
+});
+
+app.post('/api/v1/security-logs', authenticateIfPresent, async (req, res) => {
+  const store = await loadStore();
+  if (req.authUser && req.authUser.role !== 'satpam') {
+    return res.status(403).json({
+      status: 'error',
+      message: 'Hanya Petugas Keamanan (Satpam) yang dapat mencatat log penyerahan kunci.'
+    });
+  }
+
+  const body = req.body || {};
+  if (!body.docId || !body.title) {
+    return res.status(400).json({ status: 'error', message: 'Data dokumen wajib disertakan dalam log.' });
+  }
+
+  const entry = {
+    docId: String(body.docId),
+    title: String(body.title),
+    room: String(body.room || '-'),
+    scannedAt: new Date().toISOString(),
+    isApproved: Boolean(body.isApproved),
+    officerName: req.authUser ? `${req.authUser.name} (Satpam FT)` : String(body.officerName || 'Petugas Satpam FT'),
+    actionTaken: String(body.actionTaken || 'Kunci Ruang Diserahkan & Izin Diverifikasi')
+  };
+
+  store.securityLogs.unshift(entry);
+  if (store.securityLogs.length > 200) {
+    store.securityLogs = store.securityLogs.slice(0, 200);
+  }
+  await saveStore(store);
+  res.status(201).json({ status: 'success', data: entry });
+});
+
 // Notary & Verification endpoints
-app.post('/api/v1/notary/sign', (req, res) => {
+app.post('/api/v1/notary/sign', authenticateIfPresent, (req, res) => {
   const { documentId, signerRole, payloadText } = req.body || {};
   const hash = crypto.createHash('sha256').update(payloadText || String(documentId) + Date.now()).digest('hex');
   res.json({
@@ -378,15 +866,20 @@ app.post('/api/v1/notary/sign', (req, res) => {
   });
 });
 
-app.get('/api/v1/verification/:token', (req, res) => {
+app.get('/api/v1/verification/:token', async (req, res) => {
+  const store = await loadStore();
   const start = Date.now();
-  const token = (req.params.token || '').trim().toLowerCase();
-  const doc = readDocs().find(
+  let token = (req.params.token || '').trim();
+  if (token.includes('token=')) {
+    token = token.split('token=').pop().split('&')[0];
+  }
+  const cleanLower = token.toLowerCase();
+  const doc = store.docs.find(
     (d) =>
       d.status === 'disetujui' &&
-      ((d.qrToken || '').toLowerCase() === token ||
-        (d.regNumber || '').toLowerCase() === token ||
-        (d.hashSha256 || '').toLowerCase() === token)
+      ((d.qrToken || '').toLowerCase() === cleanLower ||
+        (d.regNumber || '').toLowerCase() === cleanLower ||
+        (d.hashSha256 || '').toLowerCase() === cleanLower)
   );
   if (!doc) {
     return res.status(404).json({
@@ -408,7 +901,7 @@ app.get('/api/v1/verification/:token', (req, res) => {
       eventTime: doc.eventTime,
       submitterName: `${doc.submitterName} (Ketua Pelaksana)`,
       contactPerson: doc.contactPerson,
-      verifiedBy: 'Dr. Sigit Iswahyudi, S.T., M.T. (Wakil Dekan I FT UNTIDAR)',
+      verifiedBy: `${doc.pembinaApproval?.by || 'Dr. Sigit Iswahyudi, S.T., M.T.'} (Wakil Dekan I FT UNTIDAR)`,
       dispositionNote: doc.dispositionNote,
       sha256Digest: doc.hashSha256
     },

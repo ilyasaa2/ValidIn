@@ -59,7 +59,7 @@ void main() {
       ),
     );
 
-    final waFieldFinder = find.widgetWithText(TextFormField, '6285184709553');
+    final waFieldFinder = find.byKey(const Key('whatsapp_field'));
     expect(waFieldFinder, findsOneWidget);
 
     await tester.enterText(waFieldFinder, '+62 812-3456-7890');

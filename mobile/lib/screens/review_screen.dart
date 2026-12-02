@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import '../theme/app_theme.dart';
 import '../models/letter_document.dart';
+import '../services/api_service.dart';
 import '../services/local_store.dart';
 import '../utils/phone_utils.dart';
 
@@ -36,60 +37,81 @@ class _ReviewScreenState extends State<ReviewScreen> {
 
   // ── Actions ──────────────────────────────────────────────────────────────
 
+  Future<void> _handleAction(
+    Future<StoreActionResult<LetterDocument>> future,
+    String successMessage, {
+    Color snackColor = AppTheme.sealGreen,
+  }) async {
+    final res = await future;
+    if (!mounted) return;
+    if (!res.isOk || res.data == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(res.errorMessage ?? 'Gagal memproses tindakan di server.'),
+          backgroundColor: AppTheme.sealRed,
+        ),
+      );
+      if (!widget.store.isAuthenticated) {
+        Navigator.of(context).popUntil((route) => route.isFirst);
+      }
+      return;
+    }
+    setState(() => _doc = res.data!);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(successMessage), backgroundColor: snackColor),
+    );
+  }
+
   Future<void> _signAsSekretaris() async {
+    final user = widget.store.currentUser;
     final localUpdated = _doc.copyWith(
       secretaryApproval: ApprovalStage(
-        by: 'Hanif Abdillah Alatas',
-        npmOrNip: '2420506041',
+        by: user?.name.isNotEmpty == true ? user!.name : _doc.secretaryName,
+        npmOrNip:
+            user?.idNum.isNotEmpty == true ? user!.idNum : _doc.secretaryNim,
         at: _currentIndonesianDate(),
       ),
       status: 'menunggu_pelaksana',
       revisionNotes: '',
     );
-    final updated = await widget.store.approveDoc(localUpdated, 'sekretaris');
-    if (!mounted) return;
-    setState(() => _doc = updated);
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Paraf Sekretaris berhasil dibubuhkan!')),
+    await _handleAction(
+      widget.store.approveDoc(localUpdated, 'sekretaris'),
+      'Paraf Sekretaris berhasil dibubuhkan.',
     );
   }
 
   Future<void> _signAsPelaksana() async {
+    final user = widget.store.currentUser;
     final localUpdated = _doc.copyWith(
       pelaksanaApproval: ApprovalStage(
-        by: 'Emannuel Henji Pratama Putra',
-        npmOrNip: '2505060012',
+        by: user?.name.isNotEmpty == true ? user!.name : _doc.submitterName,
+        npmOrNip:
+            user?.idNum.isNotEmpty == true ? user!.idNum : _doc.submitterNim,
         at: _currentIndonesianDate(),
       ),
       status: 'menunggu_ketua',
     );
-    final updated =
-        await widget.store.approveDoc(localUpdated, 'ketua_pelaksana');
-    if (!mounted) return;
-    setState(() => _doc = updated);
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-          content:
-              Text('Tanda tangan Ketua Pelaksana & Cap Panitia berhasil!')),
+    await _handleAction(
+      widget.store.approveDoc(localUpdated, 'ketua_pelaksana'),
+      'Tanda tangan Ketua Pelaksana dan Cap Panitia berhasil.',
     );
   }
 
   Future<void> _approveAsKetuaHimatif() async {
+    final user = widget.store.currentUser;
     final localUpdated = _doc.copyWith(
       ketuaApproval: ApprovalStage(
-        by: 'Naufal Miftakhul Siddiq',
-        npmOrNip: '2440506060',
+        by: user?.name.isNotEmpty == true
+            ? user!.name
+            : 'Naufal Miftakhul Siddiq',
+        npmOrNip: user?.idNum.isNotEmpty == true ? user!.idNum : '2440506060',
         at: _currentIndonesianDate(),
       ),
       status: 'menunggu_pembina',
     );
-    final updated =
-        await widget.store.approveDoc(localUpdated, 'ketua_himatif');
-    if (!mounted) return;
-    setState(() => _doc = updated);
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-          content: Text('Surat diparaf & diteruskan ke Dekanat FT UNTIDAR!')),
+    await _handleAction(
+      widget.store.approveDoc(localUpdated, 'ketua_himatif'),
+      'Surat diparaf dan diteruskan ke Dekanat FT UNTIDAR.',
     );
   }
 
@@ -98,26 +120,27 @@ class _ReviewScreenState extends State<ReviewScreen> {
       context: context,
       builder: (_) => _DispositionModal(
         onConfirm: (note) async {
+          final user = widget.store.currentUser;
           final localUpdated = _doc.copyWith(
             pembinaApproval: ApprovalStage(
-              by: 'Dr. Sigit Iswahyudi, S.T., M.T.',
-              npmOrNip: '197510302021211005',
+              by: user?.name.isNotEmpty == true
+                  ? user!.name
+                  : 'Dr. Sigit Iswahyudi, S.T., M.T.',
+              npmOrNip: user?.idNum.isNotEmpty == true
+                  ? user!.idNum
+                  : '197510302021211005',
               at: _currentIndonesianDate(),
             ),
             dispositionNote: note,
             status: 'disetujui',
           );
-          final updated = await widget.store.approveDoc(
-            localUpdated,
-            'wadek',
-            dispositionNote: note,
-          );
-          if (!mounted) return;
-          setState(() => _doc = updated);
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-                content:
-                    Text('Disposisi Wadek disimpan & QR Code diterbitkan!')),
+          await _handleAction(
+            widget.store.approveDoc(
+              localUpdated,
+              'wadek',
+              dispositionNote: note,
+            ),
+            'Disposisi Wadek disimpan dan QR Code diterbitkan.',
           );
         },
       ),
@@ -133,19 +156,14 @@ class _ReviewScreenState extends State<ReviewScreen> {
             status: 'revisi',
             revisionNotes: reason,
           );
-          final updated = await widget.store.rejectDoc(
-            localUpdated,
-            widget.store.currentRole,
-            reason,
-          );
-          if (!mounted) return;
-          setState(() => _doc = updated);
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content:
-                  Text('Surat dikembalikan ke Sekretaris Panitia untuk revisi.'),
-              backgroundColor: Color(0xFFB45309),
+          await _handleAction(
+            widget.store.rejectDoc(
+              localUpdated,
+              widget.store.currentRole,
+              reason,
             ),
+            'Surat dikembalikan ke Sekretaris Panitia untuk revisi.',
+            snackColor: AppTheme.sealAmber,
           );
         },
       ),
@@ -158,6 +176,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
       builder: (_) => _EditRevisionModal(
         doc: _doc,
         onSave: (editedFields) async {
+          final user = widget.store.currentUser;
           final localUpdated = _doc.copyWith(
             title: editedFields['title'],
             eventName: editedFields['eventName'],
@@ -168,8 +187,12 @@ class _ReviewScreenState extends State<ReviewScreen> {
             status: 'menunggu_pelaksana',
             revisionNotes: '',
             secretaryApproval: ApprovalStage(
-              by: _doc.secretaryName,
-              npmOrNip: _doc.secretaryNim,
+              by: user?.name.isNotEmpty == true
+                  ? user!.name
+                  : _doc.secretaryName,
+              npmOrNip: user?.idNum.isNotEmpty == true
+                  ? user!.idNum
+                  : _doc.secretaryNim,
               at: '${_currentIndonesianDate()} (Revisi)',
             ),
             clearPelaksanaApproval: true,
@@ -177,18 +200,34 @@ class _ReviewScreenState extends State<ReviewScreen> {
             clearPembinaApproval: true,
             dispositionNote: '',
           );
-          final updated =
-              await widget.store.editDoc(localUpdated, editedFields);
-          if (!mounted) return;
-          setState(() => _doc = updated);
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text(
-                  '✓ Berkas diperbaiki & diajukan ulang ke Ketua Pelaksana!'),
-              backgroundColor: AppTheme.sealGreen,
-            ),
+          await _handleAction(
+            widget.store.editDoc(localUpdated, editedFields),
+            'Berkas diperbaiki dan diajukan ulang ke Ketua Pelaksana.',
           );
         },
+      ),
+    );
+  }
+
+  void _copyShareSummary() {
+    final verifyLink = _doc.qrToken.isNotEmpty
+        ? '${ApiService.webOrigin}/verify.html?token=${_doc.qrToken}'
+        : '${ApiService.webOrigin}/review.html?id=${_doc.id}';
+    final summary = [
+      'ValidIn FT UNTIDAR',
+      'Nomor Surat: ${_doc.regNumber}',
+      'Perihal: ${_doc.title}',
+      'Kegiatan: ${_doc.eventName}',
+      'Lokasi: ${_doc.location}',
+      'Waktu: ${_doc.eventDate} (${_doc.eventTime})',
+      'Status: ${_doc.status}',
+      'Tautan Verifikasi: $verifyLink',
+    ].join('\n');
+    Clipboard.setData(ClipboardData(text: summary));
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Ringkasan surat dan tautan verifikasi disalin ke clipboard.'),
+        backgroundColor: AppTheme.navy900,
       ),
     );
   }
@@ -207,9 +246,19 @@ class _ReviewScreenState extends State<ReviewScreen> {
           ),
           ElevatedButton(
             onPressed: () async {
-              await widget.store.deleteDocRemoteOrLocal(_doc.id);
+              final res = await widget.store.deleteDocRemoteOrLocal(_doc.id);
               if (!ctx.mounted || !mounted) return;
               Navigator.pop(ctx);
+              if (!res.isOk) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content:
+                        Text(res.errorMessage ?? 'Gagal menghapus berkas.'),
+                    backgroundColor: AppTheme.sealRed,
+                  ),
+                );
+                return;
+              }
               Navigator.pop(context, true);
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
@@ -253,21 +302,17 @@ class _ReviewScreenState extends State<ReviewScreen> {
         ),
         actions: [
           IconButton(
-            icon: const Icon(Icons.print_outlined),
-            tooltip: 'Cetak / Share',
-            onPressed: () {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                    content:
-                        Text('Fitur cetak tersedia di versi desktop web.')),
-              );
-            },
+            icon: const Icon(Icons.share_outlined),
+            tooltip: 'Salin Ringkasan & Link Verifikasi',
+            onPressed: _copyShareSummary,
           ),
-          IconButton(
-            icon: const Icon(Icons.delete_outline, color: Color(0xFFFCA5A5)),
-            tooltip: 'Hapus Berkas Surat',
-            onPressed: _confirmDelete,
-          ),
+          if (!_doc.isApproved &&
+              (role == 'sekretaris' || role == 'ketua_pelaksana'))
+            IconButton(
+              icon: const Icon(Icons.delete_outline, color: Color(0xFFFCA5A5)),
+              tooltip: 'Hapus Berkas Surat',
+              onPressed: _confirmDelete,
+            ),
         ],
       ),
       body: SafeArea(
@@ -403,10 +448,12 @@ class _OfficialPaperCard extends StatelessWidget {
                         ],
                       ),
                     ),
-                    const SizedBox(width: 20),
-                    const Text('Magelang, 9 September 2026',
-                        style: TextStyle(
-                            fontSize: 11, color: AppTheme.textSecondary)),
+                    const SizedBox(width: 12),
+                    Text(
+                      'Magelang, ${doc.createdAt.isNotEmpty ? doc.createdAt : (doc.secretaryApproval?.at ?? '-')}',
+                      style: const TextStyle(
+                          fontSize: 11, color: AppTheme.textSecondary),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 14),
@@ -631,11 +678,13 @@ class _SignatureMatrix extends StatelessWidget {
             Expanded(
                 child: _SignBox(
               title: 'Ketua Pelaksana,',
-              name: doc.submitterName,
-              nim: 'NPM. 2505060012',
+              name: doc.pelaksanaApproval?.by.isNotEmpty == true
+                  ? doc.pelaksanaApproval!.by
+                  : doc.submitterName,
+              nim: 'NPM. ${doc.pelaksanaApproval?.npmOrNip.isNotEmpty == true ? doc.pelaksanaApproval!.npmOrNip : (doc.submitterNim.isNotEmpty ? doc.submitterNim : '-')}',
               isApproved: doc.pelaksanaApproval != null,
               approvedAt: doc.pelaksanaApproval?.at,
-              signText: 'Henji Pratama',
+              signText: _shortSign(doc.pelaksanaApproval?.by ?? doc.submitterName),
               stampLabel: 'PANITIA\nPELAKSANA',
               stampColor: const Color(0xFF2563EB),
             )),
@@ -643,11 +692,15 @@ class _SignatureMatrix extends StatelessWidget {
             Expanded(
                 child: _SignBox(
               title: 'Sekretaris,',
-              name: 'Hanif Abdillah Alatas',
-              nim: 'NPM. 2420506041',
+              name: doc.secretaryApproval?.by.isNotEmpty == true
+                  ? doc.secretaryApproval!.by
+                  : (doc.secretaryName.isNotEmpty
+                      ? doc.secretaryName
+                      : 'Sekretaris Panitia'),
+              nim: 'NPM. ${doc.secretaryApproval?.npmOrNip.isNotEmpty == true ? doc.secretaryApproval!.npmOrNip : (doc.secretaryNim.isNotEmpty ? doc.secretaryNim : '-')}',
               isApproved: doc.secretaryApproval != null,
               approvedAt: doc.secretaryApproval?.at,
-              signText: 'Hanif A. Alatas',
+              signText: _shortSign(doc.secretaryApproval?.by ?? doc.secretaryName),
               stampLabel: null,
               stampColor: null,
             )),
@@ -665,11 +718,13 @@ class _SignatureMatrix extends StatelessWidget {
             Expanded(
                 child: _SignBox(
               title: 'Ketua HIMATIF UNTIDAR,',
-              name: 'Naufal Miftakhul Siddiq',
-              nim: 'NPM. 2440506060',
+              name: doc.ketuaApproval?.by.isNotEmpty == true
+                  ? doc.ketuaApproval!.by
+                  : 'Naufal Miftakhul Siddiq',
+              nim: 'NPM. ${doc.ketuaApproval?.npmOrNip.isNotEmpty == true ? doc.ketuaApproval!.npmOrNip : '2440506060'}',
               isApproved: doc.ketuaApproval != null,
               approvedAt: doc.ketuaApproval?.at,
-              signText: 'Naufal M.S.',
+              signText: _shortSign(doc.ketuaApproval?.by ?? 'Naufal M.S.'),
               stampLabel: 'HIMATIF\nUNTIDAR',
               stampColor: AppTheme.untidarBlue,
             )),
@@ -677,8 +732,10 @@ class _SignatureMatrix extends StatelessWidget {
             Expanded(
                 child: _SignBox(
               title: 'Wakil Dekan Bid. Akademik & Kemahasiswaan FT,',
-              name: 'Dr. Sigit Iswahyudi, S.T., M.T.',
-              nim: 'NIP. 197510302021211005',
+              name: doc.pembinaApproval?.by.isNotEmpty == true
+                  ? doc.pembinaApproval!.by
+                  : 'Dr. Sigit Iswahyudi, S.T., M.T.',
+              nim: 'NIP. ${doc.pembinaApproval?.npmOrNip.isNotEmpty == true ? doc.pembinaApproval!.npmOrNip : '197510302021211005'}',
               isApproved: doc.isApproved,
               approvedAt: doc.pembinaApproval?.at,
               signText: 'Dr. Sigit I.',
@@ -689,6 +746,12 @@ class _SignatureMatrix extends StatelessWidget {
         ),
       ],
     );
+  }
+
+  String _shortSign(String name) {
+    final parts = name.trim().split(RegExp(r'\s+'));
+    if (parts.length <= 1) return name;
+    return '${parts.first} ${parts[1][0]}.';
   }
 }
 
@@ -818,7 +881,7 @@ class _QrSeal extends StatelessWidget {
               borderRadius: BorderRadius.circular(4),
             ),
             child: QrImageView(
-              data: doc.qrToken,
+              data: '${ApiService.webOrigin}/verify.html?token=${doc.qrToken}',
               version: QrVersions.auto,
               size: 60,
             ),
@@ -890,7 +953,7 @@ class _AuditTrailCard extends StatelessWidget {
             _auditStep(
                 '1',
                 'Paraf Sekretaris Panitia',
-                'Hanif Abdillah Alatas',
+                doc.secretaryApproval?.by ?? doc.secretaryName,
                 hasSecretary
                     ? 'Diparaf (${doc.secretaryApproval!.at})'
                     : 'Menunggu Paraf',
@@ -899,7 +962,7 @@ class _AuditTrailCard extends StatelessWidget {
             _auditStep(
                 '2',
                 'Tanda Tangan Ketua Pelaksana',
-                doc.submitterName,
+                doc.pelaksanaApproval?.by ?? doc.submitterName,
                 hasPelaksana
                     ? 'Ditandatangani (${doc.pelaksanaApproval!.at})'
                     : 'Menunggu',
@@ -908,7 +971,7 @@ class _AuditTrailCard extends StatelessWidget {
             _auditStep(
                 '3',
                 'Paraf & Cap Ketua HIMATIF',
-                'Naufal Miftakhul Siddiq',
+                doc.ketuaApproval?.by ?? 'Naufal Miftakhul Siddiq',
                 hasKetua
                     ? 'Diparaf (${doc.ketuaApproval!.at})'
                     : 'Menunggu Peninjauan Ormawa',
@@ -917,7 +980,7 @@ class _AuditTrailCard extends StatelessWidget {
             _auditStep(
                 '4',
                 'Disposisi & Pengesahan Wadek FT',
-                'Dr. Sigit Iswahyudi, S.T., M.T.',
+                doc.pembinaApproval?.by ?? 'Dr. Sigit Iswahyudi, S.T., M.T.',
                 isApproved
                     ? 'Disahkan (${doc.pembinaApproval!.at})'
                     : 'Menunggu Disposisi Fakultas',
@@ -1036,26 +1099,29 @@ class _ActionPanel extends StatelessWidget {
                     color: AppTheme.navy900)),
             const SizedBox(height: 12),
             _buildActions(context),
-            const Divider(height: 24),
-            SizedBox(
-              width: double.infinity,
-              height: 40,
-              child: OutlinedButton.icon(
-                onPressed: onDelete,
-                icon: const Icon(Icons.delete_outline,
-                    size: 16, color: Color(0xFFDC2626)),
-                label: const Text('Hapus Berkas Surat Ini',
-                    style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: Color(0xFFDC2626))),
-                style: OutlinedButton.styleFrom(
-                  side: const BorderSide(color: Color(0xFFFCA5A5)),
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(6)),
+            if (!doc.isApproved &&
+                (role == 'sekretaris' || role == 'ketua_pelaksana')) ...[
+              const Divider(height: 24),
+              SizedBox(
+                width: double.infinity,
+                height: 44,
+                child: OutlinedButton.icon(
+                  onPressed: onDelete,
+                  icon: const Icon(Icons.delete_outline,
+                      size: 16, color: Color(0xFFDC2626)),
+                  label: const Text('Hapus Berkas Surat Ini',
+                      style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFFDC2626))),
+                  style: OutlinedButton.styleFrom(
+                    side: const BorderSide(color: Color(0xFFFCA5A5)),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(6)),
+                  ),
                 ),
               ),
-            ),
+            ],
           ],
         ),
       ),
@@ -1094,7 +1160,7 @@ class _ActionPanel extends StatelessWidget {
         );
       }
       return _doneInfo(
-          '✓ Anda (Hanif Abdillah Alatas) telah membubuhi paraf pada draf surat ini.');
+          '✓ Paraf Sekretaris telah dibubuhkan (${doc.secretaryApproval!.by}).');
     }
 
     if (role == 'ketua_pelaksana') {
@@ -1113,7 +1179,7 @@ class _ActionPanel extends StatelessWidget {
         );
       }
       return _doneInfo(
-          '✓ Anda (Emannuel Henji) telah menandatangani surat. Menunggu paraf Ketua HIMATIF.');
+          '✓ Surat telah ditandatangani Ketua Pelaksana. Menunggu paraf Ketua HIMATIF.');
     }
 
     if (role == 'ketua_himatif') {
@@ -1129,7 +1195,7 @@ class _ActionPanel extends StatelessWidget {
       }
       if (doc.ketuaApproval != null) {
         return _doneInfo(
-            '✓ Anda (Naufal Miftakhul Siddiq) telah membubuhkan paraf dan cap resmi HIMATIF.');
+            '✓ Paraf dan cap resmi Ketua HIMATIF telah dibubuhkan.');
       }
       return _pendingInfo(
           'Surat masih dalam tahap paraf panitia sebelum masuk ke Ketua HIMATIF.');
@@ -1152,7 +1218,7 @@ class _ActionPanel extends StatelessWidget {
       }
       if (doc.isApproved) {
         return _doneInfo(
-            '✓ Surat telah disahkan resmi oleh Anda (Dr. Sigit Iswahyudi, S.T., M.T.).');
+            '✓ Surat telah disahkan resmi oleh Wakil Dekan I FT UNTIDAR.');
       }
       return _pendingInfo(
           'Surat masih dalam tahap paraf panitia/ormawa sebelum masuk ke meja disposisi Wadek FT.');
@@ -1275,6 +1341,12 @@ class _DispositionModal extends StatefulWidget {
 
 class _DispositionModalState extends State<_DispositionModal> {
   final _ctrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
 
   void _applyPreset(String text) => setState(() => _ctrl.text = text);
 

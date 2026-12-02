@@ -42,6 +42,8 @@ class LetterDocument {
   final String revisionNotes;
   final String attachmentName;
   final int? attachmentSizeBytes;
+  final bool hasAttachmentFile;
+  final String createdAt;
   final ApprovalStage? secretaryApproval;
   final ApprovalStage? pelaksanaApproval;
   final ApprovalStage? ketuaApproval;
@@ -57,9 +59,9 @@ class LetterDocument {
     required this.eventDate,
     required this.eventTime,
     required this.submitterName,
-    this.submitterNim = '2505060012',
-    this.secretaryName = 'Hanif Abdillah Alatas',
-    this.secretaryNim = '2420506041',
+    this.submitterNim = '',
+    this.secretaryName = '',
+    this.secretaryNim = '',
     this.borrowedItems = '',
     this.destination = 'Yth. Dekan Fakultas Teknik di Universitas Tidar',
     required this.contactPerson,
@@ -67,8 +69,10 @@ class LetterDocument {
     required this.qrToken,
     required this.dispositionNote,
     this.revisionNotes = '',
-    this.attachmentName = 'surat_permohonan_digitalwave_2026.pdf',
+    this.attachmentName = '',
     this.attachmentSizeBytes,
+    this.hasAttachmentFile = false,
+    this.createdAt = '',
     this.secretaryApproval,
     this.pelaksanaApproval,
     this.ketuaApproval,
@@ -100,6 +104,8 @@ class LetterDocument {
     String? revisionNotes,
     String? attachmentName,
     int? attachmentSizeBytes,
+    bool? hasAttachmentFile,
+    String? createdAt,
     ApprovalStage? secretaryApproval,
     bool clearSecretaryApproval = false,
     ApprovalStage? pelaksanaApproval,
@@ -131,6 +137,8 @@ class LetterDocument {
       revisionNotes: revisionNotes ?? this.revisionNotes,
       attachmentName: attachmentName ?? this.attachmentName,
       attachmentSizeBytes: attachmentSizeBytes ?? this.attachmentSizeBytes,
+      hasAttachmentFile: hasAttachmentFile ?? this.hasAttachmentFile,
+      createdAt: createdAt ?? this.createdAt,
       secretaryApproval: clearSecretaryApproval
           ? null
           : (secretaryApproval ?? this.secretaryApproval),
@@ -167,6 +175,8 @@ class LetterDocument {
         'revisionNotes': revisionNotes,
         'attachmentName': attachmentName,
         'attachmentSizeBytes': attachmentSizeBytes,
+        'hasAttachmentFile': hasAttachmentFile,
+        'createdAt': createdAt,
         'secretaryApproval': secretaryApproval?.toJson(),
         'pelaksanaApproval': pelaksanaApproval?.toJson(),
         'ketuaApproval': ketuaApproval?.toJson(),
@@ -184,9 +194,9 @@ class LetterDocument {
       eventDate: json['eventDate'] ?? '',
       eventTime: json['eventTime'] ?? '',
       submitterName: json['submitterName'] ?? '',
-      submitterNim: json['submitterNim'] ?? '2505060012',
-      secretaryName: json['secretaryName'] ?? 'Hanif Abdillah Alatas',
-      secretaryNim: json['secretaryNim'] ?? '2420506041',
+      submitterNim: json['submitterNim'] ?? '',
+      secretaryName: json['secretaryName'] ?? '',
+      secretaryNim: json['secretaryNim'] ?? '',
       borrowedItems: json['borrowedItems'] ?? '',
       destination:
           json['destination'] ?? 'Yth. Dekan Fakultas Teknik di Universitas Tidar',
@@ -195,9 +205,10 @@ class LetterDocument {
       qrToken: json['qrToken'] ?? '',
       dispositionNote: json['dispositionNote'] ?? '',
       revisionNotes: json['revisionNotes'] ?? '',
-      attachmentName:
-          json['attachmentName'] ?? 'surat_permohonan_digitalwave_2026.pdf',
+      attachmentName: json['attachmentName'] ?? '',
       attachmentSizeBytes: json['attachmentSizeBytes'] as int?,
+      hasAttachmentFile: json['hasAttachmentFile'] == true,
+      createdAt: json['createdAt'] ?? '',
       secretaryApproval: json['secretaryApproval'] != null
           ? ApprovalStage.fromJson(
               Map<String, dynamic>.from(json['secretaryApproval']))
