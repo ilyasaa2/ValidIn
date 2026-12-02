@@ -351,12 +351,16 @@ async function syncSubmitDoc(newDoc) {
     method: 'POST',
     body: JSON.stringify(newDoc)
   });
+  const localClean = { ...newDoc };
+  delete localClean.attachmentBase64;
   if (json && json.data) {
-    const merged = { ...newDoc, ...json.data };
-    saveDocOrPrepend(merged, newDoc.id);
+    const merged = { ...localClean, ...json.data };
+    delete merged.attachmentBase64;
+    saveDocOrPrepend(merged, localClean.id);
     return merged;
   }
-  return newDoc;
+  saveDocOrPrepend(localClean, localClean.id);
+  return localClean;
 }
 
 function saveDocOrPrepend(serverDoc, tempId) {
@@ -367,10 +371,10 @@ function saveDocOrPrepend(serverDoc, tempId) {
   safeStorageSet(STORAGE_KEY, JSON.stringify(docs));
 }
 
-async function syncApproveDoc(docId, role, dispositionNote) {
+async function syncApproveDoc(docId, role, dispositionNote, signerInfo = {}) {
   const json = await apiRequest(`/documents/${encodeURIComponent(docId)}/approve`, {
     method: 'POST',
-    body: JSON.stringify({ role, dispositionNote })
+    body: JSON.stringify({ role, dispositionNote, ...signerInfo })
   });
   if (json && json.data) {
     saveDoc(json.data);

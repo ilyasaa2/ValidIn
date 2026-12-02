@@ -669,7 +669,20 @@ app.put('/api/v1/documents/:id', authenticateIfPresent, async (req, res) => {
     doc.hasAttachmentFile = true;
   }
 
-  for (const k of ['title', 'location', 'eventName', 'eventDate', 'eventTime', 'type', 'borrowedItems']) {
+  for (const k of [
+    'title',
+    'location',
+    'eventName',
+    'eventDate',
+    'eventTime',
+    'type',
+    'borrowedItems',
+    'destination',
+    'submitterName',
+    'submitterNim',
+    'secretaryName',
+    'secretaryNim'
+  ]) {
     if (body[k]) doc[k] = body[k];
   }
   if (doc.status === 'revisi' || doc.status === 'perlu_revisi') {
@@ -694,11 +707,11 @@ app.post('/api/v1/documents/:id/approve', authenticateIfPresent, async (req, res
   const doc = store.docs.find((d) => d.id === req.params.id);
   if (!doc) return res.status(404).json({ status: 'error', message: 'Dokumen tidak ditemukan' });
 
-  const { role: bodyRole, dispositionNote } = req.body || {};
+  const { role: bodyRole, dispositionNote, signerName: bodySignerName, signerId: bodySignerId } = req.body || {};
   const effectiveRole = req.authUser ? req.authUser.role : bodyRole;
   const dateStr = formatDateID();
-  const signerName = req.authUser?.name;
-  const signerId = req.authUser?.idNum;
+  const signerName = req.authUser?.name || bodySignerName;
+  const signerId = req.authUser?.idNum || bodySignerId;
 
   if (effectiveRole === 'sekretaris') {
     doc.secretaryApproval = {

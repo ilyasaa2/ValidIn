@@ -43,6 +43,15 @@
       border: 1px solid #bae6fd;
       margin-top: 4px;
     }
+    .pdf-parse-banner {
+      display: none;
+      margin-top: 10px;
+      padding: 10px 14px;
+      border-radius: var(--radius-xs);
+      font-size: 0.8rem;
+      line-height: 1.45;
+      text-align: left;
+    }
   </style>
 </head>
 <body>
@@ -56,7 +65,7 @@
     <div class="page-header-row">
       <div class="page-intro">
         <h1>Formulir Pengajuan Surat & Perizinan HIMATIF</h1>
-        <p>Gunakan formulir ini untuk mengajukan permohonan peminjaman gedung/kelas FT 03, peminjaman alat, atau izin kegiatan resmi ke Dekanat Fakultas Teknik UNTIDAR.</p>
+        <p>Unggah PDF surat Anda untuk pengisian otomatis, atau isi formulir di bawah ini sesuai kebutuhan surat resmi.</p>
       </div>
       <div>
         <a href="index.html" class="btn btn-outline">&larr; Batal & Kembali</a>
@@ -70,10 +79,10 @@
           ⚠️ Perhatian Hak Akses: Anda sedang aktif sebagai <span id="currentRoleAlertName">-</span>
         </div>
         <div style="font-size: 0.82rem; color: #92400e; margin-top: 4px; line-height: 1.4;">
-          Sesuai tata persuratan resmi HIMATIF UNTIDAR, penyusunan dan pengunggahan berkas permohonan baru adalah wewenang <strong>Sekretaris Panitia (Hanif Abdillah Alatas)</strong>.
+          Penyusunan dan pengunggahan berkas permohonan baru umumnya dilakukan oleh <strong>Sekretaris Panitia</strong>.
           <div style="margin-top: 8px;">
             <button type="button" class="btn btn-outline btn-sm" style="border-color: #b45309; color: #b45309; background: white;" onclick="switchToSekretaris()">
-              Beralih ke Akun Sekretaris Panitia &rarr;
+              Beralih ke Peran Sekretaris Panitia &rarr;
             </button>
           </div>
         </div>
@@ -81,128 +90,144 @@
 
       <!-- Quick Template Autofill Buttons -->
       <div class="template-selector-box">
-        <div style="font-size: 0.76rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-secondary); margin-bottom: 8px;">
-          ⚡ Template Cepat Pengajuan Surat:
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px;">
+          <div style="font-size: 0.76rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-secondary);">
+            ⚡ Contoh Isian Cepat (Opsional):
+          </div>
+          <button type="button" class="btn btn-outline btn-sm" onclick="clearFormFields()" style="font-size: 0.75rem;">
+            Kosongkan Semua Kolom
+          </button>
         </div>
         <div style="display: flex; gap: 8px; flex-wrap: wrap;">
           <button type="button" class="template-pill" onclick="applyFormTemplate('gedung')">
-            🏢 Pinjam Gedung FT 03 Ruang Kelas
+            🏢 Contoh Pinjam Gedung FT 03
           </button>
           <button type="button" class="template-pill" onclick="applyFormTemplate('sound')">
-            🎤 Pinjam Sound & Mikrofon FT
+            🎤 Contoh Pinjam Sound & Mikrofon
           </button>
           <button type="button" class="template-pill" onclick="applyFormTemplate('seminar')">
-            📋 Izin Kegiatan Workshop Ormawa
+            📋 Contoh Izin Kegiatan Ormawa
           </button>
         </div>
       </div>
 
       <form id="submitUntidarForm">
+        <!-- File Upload Area FIRST so PDF autofills fields immediately -->
         <div class="form-group">
-          <label class="form-label" for="docType">Kategori Surat Permohonan *</label>
-          <select id="docType" class="form-select" required onchange="updateRegPreview()">
-            <option value="Peminjaman Tempat / Gedung">Peminjaman Gedung FT 03 / Ruang Kelas</option>
-            <option value="Peminjaman Fasilitas / Alat">Peminjaman Fasilitas / Sound & Mikrofon</option>
-            <option value="Permohonan Izin Kegiatan">Permohonan Izin Kegiatan Resmi Ormawa</option>
-          </select>
-          <div>
-            <span class="reg-preview-badge" id="previewRegNumber">Nomor Surat Estimasi: 030.a/E/PM/HIMATIF/UNTIDAR/X/2026</span>
+          <label class="form-label" for="pdfFileInput">1. Unggah Berkas PDF Surat (Maks. 5 MB) *</label>
+          <input type="file" id="pdfFileInput" accept="application/pdf,.pdf" style="display: none;" onchange="handleRealFilePick(event)">
+          <div class="file-upload-dropzone" id="dropzoneContainer">
+            <svg class="dropzone-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/></svg>
+            <div id="fileUploadTitle" style="font-weight: 700; color: var(--text-primary); margin-bottom: 4px;">Pilih Dokumen PDF Surat Permohonan</div>
+            <div id="fileUploadSubtitle" style="font-size: 0.8rem; color: var(--text-secondary);">Pilih file .pdf dari komputer Anda. Data surat berbasis teks akan dibaca otomatis ke formulir.</div>
+            <div id="fileAttachedInfo" style="margin-top: 8px; font-weight: 700; color: #d97706; font-family: var(--font-mono); font-size: 0.84rem;">Belum ada berkas PDF yang dipilih</div>
+            <div style="margin-top: 10px; display: flex; justify-content: center; gap: 8px; flex-wrap: wrap;">
+              <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('pdfFileInput').click()" style="font-size: 0.78rem;">
+                📎 Pilih / Ganti PDF dari Komputer
+              </button>
+              <button type="button" id="btnToggleFile" class="btn btn-outline btn-sm" onclick="removeAttachment()" style="display: none; color: #dc2626; border-color: #fca5a5; font-size: 0.78rem;">
+                🗑️ Hapus Berkas Lampiran
+              </button>
+            </div>
+            <div id="pdfParseBanner" class="pdf-parse-banner"></div>
+          </div>
+        </div>
+
+        <div class="form-row-2col">
+          <div class="form-group">
+            <label class="form-label" for="docType">Kategori Surat Permohonan *</label>
+            <select id="docType" class="form-select" required onchange="updateRegPreview()">
+              <option value="Permohonan Izin Kegiatan">Permohonan Izin Kegiatan Resmi</option>
+              <option value="Peminjaman Tempat / Gedung">Peminjaman Gedung FT 03 / Ruang Kelas</option>
+              <option value="Peminjaman Fasilitas / Alat">Peminjaman Fasilitas / Sound & Mikrofon</option>
+            </select>
+            <div>
+              <span class="reg-preview-badge" id="previewRegNumber">Format: XXX/E/PH/HIMATIF/UNTIDAR/2026</span>
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="regNumberInput">Nomor Surat (Opsional, otomatis jika kosong)</label>
+            <input type="text" id="regNumberInput" class="form-input" placeholder="Mis. 024/C/PH/HIMATIF/UNTIDAR/IX/2026">
           </div>
         </div>
 
         <div class="form-group">
-          <label class="form-label" for="eventName">Nama Program Kerja / Kegiatan *</label>
-          <input type="text" id="eventName" class="form-input" value="Peningkatan Kompetensi Mahasiswa DigitalWave 2026" required>
+          <label class="form-label" for="destination">Tujuan Surat (Kepada Yth.) *</label>
+          <input type="text" id="destination" class="form-input" placeholder="Mis. Yth. Dekan Fakultas Teknik di Universitas Tidar / Yth. Owner-Muhammad Miftahul Huda di Tempat" required>
         </div>
 
         <div class="form-group">
-          <label class="form-label" for="docTitle">Perihal Surat *</label>
-          <input type="text" id="docTitle" class="form-input" value="Surat Permohonan Peminjaman Gedung FT 03 Ruang Kelas" required>
+          <label class="form-label" for="eventName">Nama Program Kerja / Kegiatan *</label>
+          <input type="text" id="eventName" class="form-input" placeholder="Mis. LKMM-PD 2026" required>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="docTitle">Perihal / Judul Surat *</label>
+          <input type="text" id="docTitle" class="form-input" placeholder="Mis. Permohonan Izin Mengikuti LKMM-PD 2026" required>
         </div>
 
         <div class="form-row-2col">
           <div class="form-group">
             <label class="form-label" for="secretaryName">Sekretaris Panitia (Penyusun Surat) *</label>
-            <input type="text" id="secretaryName" class="form-input" value="Hanif Abdillah Alatas" required>
+            <input type="text" id="secretaryName" class="form-input" placeholder="Mis. Muhammad Syafiq Azizi" required>
           </div>
           <div class="form-group">
             <label class="form-label" for="secretaryNim">NPM Sekretaris (10 Digit) *</label>
-            <input type="text" id="secretaryNim" class="form-input" value="2420506041" maxlength="10" pattern="[0-9]{10}" placeholder="Contoh: 2420506041" required>
+            <input type="text" id="secretaryNim" class="form-input" maxlength="10" pattern="[0-9]{10}" placeholder="Contoh: 2505060045" required>
           </div>
         </div>
 
         <div class="form-row-2col">
           <div class="form-group">
             <label class="form-label" for="submitterName">Ketua Pelaksana *</label>
-            <input type="text" id="submitterName" class="form-input" value="Emannuel Henji Pratama Putra" required>
+            <input type="text" id="submitterName" class="form-input" placeholder="Mis. Vandra Noprianus Sembiring" required>
           </div>
           <div class="form-group">
             <label class="form-label" for="submitterNim">NPM Ketua Pelaksana (10 Digit) *</label>
-            <input type="text" id="submitterNim" class="form-input" value="2505060012" maxlength="10" pattern="[0-9]{10}" placeholder="Contoh: 2505060012" required>
+            <input type="text" id="submitterNim" class="form-input" maxlength="10" pattern="[0-9]{10}" placeholder="Contoh: 2505060045" required>
           </div>
         </div>
 
         <div class="form-row-2col">
           <div class="form-group">
             <label class="form-label" for="eventDate">Hari & Tanggal Pelaksanaan *</label>
-            <input type="text" id="eventDate" class="form-input" value="Minggu dan Sabtu, 27 September dan 3 Oktober 2026" required>
+            <input type="text" id="eventDate" class="form-input" placeholder="Mis. Sabtu & Minggu, 12 & 13 September 2026" required>
           </div>
           <div class="form-group">
-            <label class="form-label" for="eventTime">Waktu Peminjaman *</label>
-            <input type="text" id="eventTime" class="form-input" value="06.00 - 16.00 WIB" required>
+            <label class="form-label" for="eventTime">Waktu Pelaksanaan / Peminjaman *</label>
+            <input type="text" id="eventTime" class="form-input" placeholder="Mis. 07.00 WIB - Selesai" required>
           </div>
         </div>
 
         <div class="form-group">
-          <label class="form-label" for="location">Tempat / Ruangan yang Dipinjam *</label>
-          <input type="text" id="location" class="form-input" value="Gedung FT 03 Ruang Kelas E.03.3.04 - E.03.3.06" required>
+          <label class="form-label" for="location">Tempat / Lokasi Kegiatan *</label>
+          <input type="text" id="location" class="form-input" placeholder="Mis. Balai Desa Trasan / Gedung FT 03" required>
         </div>
 
         <div class="form-row-2col">
           <div class="form-group">
-            <label class="form-label" for="borrowedItems">Rincian Fasilitas / Ruang *</label>
-            <input type="text" id="borrowedItems" class="form-input" value="Gedung FT 03 Ruang Kelas E.03.3.04 - E.03.3.06" required>
+            <label class="form-label" for="borrowedItems">Keterangan / Rincian Permohonan *</label>
+            <input type="text" id="borrowedItems" class="form-input" placeholder="Mis. Izin mahasiswa mengikuti LKMM-PD 2026 / Peminjaman ruang" required>
           </div>
           <div class="form-group">
             <label class="form-label" for="contactPerson">Contact Person Panitia (WhatsApp) *</label>
-            <input type="tel" id="contactPerson" class="form-input" inputmode="numeric" pattern="[0-9]{10,15}" minlength="10" maxlength="15" value="6285184709553" placeholder="Contoh: 6285184709553 atau 085184709553" required>
+            <input type="tel" id="contactPerson" class="form-input" inputmode="numeric" pattern="[0-9]{10,15}" minlength="10" maxlength="15" placeholder="Contoh: 6285727961464 atau 085727961464" required>
             <span class="form-hint">Hanya angka 10–15 digit (standar E.164). Awalan 08 otomatis diubah menjadi 628 saat disimpan.</span>
           </div>
         </div>
 
-        <!-- Secretary Direct Submission Info -->
         <div class="form-group" style="background: #eff6ff; border: 1.5px solid #bfdbfe; padding: 14px 18px; border-radius: var(--radius-sm);">
           <div style="font-weight: 800; color: #1e3a8a; font-size: 0.86rem; margin-bottom: 4px;">
             Alur Pengesahan Berjenjang (Tahap 1):
           </div>
           <div style="font-size: 0.82rem; color: #1e40af; line-height: 1.45;">
-            Surat disusun dan diunggah langsung oleh <strong>Sekretaris Panitia (Hanif Abdillah Alatas)</strong>. Setelah dikirim, surat otomatis dibubuhi paraf kesekretariatan dan diteruskan ke meja <strong>Ketua Pelaksana (Emannuel Henji Pratama Putra)</strong> untuk ditandatangani.
-          </div>
-        </div>
-
-        <!-- File Upload Area -->
-        <div class="form-group">
-          <label class="form-label" for="pdfFileInput">Lampiran Berkas PDF Surat UNTIDAR (Maks. 5MB) *</label>
-          <input type="file" id="pdfFileInput" accept="application/pdf,.pdf" style="display: none;" onchange="handleRealFilePick(event)">
-          <div class="file-upload-dropzone" id="dropzoneContainer">
-            <svg class="dropzone-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/></svg>
-            <div id="fileUploadTitle" style="font-weight: 700; color: var(--text-primary); margin-bottom: 4px;">Berkas Surat Siap Diregistrasi</div>
-            <div id="fileUploadSubtitle" style="font-size: 0.8rem; color: var(--text-secondary);">Format resmi kop surat HIMATIF & Universitas Tidar</div>
-            <div id="fileAttachedInfo" style="margin-top: 8px; font-weight: 700; color: var(--blue-600); font-family: var(--font-mono); font-size: 0.84rem;">surat_permohonan_digitalwave_2026.pdf (1.4 MB) &bull; ✓ Terlampir</div>
-            <div style="margin-top: 10px; display: flex; justify-content: center; gap: 8px; flex-wrap: wrap;">
-              <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('pdfFileInput').click()" style="font-size: 0.78rem;">
-                📎 Pilih / Ganti PDF dari Komputer
-              </button>
-              <button type="button" id="btnToggleFile" class="btn btn-outline btn-sm" onclick="removeAttachment()" style="color: #dc2626; border-color: #fca5a5; font-size: 0.78rem;">
-                🗑️ Hapus Berkas Lampiran
-              </button>
-            </div>
+            Setelah dikirim oleh <strong>Sekretaris Panitia</strong> yang tercatat pada formulir, berkas otomatis mendapat paraf kesekretariatan dan diteruskan ke <strong>Ketua Pelaksana</strong>, <strong>Ketua HIMATIF</strong>, dan <strong>Wakil Dekan I FT</strong>.
           </div>
         </div>
 
         <div style="display: flex; justify-content: flex-end; gap: 12px; margin-top: 24px;">
           <a href="index.html" class="btn btn-outline">Batal</a>
-          <button type="submit" class="btn btn-primary btn-lg" style="background: var(--navy-900);">
+          <button type="submit" id="btnSubmitForm" class="btn btn-primary btn-lg" style="background: var(--navy-900);">
             Simpan & Daftarkan Surat Resmi &rarr;
           </button>
         </div>
@@ -212,13 +237,36 @@
 
   <footer class="site-footer" id="siteFooter"></footer>
 
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="js/shared.js"></script>
   <script>
+    let hasAttachment = false;
+    let attachedFileName = '';
+    let attachedFileSizeLabel = '';
+    let attachedFileSizeBytes = 0;
+    let attachedBase64 = '';
+    let extractedLetterDate = '';
+
+    if (window.pdfjsLib) {
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+        'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    }
+
+    function formatTodayID() {
+      const now = new Date();
+      const months = [
+        'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+        'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+      ];
+      return `${now.getDate()} ${months[now.getMonth()]} ${now.getFullYear()}`;
+    }
+
     document.addEventListener('DOMContentLoaded', () => {
       renderHeader('submit');
       renderFooter();
       adaptToLoggedInUser();
       updateRegPreview();
+      renderAttachmentUi();
 
       bindWhatsAppNumericInput(document.getElementById('contactPerson'));
 
@@ -240,11 +288,30 @@
 
     function switchToSekretaris() {
       setCurrentRole('sekretaris');
-      showToast('Beralih ke akun Hanif Abdillah Alatas (Sekretaris Panitia)');
+      showToast('Beralih ke peran Sekretaris Panitia');
       setTimeout(() => window.location.reload(), 300);
     }
 
+    function clearFormFields() {
+      ['regNumberInput', 'destination', 'eventName', 'docTitle', 'secretaryName', 'secretaryNim',
+       'submitterName', 'submitterNim', 'eventDate', 'eventTime', 'location', 'borrowedItems', 'contactPerson']
+        .forEach(id => {
+          const el = document.getElementById(id);
+          if (el) el.value = '';
+        });
+      extractedLetterDate = '';
+      showToast('Seluruh kolom formulir telah dikosongkan.');
+    }
+
     function applyFormTemplate(type) {
+      document.getElementById('regNumberInput').value = '';
+      document.getElementById('destination').value = 'Yth. Dekan Fakultas Teknik di Universitas Tidar';
+      document.getElementById('secretaryName').value = 'Hanif Abdillah Alatas';
+      document.getElementById('secretaryNim').value = '2420506041';
+      document.getElementById('submitterName').value = 'Emannuel Henji Pratama Putra';
+      document.getElementById('submitterNim').value = '2505060012';
+      document.getElementById('contactPerson').value = '6285184709553';
+
       if (type === 'gedung') {
         document.getElementById('docType').value = 'Peminjaman Tempat / Gedung';
         document.getElementById('docTitle').value = 'Surat Permohonan Peminjaman Gedung FT 03 Ruang Kelas';
@@ -271,21 +338,277 @@
         document.getElementById('eventTime').value = '08.00 - 15.00 WIB';
       }
       updateRegPreview();
-      showToast('Template berhasil diterapkan ke formulir!');
+      showToast('Contoh isian berhasil diterapkan.');
     }
 
     function updateRegPreview() {
       const type = document.getElementById('docType').value;
-      let code = 'PM';
-      if (type.includes('Kegiatan')) code = 'PH';
-      const rand = Math.floor(30 + Math.random() * 10);
-      document.getElementById('previewRegNumber').textContent = `Nomor Registrasi: 0${rand}.a/E/${code}/HIMATIF/UNTIDAR/X/2026`;
+      const code = type.includes('Kegiatan') ? 'PH' : 'PM';
+      document.getElementById('previewRegNumber').textContent =
+        `Format: XXX/E/${code}/HIMATIF/UNTIDAR/${new Date().getFullYear()}`;
+    }
+
+    function renderAttachmentUi() {
+      const title = document.getElementById('fileUploadTitle');
+      const sub = document.getElementById('fileUploadSubtitle');
+      const info = document.getElementById('fileAttachedInfo');
+      const btn = document.getElementById('btnToggleFile');
+      if (hasAttachment) {
+        title.textContent = 'Berkas PDF Siap Diunggah';
+        sub.textContent = 'Berkas asli akan disimpan bersama pengajuan surat';
+        info.innerHTML = `${escapeHtml(attachedFileName)} (${escapeHtml(attachedFileSizeLabel)}) &bull; ✓ Terlampir`;
+        info.style.color = 'var(--blue-600)';
+        btn.style.display = 'inline-flex';
+      } else {
+        title.textContent = 'Pilih Dokumen PDF Surat Permohonan';
+        sub.textContent = 'Pilih file .pdf dari komputer Anda. Data surat berbasis teks akan dibaca otomatis ke formulir.';
+        info.innerHTML = 'Belum ada berkas PDF yang dipilih';
+        info.style.color = '#d97706';
+        btn.style.display = 'none';
+      }
+    }
+
+    function showParseBanner(msg, type = 'info') {
+      const el = document.getElementById('pdfParseBanner');
+      if (!msg) {
+        el.style.display = 'none';
+        return;
+      }
+      el.style.display = 'block';
+      if (type === 'success') {
+        el.style.background = '#f0fdf4';
+        el.style.border = '1px solid #86efac';
+        el.style.color = '#166534';
+      } else {
+        el.style.background = '#fffbeb';
+        el.style.border = '1px solid #fde047';
+        el.style.color = '#92400e';
+      }
+      el.textContent = msg;
+    }
+
+    async function extractPdfLines(arrayBuffer) {
+      if (!window.pdfjsLib) return '';
+      const pdf = await window.pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+      let fullText = '';
+      const maxPages = Math.min(pdf.numPages, 2);
+      for (let p = 1; p <= maxPages; p++) {
+        const page = await pdf.getPage(p);
+        const content = await page.getTextContent();
+        const rows = [];
+        for (const item of content.items) {
+          if (!item.str || !item.str.trim()) continue;
+          const y = Math.round(item.transform[5] / 3) * 3;
+          let row = rows.find(r => Math.abs(r.y - y) <= 4);
+          if (!row) {
+            row = { y, parts: [] };
+            rows.push(row);
+          }
+          row.parts.push({ x: item.transform[4], w: item.width || 0, str: item.str });
+        }
+        rows.sort((a, b) => b.y - a.y);
+        for (const row of rows) {
+          row.parts.sort((a, b) => a.x - b.x);
+          let line = '';
+          let prevEnd = null;
+          for (const pt of row.parts) {
+            if (prevEnd !== null) {
+              const gap = pt.x - prevEnd;
+              line += gap > 22 ? '   ' : ' ';
+            }
+            line += pt.str;
+            prevEnd = pt.x + (pt.w || pt.str.length * 4.5);
+          }
+          fullText += line.replace(/ {4,}/g, '   ').trim() + '\n';
+        }
+      }
+      return fullText;
+    }
+
+    function autofillFromPdfText(text, fileName) {
+      if (!text || text.trim().length < 20) return 0;
+      let filled = 0;
+      const setVal = (id, val) => {
+        if (val && String(val).trim()) {
+          document.getElementById(id).value = String(val).trim();
+          filled++;
+        }
+      };
+
+      const nomorMatch = text.match(/Nomor\s*:\s*([0-9A-Za-z./-]+)(?:\s+(\d{1,2}\s+[A-Za-z]+\s+\d{4}))?/i);
+      if (nomorMatch) {
+        setVal('regNumberInput', nomorMatch[1]);
+        if (nomorMatch[2]) extractedLetterDate = nomorMatch[2].trim();
+        if (nomorMatch[1].toUpperCase().includes('/PH/')) {
+          document.getElementById('docType').value = 'Permohonan Izin Kegiatan';
+          updateRegPreview();
+        }
+      }
+
+      const perihalMatch = text.match(/Perihal\s*:\s*([^\n]+)/i);
+      const kegiatanMatch = text.match(/mengadakan\s+kegiatan\s+([^,\n]+)/i);
+      if (kegiatanMatch) {
+        setVal('eventName', kegiatanMatch[1]);
+      }
+      if (perihalMatch) {
+        const rawPerihal = perihalMatch[1].trim();
+        const combinedTitle = (rawPerihal.length <= 14 && kegiatanMatch)
+          ? `${rawPerihal} (${kegiatanMatch[1].trim()})`
+          : rawPerihal;
+        setVal('docTitle', combinedTitle);
+      }
+
+      const ythMatch = text.match(/Yth\.?\s*\n?\s*([^\n]+)(?:\s*\n\s*(di\s+[^\n]+))?/i);
+      if (ythMatch) {
+        const dest = `Yth. ${ythMatch[1].trim()}${ythMatch[2] ? ' ' + ythMatch[2].trim() : ''}`;
+        setVal('destination', dest);
+      }
+
+      const tglMatch = text.match(/Hari\s*,\s*Tanggal\s*:\s*([^\n]+)/i);
+      if (tglMatch) setVal('eventDate', tglMatch[1]);
+
+      const waktuMatch = text.match(/Waktu\s*:\s*([^\n]+)/i);
+      if (waktuMatch) setVal('eventTime', waktuMatch[1]);
+
+      const tempatMatch = text.match(/Tempat\s*:\s*([^\n]+)/i);
+      if (tempatMatch) {
+        setVal('location', tempatMatch[1]);
+        if (!document.getElementById('borrowedItems').value) {
+          setVal('borrowedItems', `Permohonan izin kegiatan di ${tempatMatch[1].trim()}`);
+        }
+      }
+
+      const izinStudentMatch = text.match(/memohon\s+izin\s+untuk\s+mahasiswa\s+berikut[\s\S]{0,160}?Nama\s*:\s*([^\n]+)[\s\S]{0,80}?NPM\s*:\s*([0-9]{8,12})/i);
+      if (izinStudentMatch) {
+        setVal('borrowedItems', `Izin mahasiswa ${izinStudentMatch[1].trim()} (NPM ${izinStudentMatch[2].trim()}) mengikuti ${kegiatanMatch ? kegiatanMatch[1].trim() : 'kegiatan'}`);
+      }
+
+      const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
+      const signHeaderIdx = lines.findIndex(l => /Ketua\s+Pelaksana/i.test(l) && /Sekretaris/i.test(l));
+      if (signHeaderIdx !== -1) {
+        for (let i = signHeaderIdx + 1; i < Math.min(lines.length, signHeaderIdx + 6); i++) {
+          const npmsOnLine = lines[i].match(/NPM\.?\s*([0-9]{10})/g);
+          if (npmsOnLine && npmsOnLine.length >= 2) {
+            const nameLine = lines[i - 1] || '';
+            const names = nameLine.split(/\s{2,}/).filter(Boolean);
+            const n1 = npmsOnLine[0].match(/([0-9]{10})/)[1];
+            const n2 = npmsOnLine[1].match(/([0-9]{10})/)[1];
+            setVal('submitterNim', n1);
+            setVal('secretaryNim', n2);
+            if (names.length >= 2) {
+              setVal('submitterName', names[0]);
+              setVal('secretaryName', names[1]);
+            }
+            break;
+          }
+        }
+      } else {
+        const ketuaMatch = text.match(/Ketua\s+Pelaksana\s*\n\s*([^\n]+?)\s*\n\s*NPM\.?\s*([0-9]{10})/i);
+        const sekMatch = text.match(/Sekretaris\s*\n\s*([^\n]+?)\s*\n\s*NPM\.?\s*([0-9]{10})/i);
+        if (ketuaMatch) {
+          setVal('submitterName', ketuaMatch[1]);
+          setVal('submitterNim', ketuaMatch[2]);
+        }
+        if (sekMatch) {
+          setVal('secretaryName', sekMatch[1]);
+          setVal('secretaryNim', sekMatch[2]);
+        }
+        if (!ketuaMatch || !sekMatch) {
+          const npmList = [...text.matchAll(/NPM\.?\s*([0-9]{10})/g)].map(m => ({ idx: m.index, npm: m[1] }));
+          const filteredNims = npmList.filter(item => !izinStudentMatch || item.npm !== izinStudentMatch[2]);
+          if (filteredNims.length >= 2) {
+            if (!ketuaMatch) setVal('submitterNim', filteredNims[0].npm);
+            if (!sekMatch) setVal('secretaryNim', filteredNims[1].npm);
+          }
+        }
+      }
+
+      const cpMatch = text.match(/(?:CP|Contact\s+Person)\s*:\s*(\+?[0-9][0-9\s-]{8,20})/i);
+      if (cpMatch) {
+        const normalized = normalizeWhatsAppNumber(cpMatch[1]);
+        if (normalized) setVal('contactPerson', normalized);
+      }
+
+      if (!document.getElementById('docTitle').value && fileName) {
+        setVal('docTitle', fileName.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' '));
+      }
+      return filled;
+    }
+
+    async function handleRealFilePick(event) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      if (file.size > 5 * 1024 * 1024) {
+        alert('Ukuran berkas PDF melebihi batas maksimal 5 MB.');
+        event.target.value = '';
+        return;
+      }
+
+      hasAttachment = true;
+      attachedFileName = file.name;
+      attachedFileSizeBytes = file.size;
+      attachedFileSizeLabel = file.size >= 1024 * 1024
+        ? `${(file.size / (1024 * 1024)).toFixed(1)} MB`
+        : `${Math.max(1, Math.round(file.size / 1024))} KB`;
+      renderAttachmentUi();
+      showParseBanner('Membaca berkas PDF...', 'info');
+
+      try {
+        const dataUrl = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = () => reject(reader.error);
+          reader.readAsDataURL(file);
+        });
+        attachedBase64 = String(dataUrl).split(',')[1] || '';
+
+        const buf = await file.arrayBuffer();
+        const extractedText = await extractPdfLines(buf);
+        const count = autofillFromPdfText(extractedText, file.name);
+        if (count > 0) {
+          showParseBanner(
+            `Berhasil membaca ${count} kolom otomatis dari "${file.name}". Silakan periksa kembali seluruh kolom (terutama nama Ketua Pelaksana & Sekretaris) sebelum menyimpan.`,
+            'success'
+          );
+          showToast(`Data surat dibaca otomatis dari "${file.name}" (${count} kolom).`);
+        } else {
+          showParseBanner(
+            `Berkas "${file.name}" siap diunggah, tetapi teks PDF tidak terbaca otomatis (kemungkinan hasil scan gambar). Silakan isi kolom formulir di bawah secara manual.`,
+            'info'
+          );
+        }
+      } catch (err) {
+        showParseBanner(
+          `Berkas "${file.name}" siap diunggah. Silakan lengkapi kolom formulir sesuai isi surat Anda.`,
+          'info'
+        );
+      }
+    }
+
+    function removeAttachment() {
+      hasAttachment = false;
+      attachedFileName = '';
+      attachedFileSizeLabel = '';
+      attachedFileSizeBytes = 0;
+      attachedBase64 = '';
+      const input = document.getElementById('pdfFileInput');
+      if (input) input.value = '';
+      renderAttachmentUi();
+      showParseBanner('');
+      showToast('Berkas lampiran telah dihapus.');
     }
 
     async function handleFormSubmit(e) {
       e.preventDefault();
 
+      if (!hasAttachment || !attachedFileName) {
+        alert('Harap unggah berkas PDF surat resmi terlebih dahulu.');
+        return;
+      }
+
+      const customReg = document.getElementById('regNumberInput').value.trim();
       const docType = document.getElementById('docType').value.trim();
+      const destination = document.getElementById('destination').value.trim();
       const eventName = document.getElementById('eventName').value.trim();
       const docTitle = document.getElementById('docTitle').value.trim();
       const submitterName = document.getElementById('submitterName').value.trim();
@@ -300,26 +623,25 @@
       const rawContact = sanitizePhoneDigits(contactInput.value).slice(0, 15);
       contactInput.value = rawContact;
 
-      // ── Validasi Ketat & Edge Cases ──────────────────────────────────────────
-      if (!eventName || !docTitle || !location || !borrowedItems) {
+      if (!eventName || !docTitle || !location || !borrowedItems || !destination) {
         alert('Harap lengkapi semua kolom bertanda bintang (*) dengan benar.');
         return;
       }
 
       if (!isValidNPM(secretaryNim)) {
-        alert('NPM Sekretaris tidak valid! Harus terdiri dari 10 digit angka UNTIDAR (contoh: 2420506041).');
+        alert('NPM Sekretaris tidak valid! Harus terdiri dari 10 digit angka UNTIDAR.');
         document.getElementById('secretaryNim').focus();
         return;
       }
 
       if (!isValidNPM(submitterNim)) {
-        alert('NPM Ketua Pelaksana tidak valid! Harus terdiri dari 10 digit angka UNTIDAR (contoh: 2505060012).');
+        alert('NPM Ketua Pelaksana tidak valid! Harus terdiri dari 10 digit angka UNTIDAR.');
         document.getElementById('submitterNim').focus();
         return;
       }
 
       if (!isValidPhone(rawContact)) {
-        alert('Nomor WhatsApp tidak valid! Masukkan 10–15 digit angka sesuai standar E.164 (contoh: 6285184709553 atau 085184709553).');
+        alert('Nomor WhatsApp tidak valid! Masukkan 10–15 digit angka sesuai standar E.164.');
         contactInput.focus();
         return;
       }
@@ -327,14 +649,17 @@
       const contactPerson = normalizeWhatsAppNumber(rawContact);
       contactInput.value = contactPerson;
 
-      const rand = Math.floor(30 + Math.random() * 69);
-      let code = 'PM';
-      if (docType.includes('Kegiatan')) code = 'PH';
+      const btn = document.getElementById('btnSubmitForm');
+      btn.disabled = true;
+      btn.textContent = 'Mengunggah ke Server...';
 
-      const newId = `DOC-UNTIDAR-0${rand}A`;
-      const newReg = `0${rand}.a/E/${code}/HIMATIF/UNTIDAR/X/2026`;
-      
-      // Standard Cryptographic UUID v4
+      const nowMs = Date.now();
+      const code = docType.includes('Kegiatan') ? 'PH' : 'PM';
+      const seqSuffix = String(nowMs % 10000).padStart(4, '0');
+      const newId = `DOC-UNTIDAR-${nowMs.toString(36).toUpperCase()}`;
+      const newReg = customReg || `${seqSuffix}/E/${code}/HIMATIF/UNTIDAR/${new Date().getFullYear()}`;
+      const todayID = extractedLetterDate || formatTodayID();
+
       const newUUID = (typeof crypto !== 'undefined' && crypto.randomUUID)
         ? crypto.randomUUID()
         : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
@@ -342,8 +667,7 @@
             return v.toString(16);
           });
 
-      // Real SHA-256 Digest Calculation
-      let calculatedHash = '9f83a48e89f81a179e0a8b9f1d014bc0892015df3146d9a0d8e2a3c749021b14';
+      let calculatedHash = 'pending-hash';
       try {
         if (typeof crypto !== 'undefined' && crypto.subtle) {
           const payload = `${newReg}|${docTitle}|${eventName}|${location}|${newUUID}`;
@@ -353,105 +677,54 @@
             .map(b => b.toString(16).padStart(2, '0'))
             .join('');
         }
-      } catch (err) {
-        console.warn('Crypto subtle not available, fallback to default digest');
-      }
-
-      // Secretary signs initial draft; advances to Ketua Pelaksana
-      const secretaryApproval = {
-        by: secretaryName,
-        npm: secretaryNim,
-        at: '30 Oktober 2026'
-      };
-      const pelaksanaApproval = null;
-      const initStatus = 'menunggu_pelaksana';
+      } catch (_) {}
 
       const newDoc = {
         id: newId,
         regNumber: newReg,
         title: docTitle,
         type: docType,
-        eventName: eventName,
+        eventName,
         organization: 'Himpunan Mahasiswa Teknologi Informasi (HIMATIF UNTIDAR)',
-        destination: 'Yth. Dekan Fakultas Teknik di Universitas Tidar',
-        submitterName: submitterName,
-        submitterNim: submitterNim,
+        destination,
+        submitterName,
+        submitterNim,
         submitterRole: 'Ketua Pelaksana',
-        secretaryName: secretaryName,
-        secretaryNim: secretaryNim,
-        eventDate: eventDate,
-        eventTime: eventTime,
-        location: location,
-        borrowedItems: borrowedItems,
-        contactPerson: contactPerson,
-        status: initStatus,
-        createdAt: '30 Oktober 2026',
-        secretaryApproval: secretaryApproval,
-        pelaksanaApproval: pelaksanaApproval,
+        secretaryName,
+        secretaryNim,
+        eventDate,
+        eventTime,
+        location,
+        borrowedItems,
+        contactPerson,
+        status: 'menunggu_pelaksana',
+        createdAt: todayID,
+        secretaryApproval: {
+          by: secretaryName,
+          npm: secretaryNim,
+          at: todayID
+        },
+        pelaksanaApproval: null,
         ketuaApproval: null,
         pembinaApproval: null,
         dispositionNote: '',
         revisionNotes: '',
         attachmentName: attachedFileName,
+        attachmentSizeBytes: attachedFileSizeBytes,
+        hasAttachmentFile: Boolean(attachedBase64),
+        attachmentBase64: attachedBase64 || undefined,
         qrToken: newUUID,
         hashSha256: calculatedHash
       };
 
-      addDoc(newDoc);
       const syncedDoc = await syncSubmitDoc(newDoc);
-      showToast('Surat permohonan berhasil didaftarkan ke sistem ValidIn UNTIDAR!');
+      btn.disabled = false;
+      btn.textContent = 'Simpan & Daftarkan Surat Resmi →';
+
+      showToast('Surat permohonan dan berkas PDF berhasil didaftarkan!');
       setTimeout(() => {
         window.location.href = `review.html?id=${encodeURIComponent(syncedDoc.id)}`;
-      }, 600);
-    }
-
-    let hasAttachment = true;
-    let attachedFileName = 'surat_permohonan_digitalwave_2026.pdf';
-    let attachedFileSizeLabel = '1.4 MB';
-
-    function renderAttachmentUi() {
-      const title = document.getElementById('fileUploadTitle');
-      const sub = document.getElementById('fileUploadSubtitle');
-      const info = document.getElementById('fileAttachedInfo');
-      const btn = document.getElementById('btnToggleFile');
-      if (hasAttachment) {
-        title.textContent = 'Berkas Surat Siap Diregistrasi';
-        sub.textContent = 'Format resmi kop surat HIMATIF & Universitas Tidar';
-        info.innerHTML = `${escapeHtml(attachedFileName)} (${escapeHtml(attachedFileSizeLabel)}) &bull; ✓ Terlampir`;
-        info.style.color = 'var(--blue-600)';
-        btn.style.display = 'inline-flex';
-      } else {
-        title.textContent = 'Tidak Ada Berkas Terlampir';
-        sub.textContent = 'Silakan pilih berkas PDF surat resmi (maks. 5 MB) dari perangkat Anda';
-        info.innerHTML = '⚠️ Belum ada berkas surat yang diunggah';
-        info.style.color = '#d97706';
-        btn.style.display = 'none';
-      }
-    }
-
-    function handleRealFilePick(event) {
-      const file = event.target.files && event.target.files[0];
-      if (!file) return;
-      if (file.size > 5 * 1024 * 1024) {
-        alert('Ukuran berkas PDF melebihi batas maksimal 5 MB.');
-        event.target.value = '';
-        return;
-      }
-      hasAttachment = true;
-      attachedFileName = file.name;
-      attachedFileSizeLabel = file.size >= 1024 * 1024
-        ? `${(file.size / (1024 * 1024)).toFixed(1)} MB`
-        : `${Math.max(1, Math.round(file.size / 1024))} KB`;
-      renderAttachmentUi();
-      showToast(`Berkas "${file.name}" berhasil dilampirkan.`);
-    }
-
-    function removeAttachment() {
-      hasAttachment = false;
-      const input = document.getElementById('pdfFileInput');
-      if (input) input.value = '';
-      renderAttachmentUi();
-      showToast('Berkas lampiran telah dihapus.');
+      }, 450);
     }
   </script>
 </body>

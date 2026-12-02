@@ -229,6 +229,27 @@
             <strong>Contact Person:</strong> <span id="paperContactPerson">+62 851-8470-9553 (Ilyasa)</span>
           </div>
         </article>
+
+        <!-- Uploaded Original PDF Viewer Card -->
+        <section id="uploadedPdfPanel" style="display: none; margin-top: 18px; background: white; border: 1px solid var(--border-light); border-radius: var(--radius-md); padding: 16px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
+            <div>
+              <div style="font-size: 0.72rem; font-weight: 800; color: var(--text-tertiary); letter-spacing: 0.05em;">LAMPIRAN BERKAS PDF ASLI</div>
+              <div id="uploadedPdfName" style="font-family: var(--font-mono); font-size: 0.86rem; font-weight: 700; color: var(--navy-900); margin-top: 2px;">-</div>
+            </div>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+              <a id="btnOpenOriginalPdf" href="#" target="_blank" rel="noopener" class="btn btn-outline btn-sm" style="text-decoration: none; display: none;">
+                Buka PDF Asli
+              </a>
+              <button type="button" id="btnTogglePdfPreview" class="btn btn-primary btn-sm" style="background: var(--navy-900); display: none;" onclick="togglePdfPreview()">
+                Tampilkan Pratinjau PDF
+              </button>
+            </div>
+          </div>
+          <div id="pdfPreviewWrapper" style="display: none; margin-top: 12px; border: 1px solid var(--border-light); border-radius: var(--radius-xs); overflow: hidden;">
+            <iframe id="pdfPreviewFrame" title="Pratinjau PDF Asli" style="width: 100%; height: 520px; border: 0; background: #f8fafc;"></iframe>
+          </div>
+        </section>
       </div>
 
       <!-- Right: Audit Trail & Action Panel -->
@@ -437,6 +458,30 @@
       }, 300);
     }
 
+    function formatTodayID() {
+      const now = new Date();
+      const months = [
+        'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+        'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+      ];
+      return `${now.getDate()} ${months[now.getMonth()]} ${now.getFullYear()}`;
+    }
+
+    function formatShortSign(name) {
+      const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+      if (parts.length <= 1) return parts[0] || '-';
+      return `${parts[0]} ${parts[1][0]}.`;
+    }
+
+    function togglePdfPreview() {
+      const wrap = document.getElementById('pdfPreviewWrapper');
+      const btn = document.getElementById('btnTogglePdfPreview');
+      if (!wrap || !btn) return;
+      const open = wrap.style.display === 'none';
+      wrap.style.display = open ? 'block' : 'none';
+      btn.textContent = open ? 'Sembunyikan Pratinjau PDF' : 'Tampilkan Pratinjau PDF';
+    }
+
     function renderReviewView() {
       const doc = activeDoc;
       const role = getCurrentRole();
@@ -459,23 +504,59 @@
         }
       }
 
+      const secName = (doc.secretaryApproval && doc.secretaryApproval.by) || doc.secretaryName || 'Sekretaris Panitia';
+      const secNim = (doc.secretaryApproval && doc.secretaryApproval.npm) || doc.secretaryNim || '-';
+      const subName = (doc.pelaksanaApproval && doc.pelaksanaApproval.by) || doc.submitterName || 'Ketua Pelaksana';
+      const subNim = (doc.pelaksanaApproval && doc.pelaksanaApproval.npm) || doc.submitterNim || '-';
+      const ketName = (doc.ketuaApproval && doc.ketuaApproval.by) || 'Naufal Miftakhul Siddiq';
+      const pembinaName = (doc.pembinaApproval && doc.pembinaApproval.by) || 'Dr. Sigit Iswahyudi, S.T., M.T.';
+
       // Meta & Titles
       document.getElementById('breadDocNumber').textContent = doc.regNumber;
       document.getElementById('pageDocTitle').textContent = doc.title;
       document.getElementById('paperRegNumber').textContent = doc.regNumber;
       document.getElementById('paperSubject').textContent = doc.type.split('/')[0].trim();
-      document.getElementById('paperDateLocation').textContent = `Magelang, ${doc.createdAt}`;
-      document.getElementById('paperDestination').innerHTML = doc.destination.replace(' di ', '<br>di ');
+      document.getElementById('paperDateLocation').textContent = `Magelang, ${doc.createdAt || formatTodayID()}`;
+      document.getElementById('paperDestination').innerHTML = escapeHtml(doc.destination || 'Yth. Dekan Fakultas Teknik di Universitas Tidar').replace(' di ', '<br>di ');
       document.getElementById('paperEventNameText').textContent = doc.eventName;
       document.getElementById('paperDetailDays').textContent = doc.eventDate;
       document.getElementById('paperDetailTime').textContent = doc.eventTime;
       document.getElementById('paperDetailLocation').textContent = doc.location;
-      document.getElementById('paperItemNotice').textContent = doc.borrowedItems;
-      document.getElementById('paperSignSubmitter').textContent = doc.submitterName;
-      document.getElementById('paperSignSubmitterNim').textContent = `NPM. ${doc.submitterNim}`;
-      document.getElementById('paperSignSecretary').textContent = doc.secretaryName;
-      document.getElementById('paperSignSecretaryNim').textContent = `NPM. ${doc.secretaryNim}`;
+      document.getElementById('paperItemNotice').textContent = doc.borrowedItems || doc.location;
+      document.getElementById('paperSignSubmitter').textContent = subName;
+      document.getElementById('paperSignSubmitterNim').textContent = `NPM. ${subNim}`;
+      document.getElementById('paperSignSecretary').textContent = secName;
+      document.getElementById('paperSignSecretaryNim').textContent = `NPM. ${secNim}`;
       document.getElementById('paperContactPerson').textContent = doc.contactPerson;
+
+      // Uploaded PDF panel
+      const pdfPanel = document.getElementById('uploadedPdfPanel');
+      if (pdfPanel && doc.attachmentName) {
+        pdfPanel.style.display = 'block';
+        const sizeLbl = doc.attachmentSizeBytes
+          ? (doc.attachmentSizeBytes >= 1024 * 1024
+              ? `${(doc.attachmentSizeBytes / (1024 * 1024)).toFixed(1)} MB`
+              : `${Math.max(1, Math.round(doc.attachmentSizeBytes / 1024))} KB`)
+          : '';
+        document.getElementById('uploadedPdfName').textContent = sizeLbl
+          ? `${doc.attachmentName} (${sizeLbl})`
+          : doc.attachmentName;
+        const openBtn = document.getElementById('btnOpenOriginalPdf');
+        const toggleBtn = document.getElementById('btnTogglePdfPreview');
+        const frame = document.getElementById('pdfPreviewFrame');
+        if (doc.hasAttachmentFile) {
+          const pdfUrl = `${API_BASE_URL}/documents/${encodeURIComponent(doc.id)}/attachment`;
+          openBtn.href = pdfUrl;
+          openBtn.style.display = 'inline-flex';
+          toggleBtn.style.display = 'inline-flex';
+          frame.src = pdfUrl;
+        } else {
+          openBtn.style.display = 'none';
+          toggleBtn.style.display = 'none';
+        }
+      } else if (pdfPanel) {
+        pdfPanel.style.display = 'none';
+      }
 
       // Disposition handwritten note (Yellow box)
       const dispBox = document.getElementById('paperDispositionBox');
@@ -487,53 +568,53 @@
         dispBox.style.display = 'none';
       }
 
-      // 1. Sekretaris Space (Hanif Abdillah Alatas)
+      // 1. Sekretaris Space
       const signSecretary = document.getElementById('signSecretarySpace');
       if (doc.secretaryApproval) {
         signSecretary.innerHTML = `
-          <div style="font-family: 'Brush Script MT', cursive, sans-serif; font-size: 1.5rem; color: #1e3a8a; font-style: italic;">Hanif A. Alatas</div>
-          <div style="font-size: 0.65rem; color: #0284c7; font-weight: 700; margin-top: -2px;">(Paraf: ${doc.secretaryApproval.at})</div>
+          <div style="font-family: 'Brush Script MT', cursive, sans-serif; font-size: 1.45rem; color: #1e3a8a; font-style: italic;">${escapeHtml(formatShortSign(secName))}</div>
+          <div style="font-size: 0.65rem; color: #0284c7; font-weight: 700; margin-top: -2px;">(Paraf: ${escapeHtml(doc.secretaryApproval.at)})</div>
         `;
       } else {
         signSecretary.innerHTML = `<span style="font-size: 0.72rem; color: #a1a1aa; font-style: italic;">Menunggu tanda tangan</span>`;
       }
 
-      // 2. Pelaksana Space (Emannuel Henji Pratama Putra)
+      // 2. Pelaksana Space
       const signPelaksana = document.getElementById('signPelaksanaSpace');
       if (doc.pelaksanaApproval) {
         signPelaksana.innerHTML = `
           <div class="stamp-round-himatif" style="border-style: dotted; font-size: 0.52rem; width: 62px; height: 62px; border-color: #2563eb; color: #2563eb;">PANITIA<br>PELAKSANA</div>
-          <div style="font-family: 'Brush Script MT', cursive, sans-serif; font-size: 1.45rem; color: #1e3a8a; z-index: 2; font-style: italic;">Henji Pratama</div>
+          <div style="font-family: 'Brush Script MT', cursive, sans-serif; font-size: 1.4rem; color: #1e3a8a; z-index: 2; font-style: italic;">${escapeHtml(formatShortSign(subName))}</div>
         `;
       } else {
         signPelaksana.innerHTML = `<span style="font-size: 0.72rem; color: #a1a1aa; font-style: italic;">Menunggu tanda tangan</span>`;
       }
 
-      // 3. Ketua HIMATIF Space (Naufal Miftakhul Siddiq)
+      // 3. Ketua HIMATIF Space
       const signKetua = document.getElementById('signKetuaSpace');
       if (doc.status === 'menunggu_pembina' || doc.status === 'disetujui' || doc.ketuaApproval) {
         signKetua.innerHTML = `
           <div class="stamp-round-himatif">HIMATIF<br>UNTIDAR</div>
-          <div style="font-family: 'Brush Script MT', cursive, sans-serif; font-size: 1.5rem; color: #1e3a8a; z-index: 2; font-style: italic;">Naufal M.S.</div>
+          <div style="font-family: 'Brush Script MT', cursive, sans-serif; font-size: 1.45rem; color: #1e3a8a; z-index: 2; font-style: italic;">${escapeHtml(formatShortSign(ketName))}</div>
         `;
       } else {
         signKetua.innerHTML = `<span style="font-size: 0.72rem; color: #a1a1aa; font-style: italic;">Menunggu persetujuan</span>`;
       }
 
-      // 4. Pembina / Wadek FT Space (Dr. Sigit Iswahyudi)
+      // 4. Pembina / Wadek FT Space
       const signPembina = document.getElementById('signPembinaSpace');
       const qrSeal = document.getElementById('paperQrSealArea');
       if (doc.status === 'disetujui') {
         signPembina.innerHTML = `
           <div class="stamp-round-fakultas">FAKULTAS<br>TEKNIK</div>
-          <div style="font-family: 'Brush Script MT', cursive, sans-serif; font-size: 1.5rem; color: #1e3a8a; z-index: 2; font-style: italic;">Dr. Sigit I.</div>
+          <div style="font-family: 'Brush Script MT', cursive, sans-serif; font-size: 1.45rem; color: #1e3a8a; z-index: 2; font-style: italic;">${escapeHtml(formatShortSign(pembinaName))}</div>
         `;
         qrSeal.style.display = 'flex';
         document.getElementById('paperQrTokenText').textContent = `UUID: ${doc.qrToken}`;
         const qrContainer = document.getElementById('paperQrCodeGraphic');
         if (qrContainer && typeof qrcode === 'function') {
           const qr = qrcode(0, 'M');
-          qr.addData(doc.qrToken || doc.id);
+          qr.addData(`${window.location.origin}/verify.html?token=${doc.qrToken || doc.id}`);
           qr.make();
           qrContainer.innerHTML = qr.createSvgTag({ scalable: true, margin: 0 });
         }
@@ -644,9 +725,9 @@
 
           ${role !== 'sekretaris' ? `
             <div class="quick-role-switch-banner" style="margin-top: 12px;">
-              <strong>Penyusun Berkas:</strong> Sekretaris Panitia (Hanif Abdillah Alatas).
+              <strong>Penyusun Berkas:</strong> Sekretaris Panitia (${escapeHtml(doc.secretaryName || 'Sekretaris')}).
               <button class="btn btn-outline btn-sm" style="width: 100%; margin-top: 6px;" onclick="switchRoleAndSign('sekretaris')">
-                Beralih ke Hanif (Sekretaris) &rarr;
+                Beralih ke Sekretaris &rarr;
               </button>
             </div>
           ` : ''}
@@ -667,13 +748,13 @@
         } else {
           container.innerHTML = `
             <div style="font-size: 0.82rem; color: var(--seal-green); background: var(--seal-green-bg); padding: 12px; border-radius: var(--radius-xs); border: 1px solid var(--seal-green-border);">
-              ✓ Anda (Hanif Abdillah Alatas) telah membubuhi paraf pada draf surat ini.
+              ✓ Paraf Sekretaris (${escapeHtml(doc.secretaryApproval.by || doc.secretaryName || 'Sekretaris')}) telah dibubuhkan pada draf surat ini.
             </div>
             ${!doc.pelaksanaApproval ? `
               <div class="quick-role-switch-banner">
-                <strong>Selanjutnya:</strong> Menunggu tanda tangan Ketua Pelaksana.
+                <strong>Selanjutnya:</strong> Menunggu tanda tangan Ketua Pelaksana (${escapeHtml(doc.submitterName || 'Ketua Pelaksana')}).
                 <button class="btn btn-outline btn-sm" style="width: 100%; margin-top: 8px;" onclick="switchRoleAndSign('ketua_pelaksana')">
-                  Beralih ke Emannuel Henji (Pelaksana) &rarr;
+                  Beralih ke ${escapeHtml(doc.submitterName || 'Ketua Pelaksana')} &rarr;
                 </button>
               </div>
             ` : ''}
@@ -686,13 +767,13 @@
               Tandatangani & Bubuhi Cap Panitia
             </button>
             <div style="font-size: 0.78rem; color: var(--text-secondary); margin-top: 8px;">
-              Sebagai Ketua Pelaksana, Anda memberikan persetujuan operasional sebelum diajukan ke Ketua HIMATIF.
+              Sebagai Ketua Pelaksana (${escapeHtml(doc.submitterName || 'Panitia')}), Anda memberikan persetujuan operasional sebelum diajukan ke Ketua HIMATIF.
             </div>
           `;
         } else if (doc.status === 'menunggu_ketua') {
           container.innerHTML = `
             <div style="font-size: 0.82rem; color: var(--text-secondary); background: var(--bg-subtle); padding: 12px; border-radius: var(--radius-xs); border: 1px solid var(--border-light);">
-              ✓ Anda (Emannuel Henji) telah menandatangani surat. Saat ini sedang menunggu paraf Ketua HIMATIF.
+              ✓ Ketua Pelaksana (${escapeHtml(doc.pelaksanaApproval.by || doc.submitterName || 'Ketua Pelaksana')}) telah menandatangani surat. Menunggu paraf Ketua HIMATIF.
             </div>
             <div class="quick-role-switch-banner">
               <strong>Selanjutnya:</strong> Menunggu paraf Ketua HIMATIF.
@@ -777,30 +858,34 @@
     }
 
     async function signAsSekretaris() {
+      const signerName = activeDoc.secretaryName || 'Hanif Abdillah Alatas';
+      const signerId = activeDoc.secretaryNim || '2420506041';
       activeDoc.secretaryApproval = {
-        by: 'Hanif Abdillah Alatas',
-        npm: '2420506041',
-        at: '30 Oktober 2026'
+        by: signerName,
+        npm: signerId,
+        at: formatTodayID()
       };
       if (activeDoc.status === 'menunggu_sekretaris') {
         activeDoc.status = 'menunggu_pelaksana';
       }
       saveDoc(activeDoc);
-      const synced = await syncApproveDoc(activeDoc.id, 'sekretaris');
+      const synced = await syncApproveDoc(activeDoc.id, 'sekretaris', undefined, { signerName, signerId });
       if (synced) activeDoc = synced;
       showToast('Paraf Sekretaris berhasil dibubuhkan pada draf!');
       renderReviewView();
     }
 
     async function signAsPelaksana() {
+      const signerName = activeDoc.submitterName || 'Emannuel Henji Pratama Putra';
+      const signerId = activeDoc.submitterNim || '2505060012';
       activeDoc.pelaksanaApproval = {
-        by: 'Emannuel Henji Pratama Putra',
-        npm: '2505060012',
-        at: '30 Oktober 2026'
+        by: signerName,
+        npm: signerId,
+        at: formatTodayID()
       };
       activeDoc.status = 'menunggu_ketua';
       saveDoc(activeDoc);
-      const synced = await syncApproveDoc(activeDoc.id, 'ketua_pelaksana');
+      const synced = await syncApproveDoc(activeDoc.id, 'ketua_pelaksana', undefined, { signerName, signerId });
       if (synced) activeDoc = synced;
       showToast('Tanda tangan Ketua Pelaksana & Cap Panitia berhasil dibubuhkan!');
       renderReviewView();
@@ -812,7 +897,7 @@
         by: 'Naufal Miftakhul Siddiq',
         npm: '2440506060',
         role: 'Ketua HIMATIF UNTIDAR',
-        at: '30 Oktober 2026'
+        at: formatTodayID()
       };
       saveDoc(activeDoc);
       const synced = await syncApproveDoc(activeDoc.id, 'ketua_himatif');
@@ -838,7 +923,7 @@
         by: 'Dr. Sigit Iswahyudi, S.T., M.T.',
         nip: '197510302021211005',
         role: 'Wakil Dekan Bidang Akademik dan Kemahasiswaan Fakultas Teknik',
-        at: '30 Oktober 2026'
+        at: formatTodayID()
       };
       saveDoc(activeDoc);
       const synced = await syncApproveDoc(activeDoc.id, 'wadek', activeDoc.dispositionNote);
@@ -939,7 +1024,7 @@
         activeDoc.secretaryApproval = {
           by: activeDoc.secretaryName,
           npm: activeDoc.secretaryNim,
-          at: '30 Oktober 2026 (Revisi Disimpan)'
+          at: `${formatTodayID()} (Revisi Disimpan)`
         };
         // Reset subsequent approvals so the newly edited document is cleanly signed with the latest content
         activeDoc.pelaksanaApproval = null;
@@ -956,7 +1041,13 @@
         eventDate: activeDoc.eventDate,
         eventTime: activeDoc.eventTime,
         contactPerson: activeDoc.contactPerson,
-        type: activeDoc.type
+        type: activeDoc.type,
+        borrowedItems: activeDoc.borrowedItems,
+        destination: activeDoc.destination,
+        submitterName: activeDoc.submitterName,
+        submitterNim: activeDoc.submitterNim,
+        secretaryName: activeDoc.secretaryName,
+        secretaryNim: activeDoc.secretaryNim
       });
       if (synced) activeDoc = synced;
       closeEditModal();
