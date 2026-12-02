@@ -82,6 +82,9 @@ class _ReviewScreenState extends State<ReviewScreen> {
 
   Future<void> _signAsPelaksana() async {
     final user = widget.store.currentUser;
+    final nextStatus = (!_doc.requiresKetua && !_doc.requiresPembina)
+        ? 'disetujui'
+        : (!_doc.requiresKetua ? 'menunggu_pembina' : 'menunggu_ketua');
     final localUpdated = _doc.copyWith(
       pelaksanaApproval: ApprovalStage(
         by: user?.name.isNotEmpty == true ? user!.name : _doc.submitterName,
@@ -89,11 +92,13 @@ class _ReviewScreenState extends State<ReviewScreen> {
             user?.idNum.isNotEmpty == true ? user!.idNum : _doc.submitterNim,
         at: _currentIndonesianDate(),
       ),
-      status: 'menunggu_ketua',
+      status: nextStatus,
     );
     await _handleAction(
       widget.store.approveDoc(localUpdated, 'ketua_pelaksana'),
-      'Tanda tangan Ketua Pelaksana dan Cap Panitia berhasil.',
+      nextStatus == 'disetujui'
+          ? 'Surat disahkan oleh Ketua Pelaksana dan QR Code aktif.'
+          : 'Tanda tangan Ketua Pelaksana dan Cap Panitia berhasil.',
     );
   }
 
@@ -753,61 +758,70 @@ class _SignatureMatrix extends StatelessWidget {
             )),
           ],
         ),
-        const SizedBox(height: 12),
-        const Align(
-          alignment: Alignment.center,
-          child: Text('Mengetahui,',
-              style: TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
-        ),
-        const SizedBox(height: 6),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Expanded(
-              child: Align(
-                alignment: doc.requiresPembina
-                    ? Alignment.center
-                    : Alignment.center,
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                      maxWidth: doc.requiresPembina ? double.infinity : 220),
-                  child: _SignBox(
-                    title: 'Ketua HIMATIF UNTIDAR,',
-                    name: doc.ketuaApproval?.by.isNotEmpty == true
-                        ? doc.ketuaApproval!.by
-                        : 'Naufal Miftakhul Siddiq',
-                    nim:
-                        'NPM. ${doc.ketuaApproval?.npmOrNip.isNotEmpty == true ? doc.ketuaApproval!.npmOrNip : '2440506060'}',
-                    isApproved: doc.ketuaApproval != null,
-                    approvedAt: doc.ketuaApproval?.at,
-                    signText:
-                        _shortSign(doc.ketuaApproval?.by ?? 'Naufal M.S.'),
-                    stampLabel: 'HIMATIF\nUNTIDAR',
-                    stampColor: AppTheme.untidarBlue,
+        if (doc.requiresKetua || doc.requiresPembina) ...[
+          const SizedBox(height: 12),
+          const Align(
+            alignment: Alignment.center,
+            child: Text('Mengetahui,',
+                style: TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
+          ),
+          const SizedBox(height: 6),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (doc.requiresKetua)
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.center,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                          maxWidth:
+                              doc.requiresPembina ? double.infinity : 220),
+                      child: _SignBox(
+                        title: 'Ketua HIMATIF UNTIDAR,',
+                        name: doc.ketuaApproval?.by.isNotEmpty == true
+                            ? doc.ketuaApproval!.by
+                            : 'Naufal Miftakhul Siddiq',
+                        nim:
+                            'NPM. ${doc.ketuaApproval?.npmOrNip.isNotEmpty == true ? doc.ketuaApproval!.npmOrNip : '2440506060'}',
+                        isApproved: doc.ketuaApproval != null,
+                        approvedAt: doc.ketuaApproval?.at,
+                        signText:
+                            _shortSign(doc.ketuaApproval?.by ?? 'Naufal M.S.'),
+                        stampLabel: 'HIMATIF\nUNTIDAR',
+                        stampColor: AppTheme.untidarBlue,
+                      ),
+                    ),
                   ),
                 ),
-              ),
-            ),
-            if (doc.requiresPembina) ...[
-              const SizedBox(width: 12),
-              Expanded(
-                child: _SignBox(
-                  title: 'Wakil Dekan Bid. Akademik & Kemahasiswaan FT,',
-                  name: doc.pembinaApproval?.by.isNotEmpty == true
-                      ? doc.pembinaApproval!.by
-                      : 'Dr. Sigit Iswahyudi, S.T., M.T.',
-                  nim:
-                      'NIP. ${doc.pembinaApproval?.npmOrNip.isNotEmpty == true ? doc.pembinaApproval!.npmOrNip : '197510302021211005'}',
-                  isApproved: doc.isApproved,
-                  approvedAt: doc.pembinaApproval?.at,
-                  signText: 'Dr. Sigit I.',
-                  stampLabel: 'FAKULTAS\nTEKNIK',
-                  stampColor: const Color(0xFF15803D),
+              if (doc.requiresKetua && doc.requiresPembina)
+                const SizedBox(width: 12),
+              if (doc.requiresPembina)
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.center,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                          maxWidth: doc.requiresKetua ? double.infinity : 240),
+                      child: _SignBox(
+                        title: 'Wakil Dekan Bid. Akademik & Kemahasiswaan FT,',
+                        name: doc.pembinaApproval?.by.isNotEmpty == true
+                            ? doc.pembinaApproval!.by
+                            : 'Dr. Sigit Iswahyudi, S.T., M.T.',
+                        nim:
+                            'NIP. ${doc.pembinaApproval?.npmOrNip.isNotEmpty == true ? doc.pembinaApproval!.npmOrNip : '197510302021211005'}',
+                        isApproved: doc.isApproved,
+                        approvedAt: doc.pembinaApproval?.at,
+                        signText: 'Dr. Sigit I.',
+                        stampLabel: 'FAKULTAS\nTEKNIK',
+                        stampColor: const Color(0xFF15803D),
+                      ),
+                    ),
+                  ),
                 ),
-              ),
             ],
-          ],
-        ),
+          ),
+        ],
       ],
     );
   }
@@ -1032,25 +1046,26 @@ class _AuditTrailCard extends StatelessWidget {
                     : 'Menunggu',
                 hasPelaksana,
                 hasSecretary && !hasPelaksana),
-            _auditStep(
-                '3',
-                'Paraf & Cap Ketua HIMATIF',
-                doc.ketuaApproval?.by ?? 'Naufal Miftakhul Siddiq',
-                hasKetua
-                    ? 'Diparaf (${doc.ketuaApproval!.at})'
-                    : 'Menunggu Peninjauan Ormawa',
-                hasKetua,
-                hasPelaksana && !hasKetua),
+            if (doc.requiresKetua)
+              _auditStep(
+                  '3',
+                  'Paraf & Cap Ketua HIMATIF',
+                  doc.ketuaApproval?.by ?? 'Naufal Miftakhul Siddiq',
+                  hasKetua
+                      ? 'Diparaf (${doc.ketuaApproval!.at})'
+                      : 'Menunggu Peninjauan Ormawa',
+                  hasKetua,
+                  hasPelaksana && !hasKetua),
             if (doc.requiresPembina)
               _auditStep(
-                  '4',
+                  doc.requiresKetua ? '4' : '3',
                   'Disposisi & Pengesahan Wadek FT',
                   doc.pembinaApproval?.by ?? 'Dr. Sigit Iswahyudi, S.T., M.T.',
                   isApproved
                       ? 'Disahkan (${doc.pembinaApproval?.at ?? '-'})'
                       : 'Menunggu Disposisi Fakultas',
                   isApproved,
-                  hasKetua && !isApproved),
+                  (doc.requiresKetua ? hasKetua : hasPelaksana) && !isApproved),
             _auditStep(
                 '★',
                 'Penerbitan QR Code Verifikasi',
@@ -1059,7 +1074,9 @@ class _AuditTrailCard extends StatelessWidget {
                     ? 'Surat Sah & QR Siap Dipindai'
                     : (doc.requiresPembina
                         ? 'Otomatis aktif setelah disetujui Wadek'
-                        : 'Otomatis aktif setelah disetujui Ketua HIMATIF'),
+                        : (doc.requiresKetua
+                            ? 'Otomatis aktif setelah disetujui Ketua HIMATIF'
+                            : 'Otomatis aktif setelah ditandatangani Ketua Pelaksana')),
                 isApproved,
                 false),
           ],
@@ -1250,6 +1267,10 @@ class _ActionPanel extends StatelessWidget {
     }
 
     if (role == 'ketua_himatif') {
+      if (!doc.requiresKetua) {
+        return _pendingInfo(
+            'Surat ini tidak mencantumkan penandatangan Ketua HIMATIF.');
+      }
       if (doc.ketuaApproval == null && doc.pelaksanaApproval != null) {
         return Column(
           children: [
@@ -1271,9 +1292,11 @@ class _ActionPanel extends StatelessWidget {
     if (role == 'wadek') {
       if (!doc.requiresPembina) {
         return _pendingInfo(
-            'Surat ini tidak memerlukan pengesahan Wakil Dekan FT (selesai di Ketua HIMATIF).');
+            'Surat ini tidak memerlukan pengesahan Wakil Dekan FT.');
       }
-      if (doc.ketuaApproval != null && !doc.isApproved) {
+      final readyForWadek =
+          doc.requiresKetua ? doc.ketuaApproval != null : doc.pelaksanaApproval != null;
+      if (readyForWadek && !doc.isApproved) {
         return Column(
           children: [
             _actionBtn('Tulis Disposisi & Sahkan QR Code', AppTheme.sealGreen,

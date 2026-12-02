@@ -609,6 +609,7 @@ app.post('/api/v1/documents', authenticateIfPresent, async (req, res) => {
     participantNim: body.participantNim || '',
     contactPerson,
     contactName: body.contactName || '',
+    requiresKetua: body.requiresKetua !== false,
     requiresPembina: body.requiresPembina !== false,
     attachmentName: body.attachmentName || 'surat_permohonan_untidar.pdf',
     attachmentSizeBytes: pdfCheck.buffer ? pdfCheck.buffer.length : (body.attachmentSizeBytes || null),
@@ -694,6 +695,9 @@ app.put('/api/v1/documents/:id', authenticateIfPresent, async (req, res) => {
   ]) {
     if (body[k] !== undefined) doc[k] = body[k];
   }
+  if (typeof body.requiresKetua === 'boolean') {
+    doc.requiresKetua = body.requiresKetua;
+  }
   if (typeof body.requiresPembina === 'boolean') {
     doc.requiresPembina = body.requiresPembina;
   }
@@ -736,13 +740,31 @@ app.post('/api/v1/documents/:id/approve', authenticateIfPresent, async (req, res
     if (req.authUser && !doc.secretaryApproval) {
       return res.status(409).json({ status: 'error', message: 'Surat belum diparaf Sekretaris Panitia.' });
     }
+    const pelId = signerId || doc.submitterNim || '2505060012';
     doc.pelaksanaApproval = {
       by: signerName || doc.submitterName || 'Emannuel Henji Pratama Putra',
-      npm: signerId || doc.submitterNim || '2505060012',
+      npm: pelId,
       at: dateStr
     };
-    doc.status = 'menunggu_ketua';
+    if (doc.requiresKetua === false && doc.requiresPembina === false) {
+      doc.qrToken = doc.qrToken || crypto.randomUUID();
+      doc.hashSha256 = crypto
+        .createHash('sha256')
+        .update(`${doc.id}-${doc.regNumber}-${pelId}-${Date.now()}`)
+        .digest('hex');
+      doc.status = 'disetujui';
+    } else if (doc.requiresKetua === false) {
+      doc.status = 'menunggu_pembina';
+    } else {
+      doc.status = 'menunggu_ketua';
+    }
   } else if (effectiveRole === 'ketua_himatif') {
+    if (doc.requiresKetua === false) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'Surat ini tidak menggunakan penandatangan Ketua HIMATIF.'
+      });
+    }
     if (req.authUser && !doc.pelaksanaApproval) {
       return res.status(409).json({ status: 'error', message: 'Surat belum ditandatangani Ketua Pelaksana.' });
     }
@@ -770,8 +792,11 @@ app.post('/api/v1/documents/:id/approve', authenticateIfPresent, async (req, res
         message: 'Surat ini tidak menggunakan penandatangan Wakil Dekan I FT.'
       });
     }
-    if (req.authUser && !doc.ketuaApproval) {
+    if (req.authUser && doc.requiresKetua !== false && !doc.ketuaApproval) {
       return res.status(409).json({ status: 'error', message: 'Surat belum disetujui Ketua HIMATIF.' });
+    }
+    if (req.authUser && doc.requiresKetua === false && !doc.pelaksanaApproval) {
+      return res.status(409).json({ status: 'error', message: 'Surat belum ditandatangani Ketua Pelaksana.' });
     }
     const nip = signerId || '197510302021211005';
     doc.pembinaApproval = {
@@ -942,9 +967,11 @@ app.get('/api/v1/verification/:token', async (req, res) => {
       eventTime: doc.eventTime,
       submitterName: `${doc.submitterName} (Ketua Pelaksana)`,
       contactPerson: doc.contactPerson,
-      verifiedBy: doc.requiresPembina === false
-        ? `${doc.ketuaApproval?.by || doc.ketuaName || 'Naufal Miftakhul Siddiq'} (Ketua HIMATIF UNTIDAR)`
-        : `${doc.pembinaApproval?.by || 'Dr. Sigit Iswahyudi, S.T., M.T.'} (Wakil Dekan I FT UNTIDAR)`,
+      verifiedBy: doc.requiresPembina !== false
+        ? `${doc.pembinaApproval?.by || 'Dr. Sigit Iswahyudi, S.T., M.T.'} (Wakil Dekan I FT UNTIDAR)`
+        : (doc.requiresKetua !== false
+            ? `${doc.ketuaApproval?.by || doc.ketuaName || 'Naufal Miftakhul Siddiq'} (Ketua HIMATIF UNTIDAR)`
+            : `${doc.pelaksanaApproval?.by || doc.submitterName} (Ketua Pelaksana)`),
       dispositionNote: doc.dispositionNote,
       sha256Digest: doc.hashSha256
     },

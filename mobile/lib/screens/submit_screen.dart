@@ -40,6 +40,7 @@ class _SubmitScreenState extends State<SubmitScreen> {
   final _locationCtrl = TextEditingController();
   final _borrowedItemsCtrl = TextEditingController();
   final _contactCtrl = TextEditingController();
+  bool _requiresKetua = false;
   bool _requiresPembina = false;
 
   bool _fileAttached = false;
@@ -159,6 +160,7 @@ class _SubmitScreenState extends State<SubmitScreen> {
       if (type == 'gedung') {
         _docType = 'Peminjaman Tempat / Gedung';
         _destinationCtrl.text = 'Yth. Dekan Fakultas Teknik di Universitas Tidar';
+        _requiresKetua = true;
         _requiresPembina = true;
         _docTitleCtrl.text =
             'Surat Permohonan Peminjaman Gedung FT 03 Ruang Kelas';
@@ -173,6 +175,7 @@ class _SubmitScreenState extends State<SubmitScreen> {
       } else if (type == 'sound') {
         _docType = 'Peminjaman Fasilitas / Alat';
         _destinationCtrl.text = 'Yth. Dekan Fakultas Teknik di Universitas Tidar';
+        _requiresKetua = true;
         _requiresPembina = true;
         _docTitleCtrl.text =
             'Surat Permohonan Peminjaman Sound dan 2 Buah Mikrofon';
@@ -187,6 +190,7 @@ class _SubmitScreenState extends State<SubmitScreen> {
       } else if (type == 'seminar') {
         _docType = 'Permohonan Izin Kegiatan';
         _destinationCtrl.text = 'Yth. Dekan Fakultas Teknik di Universitas Tidar';
+        _requiresKetua = true;
         _requiresPembina = true;
         _docTitleCtrl.text =
             'Surat Permohonan Izin Workshop Cloud & DevOps 2026';
@@ -215,6 +219,7 @@ class _SubmitScreenState extends State<SubmitScreen> {
       _locationCtrl.clear();
       _borrowedItemsCtrl.clear();
       _contactCtrl.clear();
+      _requiresKetua = false;
       _requiresPembina = false;
       _fileAttached = false;
       _attachmentName = '';
@@ -280,6 +285,7 @@ class _SubmitScreenState extends State<SubmitScreen> {
       secretaryNim: _secretaryNimCtrl.text.trim(),
       borrowedItems: _borrowedItemsCtrl.text.trim(),
       contactPerson: normalizedContact,
+      requiresKetua: _requiresKetua,
       requiresPembina: _requiresPembina,
       status: 'menunggu_pelaksana',
       createdAt: _currentIndonesianDate(),
@@ -310,6 +316,7 @@ class _SubmitScreenState extends State<SubmitScreen> {
       'secretaryName': localDoc.secretaryName,
       'secretaryNim': localDoc.secretaryNim,
       'contactPerson': localDoc.contactPerson,
+      'requiresKetua': _requiresKetua,
       'requiresPembina': _requiresPembina,
       'attachmentName': _attachmentName,
       'attachmentSizeBytes': _attachmentSizeBytes,
@@ -648,22 +655,46 @@ class _SubmitScreenState extends State<SubmitScreen> {
                                   side: const BorderSide(
                                       color: AppTheme.borderLight),
                                 ),
-                                child: SwitchListTile(
-                                  value: _requiresPembina,
-                                  onChanged: (v) =>
-                                      setState(() => _requiresPembina = v),
-                                  title: const Text(
-                                    'Sertakan Wakil Dekan FT (Dr. Sigit Iswahyudi)',
-                                    style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w700),
-                                  ),
-                                  subtitle: const Text(
-                                    'Nonaktifkan jika surat hanya ditandatangani Ketua Pelaksana, Sekretaris, dan Ketua HIMATIF.',
-                                    style: TextStyle(fontSize: 11),
-                                  ),
-                                  contentPadding: const EdgeInsets.symmetric(
-                                      horizontal: 12, vertical: 2),
+                                child: Column(
+                                  children: [
+                                    SwitchListTile(
+                                      value: _requiresKetua,
+                                      onChanged: (v) =>
+                                          setState(() => _requiresKetua = v),
+                                      title: const Text(
+                                        'Sertakan Ketua HIMATIF (Naufal Miftakhul)',
+                                        style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w700),
+                                      ),
+                                      subtitle: const Text(
+                                        'Nonaktifkan jika surat tidak mencantumkan Ketua HIMATIF.',
+                                        style: TextStyle(fontSize: 11),
+                                      ),
+                                      contentPadding:
+                                          const EdgeInsets.symmetric(
+                                              horizontal: 12, vertical: 2),
+                                    ),
+                                    const Divider(height: 1),
+                                    SwitchListTile(
+                                      value: _requiresPembina,
+                                      onChanged: (v) =>
+                                          setState(() => _requiresPembina = v),
+                                      title: const Text(
+                                        'Sertakan Wakil Dekan FT (Dr. Sigit Iswahyudi)',
+                                        style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w700),
+                                      ),
+                                      subtitle: const Text(
+                                        'Nonaktifkan jika surat tidak mencantumkan Wakil Dekan / Dr. Sigit.',
+                                        style: TextStyle(fontSize: 11),
+                                      ),
+                                      contentPadding:
+                                          const EdgeInsets.symmetric(
+                                              horizontal: 12, vertical: 2),
+                                    ),
+                                  ],
                                 ),
                               ),
                               const SizedBox(height: 14),

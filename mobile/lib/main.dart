@@ -869,16 +869,23 @@ class _LetterCard extends StatelessWidget {
                     sub: doc.pelaksanaApproval != null
                         ? '(${doc.pelaksanaApproval!.by})'
                         : ''),
-                _StepData(
-                    label: 'Ketua HIMATIF',
-                    state: s3,
-                    sub: doc.ketuaApproval != null
-                        ? '(${doc.ketuaApproval!.by})'
-                        : ''),
+                if (doc.requiresKetua)
+                  _StepData(
+                      label: 'Ketua HIMATIF',
+                      state: s3,
+                      sub: doc.ketuaApproval != null
+                          ? '(${doc.ketuaApproval!.by})'
+                          : ''),
                 if (doc.requiresPembina)
                   _StepData(
                       label: 'Wakil Dekan I FT',
-                      state: s4,
+                      state: doc.requiresKetua
+                          ? s4
+                          : (doc.pembinaApproval != null
+                              ? 'done'
+                              : (doc.pelaksanaApproval != null
+                                  ? 'active'
+                                  : 'waiting')),
                       sub: doc.pembinaApproval != null
                           ? '(${doc.pembinaApproval!.by})'
                           : ''),

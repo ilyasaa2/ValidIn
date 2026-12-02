@@ -94,6 +94,27 @@
           <span>HALAMAN 1/1</span>
         </div>
 
+        <!-- Uploaded Original PDF Viewer Card (First when real PDF uploaded) -->
+        <section id="uploadedPdfPanel" style="display: none; margin-bottom: 18px; background: white; border: 1.5px solid #bfdbfe; border-radius: var(--radius-md); padding: 16px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
+            <div>
+              <div style="font-size: 0.72rem; font-weight: 800; color: var(--blue-600); letter-spacing: 0.05em;">BERKAS PDF ASLI YANG DIUNGGAH</div>
+              <div id="uploadedPdfName" style="font-family: var(--font-mono); font-size: 0.86rem; font-weight: 700; color: var(--navy-900); margin-top: 2px;">-</div>
+            </div>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+              <a id="btnOpenOriginalPdf" href="#" target="_blank" rel="noopener" class="btn btn-outline btn-sm" style="text-decoration: none; display: none;">
+                Buka PDF Asli
+              </a>
+              <button type="button" id="btnTogglePdfPreview" class="btn btn-primary btn-sm" style="background: var(--navy-900); display: none;" onclick="togglePdfPreview()">
+                Sembunyikan Pratinjau PDF
+              </button>
+            </div>
+          </div>
+          <div id="pdfPreviewWrapper" style="display: none; margin-top: 12px; border: 1px solid var(--border-light); border-radius: var(--radius-xs); overflow: hidden;">
+            <iframe id="pdfPreviewFrame" title="Pratinjau PDF Asli" style="width: 100%; height: 580px; border: 0; background: #f8fafc;"></iframe>
+          </div>
+        </section>
+
         <article class="official-paper" id="officialPaper">
           <!-- Disposition Handwritten Box (Authentic top right box as in physical UNTIDAR letter) -->
           <div class="disposition-stamp-box" id="paperDispositionBox" style="display: none;">
@@ -192,24 +213,26 @@
             </div>
 
             <!-- Row 2: Mengetahui (Ketua HIMATIF & opsional Wadek FT) -->
-            <div style="text-align: center; font-size: 0.84rem; margin-bottom: -18px;">Mengetahui,</div>
-            <div class="sign-row-1" id="mengetahuiSignRow">
-              <div class="sign-col" id="ketuaSignColumn">
-                <div class="sign-title">Ketua HIMATIF UNTIDAR,</div>
-                <div class="sign-space" id="signKetuaSpace">
-                  <!-- Injected via JS -->
+            <div id="mengetahuiSection">
+              <div style="text-align: center; font-size: 0.84rem; margin-bottom: -18px;">Mengetahui,</div>
+              <div class="sign-row-1" id="mengetahuiSignRow">
+                <div class="sign-col" id="ketuaSignColumn">
+                  <div class="sign-title">Ketua HIMATIF UNTIDAR,</div>
+                  <div class="sign-space" id="signKetuaSpace">
+                    <!-- Injected via JS -->
+                  </div>
+                  <div class="sign-name" id="paperSignKetua">Naufal Miftakhul Siddiq</div>
+                  <div class="sign-id" id="paperSignKetuaNim">NPM. 2440506060</div>
                 </div>
-                <div class="sign-name" id="paperSignKetua">Naufal Miftakhul Siddiq</div>
-                <div class="sign-id" id="paperSignKetuaNim">NPM. 2440506060</div>
-              </div>
 
-              <div class="sign-col" id="pembinaSignColumn">
-                <div class="sign-title" id="signPembinaTitle">Wakil Dekan Bidang Akademik & Kemahasiswaan FT,</div>
-                <div class="sign-space" id="signPembinaSpace">
-                  <!-- Injected via JS -->
+                <div class="sign-col" id="pembinaSignColumn">
+                  <div class="sign-title" id="signPembinaTitle">Wakil Dekan Bidang Akademik & Kemahasiswaan FT,</div>
+                  <div class="sign-space" id="signPembinaSpace">
+                    <!-- Injected via JS -->
+                  </div>
+                  <div class="sign-name" id="signPembinaName">Dr. Sigit Iswahyudi, S.T., M.T.</div>
+                  <div class="sign-id" id="signPembinaNip">NIP. 197510302021211005</div>
                 </div>
-                <div class="sign-name" id="signPembinaName">Dr. Sigit Iswahyudi, S.T., M.T.</div>
-                <div class="sign-id" id="signPembinaNip">NIP. 197510302021211005</div>
               </div>
             </div>
           </div>
@@ -229,27 +252,6 @@
             <strong>Contact Person:</strong> <span id="paperContactPerson">+62 851-8470-9553 (Ilyasa)</span>
           </div>
         </article>
-
-        <!-- Uploaded Original PDF Viewer Card -->
-        <section id="uploadedPdfPanel" style="display: none; margin-top: 18px; background: white; border: 1px solid var(--border-light); border-radius: var(--radius-md); padding: 16px;">
-          <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
-            <div>
-              <div style="font-size: 0.72rem; font-weight: 800; color: var(--text-tertiary); letter-spacing: 0.05em;">LAMPIRAN BERKAS PDF ASLI</div>
-              <div id="uploadedPdfName" style="font-family: var(--font-mono); font-size: 0.86rem; font-weight: 700; color: var(--navy-900); margin-top: 2px;">-</div>
-            </div>
-            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-              <a id="btnOpenOriginalPdf" href="#" target="_blank" rel="noopener" class="btn btn-outline btn-sm" style="text-decoration: none; display: none;">
-                Buka PDF Asli
-              </a>
-              <button type="button" id="btnTogglePdfPreview" class="btn btn-primary btn-sm" style="background: var(--navy-900); display: none;" onclick="togglePdfPreview()">
-                Tampilkan Pratinjau PDF
-              </button>
-            </div>
-          </div>
-          <div id="pdfPreviewWrapper" style="display: none; margin-top: 12px; border: 1px solid var(--border-light); border-radius: var(--radius-xs); overflow: hidden;">
-            <iframe id="pdfPreviewFrame" title="Pratinjau PDF Asli" style="width: 100%; height: 520px; border: 0; background: #f8fafc;"></iframe>
-          </div>
-        </section>
       </div>
 
       <!-- Right: Audit Trail & Action Panel -->
@@ -405,7 +407,11 @@
           </div>
         </div>
 
-        <div class="form-group" style="margin-top: 12px; padding: 10px 12px; background: #f8fafc; border: 1px solid var(--border-light); border-radius: var(--radius-xs);">
+        <div class="form-group" style="margin-top: 12px; padding: 10px 12px; background: #f8fafc; border: 1px solid var(--border-light); border-radius: var(--radius-xs); display: flex; flex-direction: column; gap: 8px;">
+          <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 0.82rem; font-weight: 600;">
+            <input type="checkbox" id="editRequiresKetua" style="width: 15px; height: 15px;">
+            <span>Sertakan penandatangan Ketua HIMATIF UNTIDAR (Naufal Miftakhul Siddiq)</span>
+          </label>
           <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 0.82rem; font-weight: 600;">
             <input type="checkbox" id="editRequiresPembina" style="width: 15px; height: 15px;">
             <span>Sertakan penandatangan Wakil Dekan FT (Dr. Sigit Iswahyudi, S.T., M.T.)</span>
@@ -518,6 +524,7 @@
       const ketName = (doc.ketuaApproval && doc.ketuaApproval.by) || doc.ketuaName || 'Naufal Miftakhul Siddiq';
       const ketNim = (doc.ketuaApproval && doc.ketuaApproval.npm) || doc.ketuaNim || '2440506060';
       const pembinaName = (doc.pembinaApproval && doc.pembinaApproval.by) || 'Dr. Sigit Iswahyudi, S.T., M.T.';
+      const needsKetua = doc.requiresKetua !== false;
       const needsPembina = doc.requiresPembina !== false;
 
       // Meta & Titles
@@ -559,24 +566,31 @@
         : doc.contactPerson;
       document.getElementById('paperContactPerson').textContent = cpDisplay;
 
-      // Toggle Wadek / Dr. Sigit signature column strictly based on template/document
+      // Toggle Mengetahui (Ketua HIMATIF / Wadek FT) columns strictly based on document signers
+      const mengetahuiSection = document.getElementById('mengetahuiSection');
+      const ketuaCol = document.getElementById('ketuaSignColumn');
       const pembinaCol = document.getElementById('pembinaSignColumn');
       const mengetahuiRow = document.getElementById('mengetahuiSignRow');
-      if (pembinaCol && mengetahuiRow) {
-        if (needsPembina) {
-          pembinaCol.style.display = 'flex';
-          mengetahuiRow.style.gridTemplateColumns = '';
-          mengetahuiRow.style.maxWidth = '';
-          mengetahuiRow.style.margin = '';
+      if (mengetahuiSection && ketuaCol && pembinaCol && mengetahuiRow) {
+        if (!needsKetua && !needsPembina) {
+          mengetahuiSection.style.display = 'none';
         } else {
-          pembinaCol.style.display = 'none';
-          mengetahuiRow.style.gridTemplateColumns = '1fr';
-          mengetahuiRow.style.maxWidth = '320px';
-          mengetahuiRow.style.margin = '0 auto';
+          mengetahuiSection.style.display = 'block';
+          ketuaCol.style.display = needsKetua ? 'flex' : 'none';
+          pembinaCol.style.display = needsPembina ? 'flex' : 'none';
+          if (needsKetua && needsPembina) {
+            mengetahuiRow.style.gridTemplateColumns = '';
+            mengetahuiRow.style.maxWidth = '';
+            mengetahuiRow.style.margin = '';
+          } else {
+            mengetahuiRow.style.gridTemplateColumns = '1fr';
+            mengetahuiRow.style.maxWidth = '320px';
+            mengetahuiRow.style.margin = '0 auto';
+          }
         }
       }
 
-      // Uploaded PDF panel
+      // Uploaded PDF panel (auto-show original PDF preview when uploaded)
       const pdfPanel = document.getElementById('uploadedPdfPanel');
       if (pdfPanel && doc.attachmentName) {
         pdfPanel.style.display = 'block';
@@ -590,16 +604,20 @@
           : doc.attachmentName;
         const openBtn = document.getElementById('btnOpenOriginalPdf');
         const toggleBtn = document.getElementById('btnTogglePdfPreview');
+        const wrap = document.getElementById('pdfPreviewWrapper');
         const frame = document.getElementById('pdfPreviewFrame');
         if (doc.hasAttachmentFile) {
           const pdfUrl = `${API_BASE_URL}/documents/${encodeURIComponent(doc.id)}/attachment`;
           openBtn.href = pdfUrl;
           openBtn.style.display = 'inline-flex';
           toggleBtn.style.display = 'inline-flex';
+          toggleBtn.textContent = 'Sembunyikan Pratinjau PDF';
+          wrap.style.display = 'block';
           frame.src = pdfUrl;
         } else {
           openBtn.style.display = 'none';
           toggleBtn.style.display = 'none';
+          wrap.style.display = 'none';
         }
       } else if (pdfPanel) {
         pdfPanel.style.display = 'none';
@@ -717,17 +735,18 @@
           </div>
         </div>
 
+        ${doc.requiresKetua !== false ? `
         <div class="audit-step ${hasKetua ? 'done' : (hasPelaksana && !isRevision ? 'active' : '')}">
           <div class="audit-marker">${hasKetua ? '✓' : '3'}</div>
           <div class="audit-info">
             <div class="audit-label">Paraf & Cap Ketua HIMATIF</div>
             <div class="audit-meta">${doc.ketuaApproval ? `${doc.ketuaApproval.by} (${doc.ketuaApproval.at})` : 'Menunggu Peninjauan Ormawa'}</div>
           </div>
-        </div>
+        </div>` : ''}
 
         ${doc.requiresPembina !== false ? `
-        <div class="audit-step ${isApproved ? 'done' : (hasKetua && !isRevision ? 'active' : '')}">
-          <div class="audit-marker">${isApproved ? '✓' : '4'}</div>
+        <div class="audit-step ${isApproved ? 'done' : (((doc.requiresKetua !== false ? hasKetua : hasPelaksana) && !isRevision) ? 'active' : '')}">
+          <div class="audit-marker">${isApproved ? '✓' : (doc.requiresKetua !== false ? '4' : '3')}</div>
           <div class="audit-info">
             <div class="audit-label">Disposisi & Pengesahan Wadek FT</div>
             <div class="audit-meta">${doc.pembinaApproval ? `${doc.pembinaApproval.by} (${doc.pembinaApproval.at})` : 'Menunggu Disposisi Fakultas'}</div>
@@ -735,10 +754,10 @@
         </div>` : ''}
 
         <div class="audit-step ${isApproved ? 'done' : ''}">
-          <div class="audit-marker">${isApproved ? '★' : (doc.requiresPembina !== false ? '5' : '4')}</div>
+          <div class="audit-marker">${isApproved ? '★' : (2 + (doc.requiresKetua !== false ? 1 : 0) + (doc.requiresPembina !== false ? 1 : 0) + 1)}</div>
           <div class="audit-info">
             <div class="audit-label">Penerbitan QR Code Verifikasi</div>
-            <div class="audit-meta">${isApproved ? 'Surat Sah & QR Siap Dipindai' : (doc.requiresPembina !== false ? 'Otomatis aktif setelah disetujui Wadek' : 'Otomatis aktif setelah disetujui Ketua HIMATIF')}</div>
+            <div class="audit-meta">${isApproved ? 'Surat Sah & QR Siap Dipindai' : (doc.requiresPembina !== false ? 'Otomatis aktif setelah disetujui Wadek' : (doc.requiresKetua !== false ? 'Otomatis aktif setelah disetujui Ketua HIMATIF' : 'Otomatis aktif setelah ditandatangani Ketua Pelaksana'))}</div>
           </div>
         </div>
       `;
@@ -810,15 +829,20 @@
         }
       } else if (role === 'ketua_pelaksana') {
         if (!doc.pelaksanaApproval) {
+          const pelNextHint = doc.requiresKetua !== false
+            ? 'Sebagai Ketua Pelaksana, Anda memberikan persetujuan operasional sebelum diajukan ke Ketua HIMATIF.'
+            : (doc.requiresPembina !== false
+                ? 'Setelah ditandatangani Ketua Pelaksana, surat langsung diteruskan ke Wadek FT.'
+                : 'Surat ini hanya ditandatangani Sekretaris & Ketua Pelaksana; tanda tangan Anda langsung mengesahkan surat & QR.');
           container.innerHTML = `
             <button class="btn btn-primary" style="width: 100%; background: #2563eb; border-color: #2563eb;" onclick="signAsPelaksana()">
-              Tandatangani & Bubuhi Cap Panitia
+              ${doc.requiresKetua === false && doc.requiresPembina === false ? 'Tandatangani & Sahkan Surat' : 'Tandatangani & Bubuhi Cap Panitia'}
             </button>
             <div style="font-size: 0.78rem; color: var(--text-secondary); margin-top: 8px;">
-              Sebagai Ketua Pelaksana (${escapeHtml(doc.submitterName || 'Panitia')}), Anda memberikan persetujuan operasional sebelum diajukan ke Ketua HIMATIF.
+              ${pelNextHint}
             </div>
           `;
-        } else if (doc.status === 'menunggu_ketua') {
+        } else if (doc.status === 'menunggu_ketua' && doc.requiresKetua !== false) {
           container.innerHTML = `
             <div style="font-size: 0.82rem; color: var(--text-secondary); background: var(--bg-subtle); padding: 12px; border-radius: var(--radius-xs); border: 1px solid var(--border-light);">
               ✓ Ketua Pelaksana (${escapeHtml(doc.pelaksanaApproval.by || doc.submitterName || 'Ketua Pelaksana')}) telah menandatangani surat. Menunggu paraf Ketua HIMATIF.
@@ -826,19 +850,25 @@
             <div class="quick-role-switch-banner">
               <strong>Selanjutnya:</strong> Menunggu paraf Ketua HIMATIF.
               <button class="btn btn-outline btn-sm" style="width: 100%; margin-top: 8px;" onclick="switchRoleAndSign('ketua_himatif')">
-                Beralih ke Naufal Miftakhul (Ketua HIMATIF) &rarr;
+                Beralih ke ${escapeHtml(doc.ketuaName || 'Ketua HIMATIF')} &rarr;
               </button>
             </div>
           `;
         } else {
           container.innerHTML = `
             <div style="font-size: 0.82rem; color: var(--seal-green); background: var(--seal-green-bg); padding: 12px; border-radius: var(--radius-xs); border: 1px solid var(--seal-green-border);">
-              ✓ Surat telah Anda tandatangani dan sedang diproses ormawa/fakultas.
+              ✓ Surat telah ditandatangani oleh Ketua Pelaksana.
             </div>
           `;
         }
       } else if (role === 'ketua_himatif') {
-        if (doc.status === 'menunggu_ketua') {
+        if (doc.requiresKetua === false) {
+          container.innerHTML = `
+            <div style="font-size: 0.82rem; color: var(--text-secondary); background: var(--bg-subtle); padding: 12px; border-radius: var(--radius-xs); border: 1px solid var(--border-light);">
+              Surat ini tidak mencantumkan penandatangan Ketua HIMATIF.
+            </div>
+          `;
+        } else if (doc.status === 'menunggu_ketua') {
           const nextMsg = doc.requiresPembina !== false
             ? 'Sebagai Ketua HIMATIF, stempel resmi ormawa akan dibubuhkan dan berkas diteruskan ke Wadek FT.'
             : 'Surat ini tidak memakai penandatangan Wadek FT; paraf dan cap Ketua HIMATIF langsung mengesahkan surat & QR.';
@@ -940,7 +970,11 @@
         npm: signerId,
         at: formatTodayID()
       };
-      activeDoc.status = 'menunggu_ketua';
+      const needsKetua = activeDoc.requiresKetua !== false;
+      const needsPembina = activeDoc.requiresPembina !== false;
+      activeDoc.status = (!needsKetua && !needsPembina)
+        ? 'disetujui'
+        : (!needsKetua ? 'menunggu_pembina' : 'menunggu_ketua');
       saveDoc(activeDoc);
       const synced = await syncApproveDoc(activeDoc.id, 'ketua_pelaksana', undefined, { signerName, signerId });
       if (synced) activeDoc = synced;
@@ -1024,6 +1058,7 @@
       document.getElementById('editSecretaryNim').value = activeDoc.secretaryNim || '2420506041';
       document.getElementById('editSubmitterName').value = activeDoc.submitterName || 'Emannuel Henji Pratama Putra';
       document.getElementById('editSubmitterNim').value = activeDoc.submitterNim || '2505060012';
+      document.getElementById('editRequiresKetua').checked = activeDoc.requiresKetua !== false;
       document.getElementById('editRequiresPembina').checked = activeDoc.requiresPembina !== false;
 
       const modalRev = document.getElementById('modalRevisionCallout');
@@ -1070,6 +1105,7 @@
       activeDoc.secretaryNim = document.getElementById('editSecretaryNim').value.trim();
       activeDoc.submitterName = document.getElementById('editSubmitterName').value.trim();
       activeDoc.submitterNim = document.getElementById('editSubmitterNim').value.trim();
+      activeDoc.requiresKetua = document.getElementById('editRequiresKetua').checked;
       activeDoc.requiresPembina = document.getElementById('editRequiresPembina').checked;
 
       const wasRevision = (activeDoc.status === 'revisi');
@@ -1112,6 +1148,7 @@
         submitterNim: activeDoc.submitterNim,
         secretaryName: activeDoc.secretaryName,
         secretaryNim: activeDoc.secretaryNim,
+        requiresKetua: activeDoc.requiresKetua,
         requiresPembina: activeDoc.requiresPembina
       });
       if (synced) activeDoc = synced;

@@ -232,13 +232,22 @@
           <input type="text" id="contactName" class="form-input" placeholder="Mis. Erny Kurniawati">
         </div>
 
-        <div class="form-group" style="background: #f8fafc; border: 1px solid var(--border-light); padding: 12px 16px; border-radius: var(--radius-sm);">
+        <div class="form-group" style="background: #f8fafc; border: 1px solid var(--border-light); padding: 12px 16px; border-radius: var(--radius-sm); display: flex; flex-direction: column; gap: 10px;">
+          <label style="display: flex; align-items: flex-start; gap: 10px; cursor: pointer; font-size: 0.84rem; font-weight: 600; color: var(--text-primary);">
+            <input type="checkbox" id="requiresKetuaInput" style="margin-top: 3px; width: 16px; height: 16px;">
+            <span>
+              Surat ini menyertakan penandatangan <strong>Ketua HIMATIF UNTIDAR (Naufal Miftakhul Siddiq)</strong>
+              <span style="display: block; font-size: 0.76rem; font-weight: 400; color: var(--text-secondary); margin-top: 2px;">
+                Biarkan tidak tercentang jika surat tidak mencantumkan Ketua HIMATIF / Naufal.
+              </span>
+            </span>
+          </label>
           <label style="display: flex; align-items: flex-start; gap: 10px; cursor: pointer; font-size: 0.84rem; font-weight: 600; color: var(--text-primary);">
             <input type="checkbox" id="requiresPembinaInput" style="margin-top: 3px; width: 16px; height: 16px;">
             <span>
               Surat ini menyertakan penandatangan <strong>Wakil Dekan FT (Dr. Sigit Iswahyudi, S.T., M.T.)</strong>
               <span style="display: block; font-size: 0.76rem; font-weight: 400; color: var(--text-secondary); margin-top: 2px;">
-                Biarkan tidak tercentang jika penandatangan surat hanya Ketua Pelaksana, Sekretaris, dan Ketua HIMATIF. Otomatis terdeteksi dari PDF yang diunggah.
+                Biarkan tidak tercentang jika surat tidak mencantumkan Wakil Dekan / Dr. Sigit. Kedua pilihan ini otomatis dideteksi dari PDF yang diunggah.
               </span>
             </span>
           </label>
@@ -328,6 +337,7 @@
           const el = document.getElementById(id);
           if (el) el.value = '';
         });
+      document.getElementById('requiresKetuaInput').checked = false;
       document.getElementById('requiresPembinaInput').checked = false;
       extractedLetterDate = '';
       showToast('Seluruh kolom formulir telah dikosongkan.');
@@ -344,6 +354,7 @@
       document.getElementById('participantName').value = '';
       document.getElementById('participantNim').value = '';
       document.getElementById('contactName').value = 'Ilyasa';
+      document.getElementById('requiresKetuaInput').checked = true;
       document.getElementById('requiresPembinaInput').checked = true;
 
       if (type === 'gedung') {
@@ -493,6 +504,10 @@
         const dest = `Yth. ${ythMatch[1].trim()}${ythMatch[2] ? ' ' + ythMatch[2].trim() : ''}`;
         setVal('destination', dest);
       }
+
+      const hasKetua = /ketua\s+himatif|naufal/i.test(text);
+      const ketuaBox = document.getElementById('requiresKetuaInput');
+      if (ketuaBox) ketuaBox.checked = hasKetua;
 
       const hasPembina = /sigit|wakil\s+dekan|dekan\s+fakultas\s+teknik|pembina/i.test(text);
       const pembinaBox = document.getElementById('requiresPembinaInput');
@@ -734,6 +749,7 @@
         secretaryNim,
         participantName: document.getElementById('participantName').value.trim(),
         participantNim: document.getElementById('participantNim').value.trim(),
+        requiresKetua: document.getElementById('requiresKetuaInput').checked,
         requiresPembina: document.getElementById('requiresPembinaInput').checked,
         eventDate,
         eventTime,

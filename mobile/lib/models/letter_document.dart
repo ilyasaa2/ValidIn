@@ -39,6 +39,7 @@ class LetterDocument {
   final String contactName;
   final String participantName;
   final String participantNim;
+  final bool requiresKetua;
   final bool requiresPembina;
   final String status; // 'menunggu_sekretaris', 'menunggu_pelaksana', 'menunggu_ketua', 'menunggu_pembina', 'disetujui', 'revisi'
   final String qrToken;
@@ -72,6 +73,7 @@ class LetterDocument {
     this.contactName = '',
     this.participantName = '',
     this.participantNim = '',
+    this.requiresKetua = true,
     this.requiresPembina = true,
     required this.status,
     required this.qrToken,
@@ -109,6 +111,7 @@ class LetterDocument {
     String? contactName,
     String? participantName,
     String? participantNim,
+    bool? requiresKetua,
     bool? requiresPembina,
     String? status,
     String? qrToken,
@@ -146,6 +149,7 @@ class LetterDocument {
       contactName: contactName ?? this.contactName,
       participantName: participantName ?? this.participantName,
       participantNim: participantNim ?? this.participantNim,
+      requiresKetua: requiresKetua ?? this.requiresKetua,
       requiresPembina: requiresPembina ?? this.requiresPembina,
       status: status ?? this.status,
       qrToken: qrToken ?? this.qrToken,
@@ -188,6 +192,7 @@ class LetterDocument {
         'contactName': contactName,
         'participantName': participantName,
         'participantNim': participantNim,
+        'requiresKetua': requiresKetua,
         'requiresPembina': requiresPembina,
         'status': status,
         'qrToken': qrToken,
@@ -224,6 +229,7 @@ class LetterDocument {
       contactName: json['contactName'] ?? '',
       participantName: json['participantName'] ?? '',
       participantNim: json['participantNim'] ?? '',
+      requiresKetua: json['requiresKetua'] != false,
       requiresPembina: json['requiresPembina'] != false,
       status: json['status'] ?? 'menunggu_pelaksana',
       qrToken: json['qrToken'] ?? '',
