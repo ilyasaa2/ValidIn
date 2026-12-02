@@ -28,6 +28,7 @@ class _SubmitScreenState extends State<SubmitScreen> {
   final _formKey = GlobalKey<FormState>();
 
   String _docType = 'Peminjaman Tempat / Gedung';
+  final _destinationCtrl = TextEditingController();
   final _eventNameCtrl = TextEditingController();
   final _docTitleCtrl = TextEditingController();
   late final TextEditingController _secretaryNameCtrl;
@@ -39,6 +40,7 @@ class _SubmitScreenState extends State<SubmitScreen> {
   final _locationCtrl = TextEditingController();
   final _borrowedItemsCtrl = TextEditingController();
   final _contactCtrl = TextEditingController();
+  bool _requiresPembina = false;
 
   bool _fileAttached = false;
   String _attachmentName = '';
@@ -66,6 +68,7 @@ class _SubmitScreenState extends State<SubmitScreen> {
 
   @override
   void dispose() {
+    _destinationCtrl.dispose();
     _eventNameCtrl.dispose();
     _docTitleCtrl.dispose();
     _secretaryNameCtrl.dispose();
@@ -155,6 +158,8 @@ class _SubmitScreenState extends State<SubmitScreen> {
     setState(() {
       if (type == 'gedung') {
         _docType = 'Peminjaman Tempat / Gedung';
+        _destinationCtrl.text = 'Yth. Dekan Fakultas Teknik di Universitas Tidar';
+        _requiresPembina = true;
         _docTitleCtrl.text =
             'Surat Permohonan Peminjaman Gedung FT 03 Ruang Kelas';
         _eventNameCtrl.text =
@@ -167,6 +172,8 @@ class _SubmitScreenState extends State<SubmitScreen> {
         _eventTimeCtrl.text = '06.00 - 16.00 WIB';
       } else if (type == 'sound') {
         _docType = 'Peminjaman Fasilitas / Alat';
+        _destinationCtrl.text = 'Yth. Dekan Fakultas Teknik di Universitas Tidar';
+        _requiresPembina = true;
         _docTitleCtrl.text =
             'Surat Permohonan Peminjaman Sound dan 2 Buah Mikrofon';
         _eventNameCtrl.text =
@@ -179,6 +186,8 @@ class _SubmitScreenState extends State<SubmitScreen> {
         _eventTimeCtrl.text = '06.00 - 16.00 WIB';
       } else if (type == 'seminar') {
         _docType = 'Permohonan Izin Kegiatan';
+        _destinationCtrl.text = 'Yth. Dekan Fakultas Teknik di Universitas Tidar';
+        _requiresPembina = true;
         _docTitleCtrl.text =
             'Surat Permohonan Izin Workshop Cloud & DevOps 2026';
         _eventNameCtrl.text = 'HIMATIF DevConnect 2026';
@@ -196,6 +205,7 @@ class _SubmitScreenState extends State<SubmitScreen> {
 
   void _clearForm() {
     setState(() {
+      _destinationCtrl.clear();
       _eventNameCtrl.clear();
       _docTitleCtrl.clear();
       _submitterNameCtrl.clear();
@@ -205,6 +215,7 @@ class _SubmitScreenState extends State<SubmitScreen> {
       _locationCtrl.clear();
       _borrowedItemsCtrl.clear();
       _contactCtrl.clear();
+      _requiresPembina = false;
       _fileAttached = false;
       _attachmentName = '';
       _attachmentSizeBytes = 0;
@@ -257,6 +268,9 @@ class _SubmitScreenState extends State<SubmitScreen> {
       title: _docTitleCtrl.text.trim(),
       type: _docType,
       eventName: _eventNameCtrl.text.trim(),
+      destination: _destinationCtrl.text.trim().isNotEmpty
+          ? _destinationCtrl.text.trim()
+          : 'Yth. Dekan Fakultas Teknik di Universitas Tidar',
       location: _locationCtrl.text.trim(),
       eventDate: _eventDateCtrl.text.trim(),
       eventTime: _eventTimeCtrl.text.trim(),
@@ -266,6 +280,7 @@ class _SubmitScreenState extends State<SubmitScreen> {
       secretaryNim: _secretaryNimCtrl.text.trim(),
       borrowedItems: _borrowedItemsCtrl.text.trim(),
       contactPerson: normalizedContact,
+      requiresPembina: _requiresPembina,
       status: 'menunggu_pelaksana',
       createdAt: _currentIndonesianDate(),
       qrToken: '',
@@ -285,6 +300,7 @@ class _SubmitScreenState extends State<SubmitScreen> {
       'title': localDoc.title,
       'type': localDoc.type,
       'eventName': localDoc.eventName,
+      'destination': localDoc.destination,
       'location': localDoc.location,
       'borrowedItems': localDoc.borrowedItems,
       'eventDate': localDoc.eventDate,
@@ -294,6 +310,7 @@ class _SubmitScreenState extends State<SubmitScreen> {
       'secretaryName': localDoc.secretaryName,
       'secretaryNim': localDoc.secretaryNim,
       'contactPerson': localDoc.contactPerson,
+      'requiresPembina': _requiresPembina,
       'attachmentName': _attachmentName,
       'attachmentSizeBytes': _attachmentSizeBytes,
       if (_attachmentBase64 != null) 'attachmentBase64': _attachmentBase64,
@@ -514,6 +531,14 @@ class _SubmitScreenState extends State<SubmitScreen> {
                               const SizedBox(height: 14),
 
                               _field(
+                                _destinationCtrl,
+                                'Tujuan Surat (Kepada Yth.) *',
+                                hintText:
+                                    'Mis. Yth. Dekan Fakultas Teknik di Universitas Tidar',
+                              ),
+                              const SizedBox(height: 12),
+
+                              _field(
                                 _eventNameCtrl,
                                 'Nama Program Kerja / Kegiatan *',
                                 hintText: 'Mis. Workshop Cloud HIMATIF 2026',
@@ -612,6 +637,33 @@ class _SubmitScreenState extends State<SubmitScreen> {
                                   hintText: '6285184709553',
                                   helperText:
                                       '10-15 digit angka (awal 08 otomatis jadi 628)',
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+
+                              Material(
+                                color: const Color(0xFFF8FAFC),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(8),
+                                  side: const BorderSide(
+                                      color: AppTheme.borderLight),
+                                ),
+                                child: SwitchListTile(
+                                  value: _requiresPembina,
+                                  onChanged: (v) =>
+                                      setState(() => _requiresPembina = v),
+                                  title: const Text(
+                                    'Sertakan Wakil Dekan FT (Dr. Sigit Iswahyudi)',
+                                    style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700),
+                                  ),
+                                  subtitle: const Text(
+                                    'Nonaktifkan jika surat hanya ditandatangani Ketua Pelaksana, Sekretaris, dan Ketua HIMATIF.',
+                                    style: TextStyle(fontSize: 11),
+                                  ),
+                                  contentPadding: const EdgeInsets.symmetric(
+                                      horizontal: 12, vertical: 2),
                                 ),
                               ),
                               const SizedBox(height: 14),

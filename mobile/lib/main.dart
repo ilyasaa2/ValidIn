@@ -875,12 +875,13 @@ class _LetterCard extends StatelessWidget {
                     sub: doc.ketuaApproval != null
                         ? '(${doc.ketuaApproval!.by})'
                         : ''),
-                _StepData(
-                    label: 'Wakil Dekan I FT',
-                    state: s4,
-                    sub: doc.pembinaApproval != null
-                        ? '(${doc.pembinaApproval!.by})'
-                        : ''),
+                if (doc.requiresPembina)
+                  _StepData(
+                      label: 'Wakil Dekan I FT',
+                      state: s4,
+                      sub: doc.pembinaApproval != null
+                          ? '(${doc.pembinaApproval!.by})'
+                          : ''),
               ],
               isComplete: doc.isApproved,
             ),
@@ -1051,7 +1052,10 @@ class _Stepper extends StatelessWidget {
                       fontWeight: FontWeight.w800,
                       color: AppTheme.textSecondary,
                       letterSpacing: 0.5)),
-              Text(isComplete ? 'Selesai 4/4' : 'Dalam Proses',
+              Text(
+                  isComplete
+                      ? 'Selesai ${stages.length}/${stages.length}'
+                      : 'Dalam Proses',
                   style: const TextStyle(
                       fontSize: 10,
                       fontWeight: FontWeight.w700,

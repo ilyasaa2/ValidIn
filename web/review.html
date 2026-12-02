@@ -191,19 +191,19 @@
               </div>
             </div>
 
-            <!-- Row 2: Mengetahui (Ketua HIMATIF & Wadek FT) -->
+            <!-- Row 2: Mengetahui (Ketua HIMATIF & opsional Wadek FT) -->
             <div style="text-align: center; font-size: 0.84rem; margin-bottom: -18px;">Mengetahui,</div>
-            <div class="sign-row-1">
-              <div class="sign-col">
+            <div class="sign-row-1" id="mengetahuiSignRow">
+              <div class="sign-col" id="ketuaSignColumn">
                 <div class="sign-title">Ketua HIMATIF UNTIDAR,</div>
                 <div class="sign-space" id="signKetuaSpace">
                   <!-- Injected via JS -->
                 </div>
-                <div class="sign-name">Naufal Miftakhul Siddiq</div>
-                <div class="sign-id">NPM. 2440506060</div>
+                <div class="sign-name" id="paperSignKetua">Naufal Miftakhul Siddiq</div>
+                <div class="sign-id" id="paperSignKetuaNim">NPM. 2440506060</div>
               </div>
 
-              <div class="sign-col">
+              <div class="sign-col" id="pembinaSignColumn">
                 <div class="sign-title" id="signPembinaTitle">Wakil Dekan Bidang Akademik & Kemahasiswaan FT,</div>
                 <div class="sign-space" id="signPembinaSpace">
                   <!-- Injected via JS -->
@@ -405,6 +405,13 @@
           </div>
         </div>
 
+        <div class="form-group" style="margin-top: 12px; padding: 10px 12px; background: #f8fafc; border: 1px solid var(--border-light); border-radius: var(--radius-xs);">
+          <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 0.82rem; font-weight: 600;">
+            <input type="checkbox" id="editRequiresPembina" style="width: 15px; height: 15px;">
+            <span>Sertakan penandatangan Wakil Dekan FT (Dr. Sigit Iswahyudi, S.T., M.T.)</span>
+          </label>
+        </div>
+
         <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 24px; padding-top: 14px; border-top: 1px solid var(--border-light);">
           <button type="button" class="btn btn-outline" onclick="closeEditModal()">Batal</button>
           <button type="submit" class="btn btn-warning" style="background: #d97706; border-color: #d97706; color: white; font-weight: 700; padding: 10px 18px;">
@@ -508,26 +515,66 @@
       const secNim = (doc.secretaryApproval && doc.secretaryApproval.npm) || doc.secretaryNim || '-';
       const subName = (doc.pelaksanaApproval && doc.pelaksanaApproval.by) || doc.submitterName || 'Ketua Pelaksana';
       const subNim = (doc.pelaksanaApproval && doc.pelaksanaApproval.npm) || doc.submitterNim || '-';
-      const ketName = (doc.ketuaApproval && doc.ketuaApproval.by) || 'Naufal Miftakhul Siddiq';
+      const ketName = (doc.ketuaApproval && doc.ketuaApproval.by) || doc.ketuaName || 'Naufal Miftakhul Siddiq';
+      const ketNim = (doc.ketuaApproval && doc.ketuaApproval.npm) || doc.ketuaNim || '2440506060';
       const pembinaName = (doc.pembinaApproval && doc.pembinaApproval.by) || 'Dr. Sigit Iswahyudi, S.T., M.T.';
+      const needsPembina = doc.requiresPembina !== false;
 
       // Meta & Titles
       document.getElementById('breadDocNumber').textContent = doc.regNumber;
       document.getElementById('pageDocTitle').textContent = doc.title;
       document.getElementById('paperRegNumber').textContent = doc.regNumber;
-      document.getElementById('paperSubject').textContent = doc.type.split('/')[0].trim();
+      document.getElementById('paperSubject').textContent = doc.title || doc.type.split('/')[0].trim();
       document.getElementById('paperDateLocation').textContent = `Magelang, ${doc.createdAt || formatTodayID()}`;
       document.getElementById('paperDestination').innerHTML = escapeHtml(doc.destination || 'Yth. Dekan Fakultas Teknik di Universitas Tidar').replace(' di ', '<br>di ');
       document.getElementById('paperEventNameText').textContent = doc.eventName;
       document.getElementById('paperDetailDays').textContent = doc.eventDate;
       document.getElementById('paperDetailTime').textContent = doc.eventTime;
       document.getElementById('paperDetailLocation').textContent = doc.location;
-      document.getElementById('paperItemNotice').textContent = doc.borrowedItems || doc.location;
+      const closingEl = document.getElementById('paperClosingText');
+      if (doc.participantName) {
+        closingEl.innerHTML = `
+          Maka kami selaku panitia bermaksud memohon izin untuk mahasiswa berikut:<br>
+          <table class="details-table" style="margin: 8px 0 14px 0;">
+            <tr><td class="col-key">Nama</td><td>: <strong>${escapeHtml(doc.participantName)}</strong></td></tr>
+            <tr><td class="col-key">NPM</td><td>: ${escapeHtml(doc.participantNim || '-')}</td></tr>
+          </table>
+          Untuk dapat <strong>mengikuti dan menyelesaikan seluruh kegiatan</strong> ${escapeHtml(doc.eventName)} dan <strong>tidak mengikuti kegiatan lain</strong> di luar ${escapeHtml(doc.eventName)}.<br><br>
+          Demikian surat permohonan ini kami sampaikan. Atas perhatian Saudara/i kami ucapkan terima kasih.
+        `;
+      } else {
+        closingEl.innerHTML = `
+          Sehubung dengan kegiatan tersebut, kami selaku panitia bermaksud mengajukan <span>${escapeHtml(doc.borrowedItems || doc.location)}</span> demi terlaksananya kegiatan tersebut.<br><br>
+          Demikian surat permohonan ini kami sampaikan. Atas perhatian Bapak/Ibu kami sampaikan terima kasih.
+        `;
+      }
       document.getElementById('paperSignSubmitter').textContent = subName;
       document.getElementById('paperSignSubmitterNim').textContent = `NPM. ${subNim}`;
       document.getElementById('paperSignSecretary').textContent = secName;
       document.getElementById('paperSignSecretaryNim').textContent = `NPM. ${secNim}`;
-      document.getElementById('paperContactPerson').textContent = doc.contactPerson;
+      document.getElementById('paperSignKetua').textContent = ketName;
+      document.getElementById('paperSignKetuaNim').textContent = `NPM. ${ketNim}`;
+      const cpDisplay = doc.contactName
+        ? `${doc.contactPerson} (${doc.contactName})`
+        : doc.contactPerson;
+      document.getElementById('paperContactPerson').textContent = cpDisplay;
+
+      // Toggle Wadek / Dr. Sigit signature column strictly based on template/document
+      const pembinaCol = document.getElementById('pembinaSignColumn');
+      const mengetahuiRow = document.getElementById('mengetahuiSignRow');
+      if (pembinaCol && mengetahuiRow) {
+        if (needsPembina) {
+          pembinaCol.style.display = 'flex';
+          mengetahuiRow.style.gridTemplateColumns = '';
+          mengetahuiRow.style.maxWidth = '';
+          mengetahuiRow.style.margin = '';
+        } else {
+          pembinaCol.style.display = 'none';
+          mengetahuiRow.style.gridTemplateColumns = '1fr';
+          mengetahuiRow.style.maxWidth = '320px';
+          mengetahuiRow.style.margin = '0 auto';
+        }
+      }
 
       // Uploaded PDF panel
       const pdfPanel = document.getElementById('uploadedPdfPanel');
@@ -678,19 +725,20 @@
           </div>
         </div>
 
+        ${doc.requiresPembina !== false ? `
         <div class="audit-step ${isApproved ? 'done' : (hasKetua && !isRevision ? 'active' : '')}">
           <div class="audit-marker">${isApproved ? '✓' : '4'}</div>
           <div class="audit-info">
             <div class="audit-label">Disposisi & Pengesahan Wadek FT</div>
             <div class="audit-meta">${doc.pembinaApproval ? `${doc.pembinaApproval.by} (${doc.pembinaApproval.at})` : 'Menunggu Disposisi Fakultas'}</div>
           </div>
-        </div>
+        </div>` : ''}
 
         <div class="audit-step ${isApproved ? 'done' : ''}">
-          <div class="audit-marker">${isApproved ? '★' : '5'}</div>
+          <div class="audit-marker">${isApproved ? '★' : (doc.requiresPembina !== false ? '5' : '4')}</div>
           <div class="audit-info">
-            <div class="audit-label">Penerbitan QR Code Satpam</div>
-            <div class="audit-meta">${isApproved ? 'Surat Sah & QR Siap Dipindai Satpam' : 'Otomatis aktif setelah disetujui Wadek'}</div>
+            <div class="audit-label">Penerbitan QR Code Verifikasi</div>
+            <div class="audit-meta">${isApproved ? 'Surat Sah & QR Siap Dipindai' : (doc.requiresPembina !== false ? 'Otomatis aktif setelah disetujui Wadek' : 'Otomatis aktif setelah disetujui Ketua HIMATIF')}</div>
           </div>
         </div>
       `;
@@ -791,23 +839,26 @@
         }
       } else if (role === 'ketua_himatif') {
         if (doc.status === 'menunggu_ketua') {
+          const nextMsg = doc.requiresPembina !== false
+            ? 'Sebagai Ketua HIMATIF, stempel resmi ormawa akan dibubuhkan dan berkas diteruskan ke Wadek FT.'
+            : 'Surat ini tidak memakai penandatangan Wadek FT; paraf dan cap Ketua HIMATIF langsung mengesahkan surat & QR.';
           container.innerHTML = `
             <button class="btn btn-primary" style="width: 100%; background: #1d4ed8; border-color: #1d4ed8;" onclick="approveAsKetuaHimatif()">
-              Beri Paraf & Cap HIMATIF UNTIDAR
+              ${doc.requiresPembina !== false ? 'Beri Paraf & Cap HIMATIF UNTIDAR' : 'Sahkan Surat & Terbitkan QR (Ketua HIMATIF)'}
             </button>
             <button class="btn btn-danger" style="width: 100%; margin-top: 8px;" onclick="rejectForRevision()">
               Kembalikan untuk Revisi
             </button>
             <div style="font-size: 0.78rem; color: var(--text-secondary); margin-top: 8px;">
-              Sebagai Ketua HIMATIF, stempel resmi ormawa akan dibubuhkan dan berkas diteruskan ke Wadek FT.
+              ${nextMsg}
             </div>
           `;
         } else {
           container.innerHTML = `
             <div style="font-size: 0.82rem; color: var(--seal-green); background: var(--seal-green-bg); padding: 12px; border-radius: var(--radius-xs); border: 1px solid var(--seal-green-border);">
-              ✓ Anda (Naufal Miftakhul Siddiq) telah membubuhkan paraf dan cap resmi HIMATIF.
+              ✓ Anda (${escapeHtml(doc.ketuaName || 'Naufal Miftakhul Siddiq')}) telah membubuhkan paraf dan cap resmi HIMATIF.
             </div>
-            ${doc.status === 'menunggu_pembina' ? `
+            ${doc.status === 'menunggu_pembina' && doc.requiresPembina !== false ? `
               <div class="quick-role-switch-banner">
                 <strong>Selanjutnya:</strong> Menunggu disposisi Wadek FT.
                 <button class="btn btn-outline btn-sm" style="width: 100%; margin-top: 8px;" onclick="switchRoleAndSign('wadek')">
@@ -818,7 +869,13 @@
           `;
         }
       } else if (role === 'wadek') {
-        if (doc.status === 'menunggu_pembina') {
+        if (doc.requiresPembina === false) {
+          container.innerHTML = `
+            <div style="font-size: 0.82rem; color: var(--text-secondary); background: var(--bg-subtle); padding: 12px; border-radius: var(--radius-xs); border: 1px solid var(--border-light);">
+              Surat ini tidak memerlukan tanda tangan / pengesahan Wakil Dekan FT (berhenti pada pengesahan Ketua HIMATIF).
+            </div>
+          `;
+        } else if (doc.status === 'menunggu_pembina') {
           container.innerHTML = `
             <button class="btn btn-success" style="width: 100%;" onclick="openDispositionModal()">
               Tulis Disposisi & Sahkan QR Code
@@ -892,17 +949,22 @@
     }
 
     async function approveAsKetuaHimatif() {
-      activeDoc.status = 'menunggu_pembina';
+      const needsPembina = activeDoc.requiresPembina !== false;
+      activeDoc.status = needsPembina ? 'menunggu_pembina' : 'disetujui';
       activeDoc.ketuaApproval = {
-        by: 'Naufal Miftakhul Siddiq',
-        npm: '2440506060',
+        by: activeDoc.ketuaName || 'Naufal Miftakhul Siddiq',
+        npm: activeDoc.ketuaNim || '2440506060',
         role: 'Ketua HIMATIF UNTIDAR',
         at: formatTodayID()
       };
       saveDoc(activeDoc);
       const synced = await syncApproveDoc(activeDoc.id, 'ketua_himatif');
       if (synced) activeDoc = synced;
-      showToast('Surat berhasil diparaf dan diteruskan ke Dekanat FT UNTIDAR!');
+      showToast(
+        needsPembina
+          ? 'Surat berhasil diparaf dan diteruskan ke Dekanat FT UNTIDAR!'
+          : 'Surat disahkan resmi oleh Ketua HIMATIF UNTIDAR! QR Code aktif.'
+      );
       renderReviewView();
     }
 
@@ -962,6 +1024,7 @@
       document.getElementById('editSecretaryNim').value = activeDoc.secretaryNim || '2420506041';
       document.getElementById('editSubmitterName').value = activeDoc.submitterName || 'Emannuel Henji Pratama Putra';
       document.getElementById('editSubmitterNim').value = activeDoc.submitterNim || '2505060012';
+      document.getElementById('editRequiresPembina').checked = activeDoc.requiresPembina !== false;
 
       const modalRev = document.getElementById('modalRevisionCallout');
       const modalRevText = document.getElementById('modalRevisionText');
@@ -1007,6 +1070,7 @@
       activeDoc.secretaryNim = document.getElementById('editSecretaryNim').value.trim();
       activeDoc.submitterName = document.getElementById('editSubmitterName').value.trim();
       activeDoc.submitterNim = document.getElementById('editSubmitterNim').value.trim();
+      activeDoc.requiresPembina = document.getElementById('editRequiresPembina').checked;
 
       const wasRevision = (activeDoc.status === 'revisi');
 
@@ -1047,7 +1111,8 @@
         submitterName: activeDoc.submitterName,
         submitterNim: activeDoc.submitterNim,
         secretaryName: activeDoc.secretaryName,
-        secretaryNim: activeDoc.secretaryNim
+        secretaryNim: activeDoc.secretaryNim,
+        requiresPembina: activeDoc.requiresPembina
       });
       if (synced) activeDoc = synced;
       closeEditModal();

@@ -216,12 +216,40 @@
           </div>
         </div>
 
+        <div class="form-row-2col" style="margin-bottom: 6px;">
+          <div class="form-group">
+            <label class="form-label" for="participantName">Nama Mahasiswa yang Diizinkan (Opsional)</label>
+            <input type="text" id="participantName" class="form-input" placeholder="Mis. Ahmad Izzuddin (khusus surat izin mahasiswa)">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="participantNim">NPM Mahasiswa (Opsional)</label>
+            <input type="text" id="participantNim" class="form-input" placeholder="Mis. 2605060008">
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="contactName">Nama Narahubung CP (Opsional)</label>
+          <input type="text" id="contactName" class="form-input" placeholder="Mis. Erny Kurniawati">
+        </div>
+
+        <div class="form-group" style="background: #f8fafc; border: 1px solid var(--border-light); padding: 12px 16px; border-radius: var(--radius-sm);">
+          <label style="display: flex; align-items: flex-start; gap: 10px; cursor: pointer; font-size: 0.84rem; font-weight: 600; color: var(--text-primary);">
+            <input type="checkbox" id="requiresPembinaInput" style="margin-top: 3px; width: 16px; height: 16px;">
+            <span>
+              Surat ini menyertakan penandatangan <strong>Wakil Dekan FT (Dr. Sigit Iswahyudi, S.T., M.T.)</strong>
+              <span style="display: block; font-size: 0.76rem; font-weight: 400; color: var(--text-secondary); margin-top: 2px;">
+                Biarkan tidak tercentang jika penandatangan surat hanya Ketua Pelaksana, Sekretaris, dan Ketua HIMATIF. Otomatis terdeteksi dari PDF yang diunggah.
+              </span>
+            </span>
+          </label>
+        </div>
+
         <div class="form-group" style="background: #eff6ff; border: 1.5px solid #bfdbfe; padding: 14px 18px; border-radius: var(--radius-sm);">
           <div style="font-weight: 800; color: #1e3a8a; font-size: 0.86rem; margin-bottom: 4px;">
             Alur Pengesahan Berjenjang (Tahap 1):
           </div>
-          <div style="font-size: 0.82rem; color: #1e40af; line-height: 1.45;">
-            Setelah dikirim oleh <strong>Sekretaris Panitia</strong> yang tercatat pada formulir, berkas otomatis mendapat paraf kesekretariatan dan diteruskan ke <strong>Ketua Pelaksana</strong>, <strong>Ketua HIMATIF</strong>, dan <strong>Wakil Dekan I FT</strong>.
+          <div id="flowSummaryText" style="font-size: 0.82rem; color: #1e40af; line-height: 1.45;">
+            Setelah dikirim oleh <strong>Sekretaris Panitia</strong> yang tercatat pada formulir, berkas otomatis mendapat paraf kesekretariatan dan diteruskan sesuai susunan penandatangan surat.
           </div>
         </div>
 
@@ -294,11 +322,13 @@
 
     function clearFormFields() {
       ['regNumberInput', 'destination', 'eventName', 'docTitle', 'secretaryName', 'secretaryNim',
-       'submitterName', 'submitterNim', 'eventDate', 'eventTime', 'location', 'borrowedItems', 'contactPerson']
+       'submitterName', 'submitterNim', 'eventDate', 'eventTime', 'location', 'borrowedItems',
+       'contactPerson', 'participantName', 'participantNim', 'contactName']
         .forEach(id => {
           const el = document.getElementById(id);
           if (el) el.value = '';
         });
+      document.getElementById('requiresPembinaInput').checked = false;
       extractedLetterDate = '';
       showToast('Seluruh kolom formulir telah dikosongkan.');
     }
@@ -311,6 +341,10 @@
       document.getElementById('submitterName').value = 'Emannuel Henji Pratama Putra';
       document.getElementById('submitterNim').value = '2505060012';
       document.getElementById('contactPerson').value = '6285184709553';
+      document.getElementById('participantName').value = '';
+      document.getElementById('participantNim').value = '';
+      document.getElementById('contactName').value = 'Ilyasa';
+      document.getElementById('requiresPembinaInput').checked = true;
 
       if (type === 'gedung') {
         document.getElementById('docType').value = 'Peminjaman Tempat / Gedung';
@@ -451,11 +485,7 @@
         setVal('eventName', kegiatanMatch[1]);
       }
       if (perihalMatch) {
-        const rawPerihal = perihalMatch[1].trim();
-        const combinedTitle = (rawPerihal.length <= 14 && kegiatanMatch)
-          ? `${rawPerihal} (${kegiatanMatch[1].trim()})`
-          : rawPerihal;
-        setVal('docTitle', combinedTitle);
+        setVal('docTitle', perihalMatch[1].trim());
       }
 
       const ythMatch = text.match(/Yth\.?\s*\n?\s*([^\n]+)(?:\s*\n\s*(di\s+[^\n]+))?/i);
@@ -463,6 +493,10 @@
         const dest = `Yth. ${ythMatch[1].trim()}${ythMatch[2] ? ' ' + ythMatch[2].trim() : ''}`;
         setVal('destination', dest);
       }
+
+      const hasPembina = /sigit|wakil\s+dekan|dekan\s+fakultas\s+teknik|pembina/i.test(text);
+      const pembinaBox = document.getElementById('requiresPembinaInput');
+      if (pembinaBox) pembinaBox.checked = hasPembina;
 
       const tglMatch = text.match(/Hari\s*,\s*Tanggal\s*:\s*([^\n]+)/i);
       if (tglMatch) setVal('eventDate', tglMatch[1]);
@@ -480,7 +514,12 @@
 
       const izinStudentMatch = text.match(/memohon\s+izin\s+untuk\s+mahasiswa\s+berikut[\s\S]{0,160}?Nama\s*:\s*([^\n]+)[\s\S]{0,80}?NPM\s*:\s*([0-9]{8,12})/i);
       if (izinStudentMatch) {
+        setVal('participantName', izinStudentMatch[1]);
+        setVal('participantNim', izinStudentMatch[2]);
         setVal('borrowedItems', `Izin mahasiswa ${izinStudentMatch[1].trim()} (NPM ${izinStudentMatch[2].trim()}) mengikuti ${kegiatanMatch ? kegiatanMatch[1].trim() : 'kegiatan'}`);
+      } else {
+        setVal('participantName', '');
+        setVal('participantNim', '');
       }
 
       const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
@@ -523,10 +562,11 @@
         }
       }
 
-      const cpMatch = text.match(/(?:CP|Contact\s+Person)\s*:\s*(\+?[0-9][0-9\s-]{8,20})/i);
+      const cpMatch = text.match(/(?:CP|Contact\s+Person)\s*:\s*(\+?[0-9][0-9\s-]{8,20})(?:\s*\(([^)]+)\))?/i);
       if (cpMatch) {
         const normalized = normalizeWhatsAppNumber(cpMatch[1]);
         if (normalized) setVal('contactPerson', normalized);
+        if (cpMatch[2]) setVal('contactName', cpMatch[2]);
       }
 
       if (!document.getElementById('docTitle').value && fileName) {
@@ -692,11 +732,15 @@
         submitterRole: 'Ketua Pelaksana',
         secretaryName,
         secretaryNim,
+        participantName: document.getElementById('participantName').value.trim(),
+        participantNim: document.getElementById('participantNim').value.trim(),
+        requiresPembina: document.getElementById('requiresPembinaInput').checked,
         eventDate,
         eventTime,
         location,
         borrowedItems,
         contactPerson,
+        contactName: document.getElementById('contactName').value.trim(),
         status: 'menunggu_pelaksana',
         createdAt: todayID,
         secretaryApproval: {

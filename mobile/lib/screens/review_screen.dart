@@ -99,6 +99,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
 
   Future<void> _approveAsKetuaHimatif() async {
     final user = widget.store.currentUser;
+    final needsPembina = _doc.requiresPembina;
     final localUpdated = _doc.copyWith(
       ketuaApproval: ApprovalStage(
         by: user?.name.isNotEmpty == true
@@ -107,11 +108,13 @@ class _ReviewScreenState extends State<ReviewScreen> {
         npmOrNip: user?.idNum.isNotEmpty == true ? user!.idNum : '2440506060',
         at: _currentIndonesianDate(),
       ),
-      status: 'menunggu_pembina',
+      status: needsPembina ? 'menunggu_pembina' : 'disetujui',
     );
     await _handleAction(
       widget.store.approveDoc(localUpdated, 'ketua_himatif'),
-      'Surat diparaf dan diteruskan ke Dekanat FT UNTIDAR.',
+      needsPembina
+          ? 'Surat diparaf dan diteruskan ke Dekanat FT UNTIDAR.'
+          : 'Surat disahkan resmi oleh Ketua HIMATIF UNTIDAR dan QR Code aktif.',
     );
   }
 
@@ -444,7 +447,12 @@ class _OfficialPaperCard extends StatelessWidget {
                         children: [
                           _metaRow('Nomor', doc.regNumber),
                           _metaRow('Lampiran', '-'),
-                          _metaRow('Perihal', doc.type.split('/').first.trim()),
+                          _metaRow(
+                            'Perihal',
+                            doc.title.isNotEmpty
+                                ? doc.title
+                                : doc.type.split('/').first.trim(),
+                          ),
                         ],
                       ),
                     ),
@@ -459,12 +467,10 @@ class _OfficialPaperCard extends StatelessWidget {
                 const SizedBox(height: 14),
 
                 // ── Destinasi ──
-                const Text('Kepada Yth.', style: TextStyle(fontSize: 11)),
-                const Text('Dekan Fakultas Teknik',
-                    style:
-                        TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
-                const Text('di Universitas Tidar',
-                    style: TextStyle(fontSize: 11)),
+                Text(
+                  doc.destination.replaceAll(' di ', '\ndi '),
+                  style: const TextStyle(fontSize: 11, height: 1.4),
+                ),
                 const SizedBox(height: 14),
 
                 // ── Body ──
@@ -492,24 +498,59 @@ class _OfficialPaperCard extends StatelessWidget {
                 _DetailTable(doc: doc),
                 const SizedBox(height: 12),
 
-                RichText(
-                  text: TextSpan(
+                if (doc.participantName.isNotEmpty) ...[
+                  const Text(
+                    'Maka kami selaku panitia bermaksud memohon izin untuk mahasiswa berikut:',
+                    style: TextStyle(
+                        fontSize: 11, color: AppTheme.textPrimary, height: 1.6),
+                  ),
+                  const SizedBox(height: 6),
+                  Container(
+                    decoration: BoxDecoration(
+                      border: Border.all(color: AppTheme.borderLight),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Table(
+                      columnWidths: const {
+                        0: IntrinsicColumnWidth(),
+                        1: FlexColumnWidth(),
+                      },
+                      children: [
+                        _metaRow('Nama', doc.participantName),
+                        _metaRow('NPM',
+                            doc.participantNim.isNotEmpty ? doc.participantNim : '-'),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Untuk dapat mengikuti dan menyelesaikan seluruh kegiatan ${doc.eventName} dan tidak mengikuti kegiatan lain di luar ${doc.eventName}.\n\nDemikian surat permohonan ini kami sampaikan. Atas perhatian Saudara/i kami ucapkan terima kasih.',
                     style: const TextStyle(
                         fontSize: 11, color: AppTheme.textPrimary, height: 1.6),
-                    children: [
-                      const TextSpan(
-                          text:
-                              'Sehubung dengan kegiatan tersebut, kami selaku panitia bermaksud mengajukan '),
-                      TextSpan(
-                        text: doc.location,
-                        style: const TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                      const TextSpan(
-                          text:
-                              ' demi terlaksananya kegiatan tersebut.\n\nDemikian surat permohonan ini kami sampaikan. Atas perhatian Bapak/Ibu kami sampaikan terima kasih.'),
-                    ],
                   ),
-                ),
+                ] else
+                  RichText(
+                    text: TextSpan(
+                      style: const TextStyle(
+                          fontSize: 11,
+                          color: AppTheme.textPrimary,
+                          height: 1.6),
+                      children: [
+                        const TextSpan(
+                            text:
+                                'Sehubung dengan kegiatan tersebut, kami selaku panitia bermaksud mengajukan '),
+                        TextSpan(
+                          text: doc.borrowedItems.isNotEmpty
+                              ? doc.borrowedItems
+                              : doc.location,
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        const TextSpan(
+                            text:
+                                ' demi terlaksananya kegiatan tersebut.\n\nDemikian surat permohonan ini kami sampaikan. Atas perhatian Bapak/Ibu kami sampaikan terima kasih.'),
+                      ],
+                    ),
+                  ),
                 const SizedBox(height: 20),
 
                 // ── Tanda Tangan Matrix ──
@@ -526,9 +567,15 @@ class _OfficialPaperCard extends StatelessWidget {
                     const Text('Contact Person: ',
                         style: TextStyle(
                             fontSize: 10, fontWeight: FontWeight.w700)),
-                    Text(doc.contactPerson,
+                    Expanded(
+                      child: Text(
+                        doc.contactName.isNotEmpty
+                            ? '${doc.contactPerson} (${doc.contactName})'
+                            : doc.contactPerson,
                         style: const TextStyle(
-                            fontSize: 10, color: AppTheme.textSecondary)),
+                            fontSize: 10, color: AppTheme.textSecondary),
+                      ),
+                    ),
                   ],
                 ),
               ],
@@ -714,34 +761,51 @@ class _SignatureMatrix extends StatelessWidget {
         ),
         const SizedBox(height: 6),
         Row(
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Expanded(
+              child: Align(
+                alignment: doc.requiresPembina
+                    ? Alignment.center
+                    : Alignment.center,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                      maxWidth: doc.requiresPembina ? double.infinity : 220),
+                  child: _SignBox(
+                    title: 'Ketua HIMATIF UNTIDAR,',
+                    name: doc.ketuaApproval?.by.isNotEmpty == true
+                        ? doc.ketuaApproval!.by
+                        : 'Naufal Miftakhul Siddiq',
+                    nim:
+                        'NPM. ${doc.ketuaApproval?.npmOrNip.isNotEmpty == true ? doc.ketuaApproval!.npmOrNip : '2440506060'}',
+                    isApproved: doc.ketuaApproval != null,
+                    approvedAt: doc.ketuaApproval?.at,
+                    signText:
+                        _shortSign(doc.ketuaApproval?.by ?? 'Naufal M.S.'),
+                    stampLabel: 'HIMATIF\nUNTIDAR',
+                    stampColor: AppTheme.untidarBlue,
+                  ),
+                ),
+              ),
+            ),
+            if (doc.requiresPembina) ...[
+              const SizedBox(width: 12),
+              Expanded(
                 child: _SignBox(
-              title: 'Ketua HIMATIF UNTIDAR,',
-              name: doc.ketuaApproval?.by.isNotEmpty == true
-                  ? doc.ketuaApproval!.by
-                  : 'Naufal Miftakhul Siddiq',
-              nim: 'NPM. ${doc.ketuaApproval?.npmOrNip.isNotEmpty == true ? doc.ketuaApproval!.npmOrNip : '2440506060'}',
-              isApproved: doc.ketuaApproval != null,
-              approvedAt: doc.ketuaApproval?.at,
-              signText: _shortSign(doc.ketuaApproval?.by ?? 'Naufal M.S.'),
-              stampLabel: 'HIMATIF\nUNTIDAR',
-              stampColor: AppTheme.untidarBlue,
-            )),
-            const SizedBox(width: 12),
-            Expanded(
-                child: _SignBox(
-              title: 'Wakil Dekan Bid. Akademik & Kemahasiswaan FT,',
-              name: doc.pembinaApproval?.by.isNotEmpty == true
-                  ? doc.pembinaApproval!.by
-                  : 'Dr. Sigit Iswahyudi, S.T., M.T.',
-              nim: 'NIP. ${doc.pembinaApproval?.npmOrNip.isNotEmpty == true ? doc.pembinaApproval!.npmOrNip : '197510302021211005'}',
-              isApproved: doc.isApproved,
-              approvedAt: doc.pembinaApproval?.at,
-              signText: 'Dr. Sigit I.',
-              stampLabel: 'FAKULTAS\nTEKNIK',
-              stampColor: const Color(0xFF15803D),
-            )),
+                  title: 'Wakil Dekan Bid. Akademik & Kemahasiswaan FT,',
+                  name: doc.pembinaApproval?.by.isNotEmpty == true
+                      ? doc.pembinaApproval!.by
+                      : 'Dr. Sigit Iswahyudi, S.T., M.T.',
+                  nim:
+                      'NIP. ${doc.pembinaApproval?.npmOrNip.isNotEmpty == true ? doc.pembinaApproval!.npmOrNip : '197510302021211005'}',
+                  isApproved: doc.isApproved,
+                  approvedAt: doc.pembinaApproval?.at,
+                  signText: 'Dr. Sigit I.',
+                  stampLabel: 'FAKULTAS\nTEKNIK',
+                  stampColor: const Color(0xFF15803D),
+                ),
+              ),
+            ],
           ],
         ),
       ],
@@ -977,22 +1041,25 @@ class _AuditTrailCard extends StatelessWidget {
                     : 'Menunggu Peninjauan Ormawa',
                 hasKetua,
                 hasPelaksana && !hasKetua),
-            _auditStep(
-                '4',
-                'Disposisi & Pengesahan Wadek FT',
-                doc.pembinaApproval?.by ?? 'Dr. Sigit Iswahyudi, S.T., M.T.',
-                isApproved
-                    ? 'Disahkan (${doc.pembinaApproval!.at})'
-                    : 'Menunggu Disposisi Fakultas',
-                isApproved,
-                hasKetua && !isApproved),
+            if (doc.requiresPembina)
+              _auditStep(
+                  '4',
+                  'Disposisi & Pengesahan Wadek FT',
+                  doc.pembinaApproval?.by ?? 'Dr. Sigit Iswahyudi, S.T., M.T.',
+                  isApproved
+                      ? 'Disahkan (${doc.pembinaApproval?.at ?? '-'})'
+                      : 'Menunggu Disposisi Fakultas',
+                  isApproved,
+                  hasKetua && !isApproved),
             _auditStep(
                 '★',
-                'Penerbitan QR Code Satpam',
+                'Penerbitan QR Code Verifikasi',
                 '',
                 isApproved
-                    ? 'Surat Sah & QR Siap Dipindai Satpam'
-                    : 'Otomatis aktif setelah disetujui Wadek',
+                    ? 'Surat Sah & QR Siap Dipindai'
+                    : (doc.requiresPembina
+                        ? 'Otomatis aktif setelah disetujui Wadek'
+                        : 'Otomatis aktif setelah disetujui Ketua HIMATIF'),
                 isApproved,
                 false),
           ],
@@ -1202,6 +1269,10 @@ class _ActionPanel extends StatelessWidget {
     }
 
     if (role == 'wadek') {
+      if (!doc.requiresPembina) {
+        return _pendingInfo(
+            'Surat ini tidak memerlukan pengesahan Wakil Dekan FT (selesai di Ketua HIMATIF).');
+      }
       if (doc.ketuaApproval != null && !doc.isApproved) {
         return Column(
           children: [

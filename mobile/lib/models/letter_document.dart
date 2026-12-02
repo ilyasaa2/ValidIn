@@ -36,6 +36,10 @@ class LetterDocument {
   final String borrowedItems;
   final String destination;
   final String contactPerson;
+  final String contactName;
+  final String participantName;
+  final String participantNim;
+  final bool requiresPembina;
   final String status; // 'menunggu_sekretaris', 'menunggu_pelaksana', 'menunggu_ketua', 'menunggu_pembina', 'disetujui', 'revisi'
   final String qrToken;
   final String dispositionNote;
@@ -65,6 +69,10 @@ class LetterDocument {
     this.borrowedItems = '',
     this.destination = 'Yth. Dekan Fakultas Teknik di Universitas Tidar',
     required this.contactPerson,
+    this.contactName = '',
+    this.participantName = '',
+    this.participantNim = '',
+    this.requiresPembina = true,
     required this.status,
     required this.qrToken,
     required this.dispositionNote,
@@ -98,6 +106,10 @@ class LetterDocument {
     String? borrowedItems,
     String? destination,
     String? contactPerson,
+    String? contactName,
+    String? participantName,
+    String? participantNim,
+    bool? requiresPembina,
     String? status,
     String? qrToken,
     String? dispositionNote,
@@ -131,6 +143,10 @@ class LetterDocument {
       borrowedItems: borrowedItems ?? this.borrowedItems,
       destination: destination ?? this.destination,
       contactPerson: contactPerson ?? this.contactPerson,
+      contactName: contactName ?? this.contactName,
+      participantName: participantName ?? this.participantName,
+      participantNim: participantNim ?? this.participantNim,
+      requiresPembina: requiresPembina ?? this.requiresPembina,
       status: status ?? this.status,
       qrToken: qrToken ?? this.qrToken,
       dispositionNote: dispositionNote ?? this.dispositionNote,
@@ -169,6 +185,10 @@ class LetterDocument {
         'borrowedItems': borrowedItems,
         'destination': destination,
         'contactPerson': contactPerson,
+        'contactName': contactName,
+        'participantName': participantName,
+        'participantNim': participantNim,
+        'requiresPembina': requiresPembina,
         'status': status,
         'qrToken': qrToken,
         'dispositionNote': dispositionNote,
@@ -201,6 +221,10 @@ class LetterDocument {
       destination:
           json['destination'] ?? 'Yth. Dekan Fakultas Teknik di Universitas Tidar',
       contactPerson: json['contactPerson'] ?? '',
+      contactName: json['contactName'] ?? '',
+      participantName: json['participantName'] ?? '',
+      participantNim: json['participantNim'] ?? '',
+      requiresPembina: json['requiresPembina'] != false,
       status: json['status'] ?? 'menunggu_pelaksana',
       qrToken: json['qrToken'] ?? '',
       dispositionNote: json['dispositionNote'] ?? '',

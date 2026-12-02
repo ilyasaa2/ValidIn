@@ -603,7 +603,13 @@ app.post('/api/v1/documents', authenticateIfPresent, async (req, res) => {
     submitterNim: body.submitterNim || '2505060012',
     secretaryName: secName,
     secretaryNim: secNim,
+    ketuaName: body.ketuaName || 'Naufal Miftakhul Siddiq',
+    ketuaNim: body.ketuaNim || '2440506060',
+    participantName: body.participantName || '',
+    participantNim: body.participantNim || '',
     contactPerson,
+    contactName: body.contactName || '',
+    requiresPembina: body.requiresPembina !== false,
     attachmentName: body.attachmentName || 'surat_permohonan_untidar.pdf',
     attachmentSizeBytes: pdfCheck.buffer ? pdfCheck.buffer.length : (body.attachmentSizeBytes || null),
     hasAttachmentFile: Boolean(pdfCheck.base64),
@@ -681,9 +687,15 @@ app.put('/api/v1/documents/:id', authenticateIfPresent, async (req, res) => {
     'submitterName',
     'submitterNim',
     'secretaryName',
-    'secretaryNim'
+    'secretaryNim',
+    'participantName',
+    'participantNim',
+    'contactName'
   ]) {
-    if (body[k]) doc[k] = body[k];
+    if (body[k] !== undefined) doc[k] = body[k];
+  }
+  if (typeof body.requiresPembina === 'boolean') {
+    doc.requiresPembina = body.requiresPembina;
   }
   if (doc.status === 'revisi' || doc.status === 'perlu_revisi') {
     doc.status = 'menunggu_pelaksana';
@@ -734,14 +746,30 @@ app.post('/api/v1/documents/:id/approve', authenticateIfPresent, async (req, res
     if (req.authUser && !doc.pelaksanaApproval) {
       return res.status(409).json({ status: 'error', message: 'Surat belum ditandatangani Ketua Pelaksana.' });
     }
+    const ketuaId = signerId || doc.ketuaNim || '2440506060';
     doc.ketuaApproval = {
-      by: signerName || 'Naufal Miftakhul Siddiq',
-      npm: signerId || '2440506060',
+      by: signerName || doc.ketuaName || 'Naufal Miftakhul Siddiq',
+      npm: ketuaId,
       role: 'Ketua HIMATIF UNTIDAR',
       at: dateStr
     };
-    doc.status = 'menunggu_pembina';
+    if (doc.requiresPembina === false) {
+      doc.qrToken = doc.qrToken || crypto.randomUUID();
+      doc.hashSha256 = crypto
+        .createHash('sha256')
+        .update(`${doc.id}-${doc.regNumber}-${ketuaId}-${Date.now()}`)
+        .digest('hex');
+      doc.status = 'disetujui';
+    } else {
+      doc.status = 'menunggu_pembina';
+    }
   } else if (effectiveRole === 'wadek') {
+    if (doc.requiresPembina === false) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'Surat ini tidak menggunakan penandatangan Wakil Dekan I FT.'
+      });
+    }
     if (req.authUser && !doc.ketuaApproval) {
       return res.status(409).json({ status: 'error', message: 'Surat belum disetujui Ketua HIMATIF.' });
     }
@@ -914,7 +942,9 @@ app.get('/api/v1/verification/:token', async (req, res) => {
       eventTime: doc.eventTime,
       submitterName: `${doc.submitterName} (Ketua Pelaksana)`,
       contactPerson: doc.contactPerson,
-      verifiedBy: `${doc.pembinaApproval?.by || 'Dr. Sigit Iswahyudi, S.T., M.T.'} (Wakil Dekan I FT UNTIDAR)`,
+      verifiedBy: doc.requiresPembina === false
+        ? `${doc.ketuaApproval?.by || doc.ketuaName || 'Naufal Miftakhul Siddiq'} (Ketua HIMATIF UNTIDAR)`
+        : `${doc.pembinaApproval?.by || 'Dr. Sigit Iswahyudi, S.T., M.T.'} (Wakil Dekan I FT UNTIDAR)`,
       dispositionNote: doc.dispositionNote,
       sha256Digest: doc.hashSha256
     },
