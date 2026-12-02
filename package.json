@@ -5,6 +5,8 @@
   "scripts": {
     "dev": "node backend/server-v04.js",
     "gateway": "node backend/local-gateway.js",
+    "test": "node --test backend/test-api-feature.js",
+    "test:backend": "node --test backend/test-api-feature.js",
     "build": "echo Static web and Vercel serverless API ready"
   },
   "dependencies": {

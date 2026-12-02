@@ -880,6 +880,12 @@ app.put('/api/v1/documents/:id', authenticateIfPresent, async (req, res) => {
       message: 'Hanya Sekretaris Panitia yang berhak merevisi draf surat.'
     });
   }
+  if (req.authUser && doc.ownerId && doc.ownerId !== req.authUser.sub) {
+    return res.status(403).json({
+      status: 'error',
+      message: 'Anda tidak memiliki akses untuk mengubah berkas surat milik panitia lain.'
+    });
+  }
   if (doc.status === 'disetujui') {
     return res.status(403).json({
       status: 'error',
@@ -890,9 +896,12 @@ app.put('/api/v1/documents/:id', authenticateIfPresent, async (req, res) => {
   const body = req.body || {};
   if (body.contactPerson !== undefined && String(body.contactPerson).trim() !== '') {
     if (!isValidWhatsAppE164(body.contactPerson)) {
-      return res.status(400).json({
+      return res.status(422).json({
         status: 'error',
-        message: 'Nomor WhatsApp harus 10 sampai 15 digit angka sesuai standar E.164'
+        message: 'Nomor WhatsApp harus 10 sampai 15 digit angka sesuai standar E.164',
+        errors: {
+          contactPerson: ['Nomor WhatsApp harus 10 sampai 15 digit angka sesuai standar E.164.']
+        }
       });
     }
     doc.contactPerson = normalizeWhatsAppNumber(body.contactPerson);
@@ -901,7 +910,11 @@ app.put('/api/v1/documents/:id', authenticateIfPresent, async (req, res) => {
   if (body.attachmentBase64) {
     const pdfCheck = validatePdfAttachment(body.attachmentBase64, body.attachmentName);
     if (!pdfCheck.ok) {
-      return res.status(400).json({ status: 'error', message: pdfCheck.message });
+      return res.status(422).json({
+        status: 'error',
+        message: pdfCheck.message,
+        errors: { attachment: [pdfCheck.message] }
+      });
     }
     store.attachments[doc.id] = pdfCheck.base64;
     doc.attachmentName = body.attachmentName || doc.attachmentName;
@@ -1096,6 +1109,12 @@ app.delete('/api/v1/documents/:id', authenticateIfPresent, async (req, res) => {
     if (!['sekretaris', 'ketua_pelaksana'].includes(req.authUser.role)) {
       return res.status(403).json({ status: 'error', message: 'Anda tidak memiliki izin menghapus berkas surat.' });
     }
+    if (doc.ownerId && doc.ownerId !== req.authUser.sub) {
+      return res.status(403).json({
+        status: 'error',
+        message: 'Anda tidak memiliki akses untuk menghapus berkas surat milik panitia lain.'
+      });
+    }
     if (doc.status === 'disetujui') {
       return res.status(403).json({
         status: 'error',
@@ -1209,6 +1228,27 @@ app.get('/api/v1/verification/:token', async (req, res) => {
       sha256Digest: doc.hashSha256
     },
     latencyMs: Date.now() - start
+  });
+});
+
+// Centralized 404 & JSON Error Handler (prevents HTML / stack-trace leakage)
+app.use('/api', (req, res) => {
+  res.status(404).json({
+    status: 'error',
+    message: 'Endpoint API tidak ditemukan.'
+  });
+});
+
+app.use((err, req, res, next) => {
+  if (err && err.type === 'entity.parse.failed') {
+    return res.status(400).json({
+      status: 'error',
+      message: 'Format body JSON tidak valid.'
+    });
+  }
+  res.status(500).json({
+    status: 'error',
+    message: 'Terjadi kesalahan internal pada server.'
   });
 });
 

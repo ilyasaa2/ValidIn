@@ -1,0 +1,178 @@
+{
+  "info": {
+    "name": "ValidIn FT UNTIDAR — REST API v1 (SWSL11)",
+    "description": "Koleksi Postman resmi untuk pengujian endpoint sukses dan skenario galat (401, 403, 404, 409, 422, 429) pada Backend ValidIn.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://127.0.0.1:8000/api/v1" },
+    { "key": "token", "value": "" },
+    { "key": "docId", "value": "DOC-UNTIDAR-026A" },
+    { "key": "qrToken", "value": "7e4b2d19-8663-4871-9f93-c4083a48e89f" }
+  ],
+  "item": [
+    {
+      "name": "1. Auth & Session",
+      "item": [
+        {
+          "name": "POST Login Sekretaris (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200 OK', () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "if (j.data && j.data.token) { pm.collectionVariables.set('token', j.data.token); }"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/auth/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"2420506041\",\n  \"password\": \"123456\"\n}"
+            }
+          }
+        },
+        {
+          "name": "GET Profil Aktif /auth/me (200)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "X-Client-Type", "value": "mobile" }
+            ],
+            "url": "{{baseUrl}}/auth/me"
+          }
+        },
+        {
+          "name": "POST Logout Cabut Token (200)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{baseUrl}}/auth/logout",
+            "body": { "mode": "raw", "raw": "{}" }
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Documents, Workflow & QR Verification",
+      "item": [
+        {
+          "name": "GET Daftar Surat /documents (200)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/documents"
+          }
+        },
+        {
+          "name": "GET Cek Slot Ruangan /documents/availability (200)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/documents/availability?location=Gedung%20FT%2003"
+          }
+        },
+        {
+          "name": "POST Ajukan Surat Baru (201 Created)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "X-Client-Type", "value": "mobile" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{baseUrl}}/documents",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"client_ref\": \"8a5f1c20-41aa-4c8d-a2b1-901234567890\",\n  \"title\": \"Surat Permohonan Peminjaman Ruang Kelas FT 03\",\n  \"type\": \"Peminjaman Tempat / Gedung\",\n  \"eventName\": \"Workshop Cloud HIMATIF 2026\",\n  \"location\": \"Gedung FT 03 Ruang E.03.3.04\",\n  \"borrowedItems\": \"Ruang kelas dan proyektor\",\n  \"eventDate\": \"Sabtu, 14 November 2026\",\n  \"eventTime\": \"08.00 - 10.00 WIB\",\n  \"submitterName\": \"Emannuel Henji Pratama Putra\",\n  \"submitterNim\": \"2505060012\",\n  \"contactPerson\": \"085184709553\"\n}"
+            }
+          }
+        },
+        {
+          "name": "POST Pengesahan /approve (200)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{baseUrl}}/documents/{{docId}}/approve",
+            "body": { "mode": "raw", "raw": "{}" }
+          }
+        },
+        {
+          "name": "GET Verifikasi Publik QR Satpam (200)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/verification/{{qrToken}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Skenario Galat (401, 403, 404, 409, 422)",
+      "item": [
+        {
+          "name": "401 — Login PIN Salah",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/auth/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"2420506041\",\n  \"password\": \"pin-salah\"\n}"
+            }
+          }
+        },
+        {
+          "name": "422 — Validasi Field Gagal (Jam Terbalik & WA Salah)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "X-Client-Type", "value": "mobile" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{baseUrl}}/documents",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"client_ref\": \"11111111-2222-4333-8444-555555555555\",\n  \"title\": \"Uji\",\n  \"type\": \"Peminjaman Tempat / Gedung\",\n  \"eventName\": \"Uji\",\n  \"location\": \"Gedung FT 03\",\n  \"eventDate\": \"Sabtu, 14 November 2026\",\n  \"eventTime\": \"15.00 - 12.00 WIB\",\n  \"submitterName\": \"Henji\",\n  \"contactPerson\": \"0812\"\n}"
+            }
+          }
+        },
+        {
+          "name": "409 — Bentrok Jadwal Ruangan",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "X-Client-Type", "value": "mobile" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{baseUrl}}/documents",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"client_ref\": \"22222222-3333-4444-8555-666666666666\",\n  \"title\": \"Permohonan Ruang Jam Bentrok\",\n  \"type\": \"Peminjaman Tempat / Gedung\",\n  \"eventName\": \"Rapat Koordinasi\",\n  \"location\": \"Gedung FT 03 Ruang E.03.3.04\",\n  \"eventDate\": \"Sabtu, 14 November 2026\",\n  \"eventTime\": \"09.00 - 11.00 WIB\",\n  \"submitterName\": \"Emannuel Henji Pratama Putra\",\n  \"contactPerson\": \"6285184709553\"\n}"
+            }
+          }
+        },
+        {
+          "name": "404 — Dokumen Tidak Ditemukan",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/documents/DOC-TIDAK-ADA"
+          }
+        }
+      ]
+    }
+  ]
+}

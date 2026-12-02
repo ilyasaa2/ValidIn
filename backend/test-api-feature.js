@@ -1,0 +1,389 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const http = require('node:http');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const crypto = require('node:crypto');
+
+// Ensure isolated test store before requiring api/index.js
+const tmpDir = fs.existsSync('/tmp') ? '/tmp' : os.tmpdir();
+const storeFile = path.join(tmpDir, 'validin_vercel_store_v2.json');
+if (fs.existsSync(storeFile)) {
+  try { fs.unlinkSync(storeFile); } catch (_) {}
+}
+
+const app = require('../api/index');
+
+let server;
+let baseUrl;
+
+async function apiRequest(routePath, { method = 'GET', token, body, headers = {} } = {}) {
+  const reqHeaders = {
+    Accept: 'application/json',
+    'Content-Type': 'application/json',
+    'X-Client-Type': 'mobile',
+    ...headers
+  };
+  if (token) {
+    reqHeaders.Authorization = `Bearer ${token}`;
+  }
+  const res = await fetch(`${baseUrl}${routePath}`, {
+    method,
+    headers: reqHeaders,
+    body: body !== undefined ? JSON.stringify(body) : undefined
+  });
+  const text = await res.text();
+  let json = {};
+  try {
+    json = text ? JSON.parse(text) : {};
+  } catch (_) {}
+  return { status: res.status, headers: res.headers, json, rawText: text };
+}
+
+async function loginAs(identifier, password) {
+  const res = await apiRequest('/api/v1/auth/login', {
+    method: 'POST',
+    body: { identifier, password }
+  });
+  assert.equal(res.status, 200, `Login ${identifier} gagal: ${res.rawText}`);
+  return res.json.data;
+}
+
+test.before(async () => {
+  server = http.createServer(app);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address();
+  baseUrl = `http://127.0.0.1:${addr.port}`;
+});
+
+test.after(async () => {
+  await new Promise((resolve) => server.close(resolve));
+  if (fs.existsSync(storeFile)) {
+    try { fs.unlinkSync(storeFile); } catch (_) {}
+  }
+});
+
+const runTag = Date.now().toString(36).slice(-4).toUpperCase();
+const testRoom = `Gedung FT 03 Ruang FeatureTest ${runTag}`;
+const testDate = 'Minggu, 29 November 2026';
+
+test('1. Health check mengembalikan status healthy & versi 0.4.0', async () => {
+  const res = await apiRequest('/api/v1/health');
+  assert.equal(res.status, 200);
+  assert.equal(res.json.status, 'healthy');
+  assert.equal(res.json.version, '0.4.0');
+});
+
+test('2. Login dengan PIN salah ditolak 401 dengan pesan Bahasa Indonesia', async () => {
+  const res = await apiRequest('/api/v1/auth/login', {
+    method: 'POST',
+    body: { identifier: '2420506041', password: 'pin-salah-feature' }
+  });
+  assert.equal(res.status, 401);
+  assert.equal(res.json.status, 'error');
+  assert.match(res.json.message, /tidak cocok/i);
+});
+
+test('3. Login valid mengembalikan Bearer token & /auth/me tidak membocorkan passwordHash', async () => {
+  const session = await loginAs('2420506041', '123456');
+  assert.ok(session.token);
+  assert.equal(session.user.passwordHash, undefined);
+  assert.equal(session.user.salt, undefined);
+
+  const me = await apiRequest('/api/v1/auth/me', { token: session.token });
+  assert.equal(me.status, 200);
+  assert.equal(me.json.data.idNum, '2420506041');
+  assert.equal(me.json.data.passwordHash, undefined);
+});
+
+test('4. Logout mencabut token sehingga panggilan berikutnya ditolak 401', async () => {
+  const session = await loginAs('2420506041', '123456');
+  const out = await apiRequest('/api/v1/auth/logout', {
+    method: 'POST',
+    token: session.token,
+    body: {}
+  });
+  assert.equal(out.status, 200);
+
+  const afterLogout = await apiRequest('/api/v1/auth/me', { token: session.token });
+  assert.equal(afterLogout.status, 401);
+  assert.match(afterLogout.json.message, /dicabut|tidak valid/i);
+});
+
+test('5. Pengajuan surat valid mengembalikan 201 Created dengan status menunggu_pelaksana', async () => {
+  const { token } = await loginAs('2420506041', '123456');
+  const res = await apiRequest('/api/v1/documents', {
+    method: 'POST',
+    token,
+    body: {
+      client_ref: crypto.randomUUID(),
+      title: `Permohonan Ruang Praktikum ${runTag}`,
+      type: 'Peminjaman Tempat / Gedung',
+      eventName: 'Praktikum Sistem Terdistribusi',
+      location: testRoom,
+      borrowedItems: 'Ruang kelas dan proyektor',
+      eventDate: testDate,
+      eventTime: '08.00 - 10.00 WIB',
+      submitterName: 'Emannuel Henji Pratama Putra',
+      submitterNim: '2505060012',
+      contactPerson: '085184709553'
+    }
+  });
+  assert.equal(res.status, 201);
+  assert.equal(res.json.data.status, 'menunggu_pelaksana');
+  assert.equal(res.json.data.contactPerson, '6285184709553');
+});
+
+test('6. Validasi input gagal (jam selesai < mulai & WA tidak valid) mengembalikan 422 + errors per field', async () => {
+  const { token } = await loginAs('2420506041', '123456');
+  const res = await apiRequest('/api/v1/documents', {
+    method: 'POST',
+    token,
+    body: {
+      client_ref: crypto.randomUUID(),
+      title: 'Uji',
+      type: 'Peminjaman Tempat / Gedung',
+      eventName: 'Uji Validasi',
+      location: testRoom,
+      eventDate: testDate,
+      eventTime: '14.00 - 12.00 WIB',
+      submitterName: 'Henji',
+      contactPerson: '0812'
+    }
+  });
+  assert.equal(res.status, 422);
+  assert.ok(res.json.errors.title);
+  assert.ok(res.json.errors.eventTime);
+  assert.ok(res.json.errors.contactPerson);
+});
+
+test('7. Bentrok jadwal ruangan beririsan (09.00-11.00 vs 08.00-10.00) ditolak 409 Conflict', async () => {
+  const { token } = await loginAs('2420506041', '123456');
+  const res = await apiRequest('/api/v1/documents', {
+    method: 'POST',
+    token,
+    body: {
+      client_ref: crypto.randomUUID(),
+      title: `Permohonan Ruang Irisan ${runTag}`,
+      type: 'Peminjaman Tempat / Gedung',
+      eventName: 'Rapat Koordinasi',
+      location: testRoom,
+      eventDate: testDate,
+      eventTime: '09.00 - 11.00 WIB',
+      submitterName: 'Emannuel Henji Pratama Putra',
+      contactPerson: '6285184709553'
+    }
+  });
+  assert.equal(res.status, 409);
+  assert.ok(res.json.errors.eventTime);
+  assert.match(res.json.message, /bentrok/i);
+});
+
+test('8. Kasus batas (boundary): slot bersebelahan 10.00-12.00 setelah 08.00-10.00 diterima 201 Created', async () => {
+  const { token } = await loginAs('2420506041', '123456');
+  const res = await apiRequest('/api/v1/documents', {
+    method: 'POST',
+    token,
+    body: {
+      client_ref: crypto.randomUUID(),
+      title: `Permohonan Ruang Bersebelahan ${runTag}`,
+      type: 'Peminjaman Tempat / Gedung',
+      eventName: 'Sesi Lanjutan Praktikum',
+      location: testRoom,
+      eventDate: testDate,
+      eventTime: '10.00 - 12.00 WIB',
+      submitterName: 'Emannuel Henji Pratama Putra',
+      contactPerson: '6285184709553'
+    }
+  });
+  assert.equal(res.status, 201);
+  assert.equal(res.json.data.eventTime, '10.00 - 12.00 WIB');
+});
+
+test('9. Idempotensi client_ref: pengiriman ulang mengembalikan 200 tanpa duplikasi', async () => {
+  const { token } = await loginAs('2420506041', '123456');
+  const sharedRef = crypto.randomUUID();
+  const payload = {
+    client_ref: sharedRef,
+    title: `Permohonan Idempoten ${runTag}`,
+    type: 'Permohonan Izin Kegiatan',
+    eventName: 'Seminar Keamanan API',
+    location: 'Auditorium FT 01',
+    eventDate: testDate,
+    eventTime: '13.00 - 15.00 WIB',
+    submitterName: 'Emannuel Henji Pratama Putra',
+    contactPerson: '6285184709553'
+  };
+
+  const first = await apiRequest('/api/v1/documents', { method: 'POST', token, body: payload });
+  assert.equal(first.status, 201);
+
+  const second = await apiRequest('/api/v1/documents', { method: 'POST', token, body: payload });
+  assert.equal(second.status, 200);
+  assert.equal(second.json.alreadyRecorded, true);
+  assert.equal(second.json.data.id, first.json.data.id);
+});
+
+test('10. Otorisasi RBAC: peran Satpam ditolak 403 saat mengajukan surat baru', async () => {
+  const { token } = await loginAs('SAT-UNTIDAR-09', '000009');
+  const res = await apiRequest('/api/v1/documents', {
+    method: 'POST',
+    token,
+    body: {
+      client_ref: crypto.randomUUID(),
+      title: 'Percobaan Satpam Ajukan Surat',
+      type: 'Permohonan Izin Kegiatan',
+      eventName: 'Apel Pos Jaga',
+      location: 'Pos Satpam FT',
+      eventDate: testDate,
+      eventTime: '07.00 - 08.00 WIB',
+      submitterName: 'Sutrisno',
+      contactPerson: '6285184709553'
+    }
+  });
+  assert.equal(res.status, 403);
+});
+
+test('11. Otorisasi tingkat objek (OWASP API1): Sekretaris B ditolak 403 saat ubah/hapus surat milik Sekretaris A', async () => {
+  const secA = await loginAs('2420506041', '123456');
+  const created = await apiRequest('/api/v1/documents', {
+    method: 'POST',
+    token: secA.token,
+    body: {
+      client_ref: crypto.randomUUID(),
+      title: `Surat Milik Sekretaris A ${runTag}`,
+      type: 'Permohonan Izin Kegiatan',
+      eventName: 'Rapat Kerja HIMATIF',
+      location: 'Ruang Rapat FT',
+      eventDate: testDate,
+      eventTime: '15.00 - 16.00 WIB',
+      submitterName: 'Emannuel Henji Pratama Putra',
+      contactPerson: '6285184709553'
+    }
+  });
+  assert.equal(created.status, 201);
+  const docId = created.json.data.id;
+
+  // Daftarkan mahasiswa Sekretaris B yang berbeda
+  const uniqueNpm = `2499${String(Date.now()).slice(-6)}`;
+  const regB = await apiRequest('/api/v1/auth/register', {
+    method: 'POST',
+    body: {
+      name: 'Sekretaris Lain Uji',
+      npm: uniqueNpm,
+      password: 'password123',
+      role: 'sekretaris'
+    }
+  });
+  assert.equal(regB.status, 201);
+  const tokenB = regB.json.data.token;
+
+  const putByB = await apiRequest(`/api/v1/documents/${docId}`, {
+    method: 'PUT',
+    token: tokenB,
+    body: { title: 'Percobaan Mengubah Surat Orang Lain' }
+  });
+  assert.equal(putByB.status, 403);
+  assert.match(putByB.json.message, /milik panitia lain/i);
+
+  const delByB = await apiRequest(`/api/v1/documents/${docId}`, {
+    method: 'DELETE',
+    token: tokenB
+  });
+  assert.equal(delByB.status, 403);
+  assert.match(delByB.json.message, /milik panitia lain/i);
+
+  // Pemilik asli (Sekretaris A) tetap berhak menghapus draf miliknya sendiri
+  const delByA = await apiRequest(`/api/v1/documents/${docId}`, {
+    method: 'DELETE',
+    token: secA.token
+  });
+  assert.equal(delByA.status, 200);
+});
+
+test('12. Dokumen & rute API tidak dikenal mengembalikan 404 JSON seragam tanpa stack trace', async () => {
+  const missingDoc = await apiRequest('/api/v1/documents/DOC-TIDAK-TERDAFTAR-999');
+  assert.equal(missingDoc.status, 404);
+  assert.equal(missingDoc.json.status, 'error');
+
+  const unknownRoute = await apiRequest('/api/v1/rute-tidak-ada');
+  assert.equal(unknownRoute.status, 404);
+  assert.equal(unknownRoute.json.status, 'error');
+  assert.equal(unknownRoute.rawText.includes('<!DOCTYPE html>'), false);
+});
+
+test('13. Alur pengesahan berjenjang (Pelaksana -> Ketua -> Wadek) menerbitkan QR valid untuk verifikasi publik', async () => {
+  const sec = await loginAs('2420506041', '123456');
+  const created = await apiRequest('/api/v1/documents', {
+    method: 'POST',
+    token: sec.token,
+    body: {
+      client_ref: crypto.randomUUID(),
+      title: `Surat Uji Alur Lengkap ${runTag}`,
+      type: 'Peminjaman Fasilitas / Alat',
+      eventName: 'DigitalWave 2026',
+      location: 'Gedung FT 03',
+      eventDate: testDate,
+      eventTime: '08.00 - 15.00 WIB',
+      submitterName: 'Emannuel Henji Pratama Putra',
+      contactPerson: '6285184709553',
+      requiresKetua: true,
+      requiresPembina: true
+    }
+  });
+  assert.equal(created.status, 201);
+  const docId = created.json.data.id;
+
+  const pelaksana = await loginAs('2505060012', '123456');
+  const s1 = await apiRequest(`/api/v1/documents/${docId}/approve`, {
+    method: 'POST',
+    token: pelaksana.token,
+    body: {}
+  });
+  assert.equal(s1.status, 200);
+  assert.equal(s1.json.data.status, 'menunggu_ketua');
+
+  const ketua = await loginAs('2440506060', '244050');
+  const s2 = await apiRequest(`/api/v1/documents/${docId}/approve`, {
+    method: 'POST',
+    token: ketua.token,
+    body: {}
+  });
+  assert.equal(s2.status, 200);
+  assert.equal(s2.json.data.status, 'menunggu_pembina');
+
+  const wadek = await loginAs('197510302021211005', '197510');
+  const s3 = await apiRequest(`/api/v1/documents/${docId}/approve`, {
+    method: 'POST',
+    token: wadek.token,
+    body: { dispositionNote: 'ACC untuk kegiatan mahasiswa FT.' }
+  });
+  assert.equal(s3.status, 200);
+  assert.equal(s3.json.data.status, 'disetujui');
+  assert.ok(s3.json.data.qrToken);
+  assert.ok(s3.json.data.hashSha256);
+
+  const verify = await apiRequest(`/api/v1/verification/${s3.json.data.qrToken}`);
+  assert.equal(verify.status, 200);
+  assert.equal(verify.json.status, 'verified');
+  assert.equal(verify.json.data.isValid, true);
+});
+
+test('14. Rate-limit login (429 Too Many Requests) aktif pada percobaan gagal ke-6 dengan Retry-After', async () => {
+  const email = `bruteforce-${runTag}@students.untidar.ac.id`;
+  let sixth = null;
+  for (let i = 1; i <= 6; i++) {
+    const res = await apiRequest('/api/v1/auth/login', {
+      method: 'POST',
+      body: { identifier: email, password: `salah-${i}` }
+    });
+    if (i <= 5) {
+      assert.equal(res.status, 401);
+    } else {
+      sixth = res;
+    }
+  }
+  assert.equal(sixth.status, 429);
+  assert.ok(Number(sixth.headers.get('retry-after')) > 0);
+});

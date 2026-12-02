@@ -185,3 +185,32 @@ Detail pembagian tugas, deliverable, dan matriks RACI tercatat pada [docs/TEAM_R
 2. **Backend Developer:** (RESTful Microservices, Database MySQL & Redis Cache, QR Generator & Stamping, API Gateway Nginx).
 3. **Mobile Developer:** (Aplikasi Android Flutter, Slicing UI, Integrasi API Gateway, Live QR Scanner Satpam).
 4. **QA Tester & Technical Writer:** (Skenario Pengujian UAT / Black Box, Koleksi Postman API, Notulensi, & Laporan Akhir).
+
+---
+
+## 🚀 Cara Menjalankan Backend Lokal, Feature Test, & Akun Seeder
+
+### 1. Menjalankan Server REST API Lokal (Port `8000`)
+```bash
+npm install
+npm run dev
+# Server aktif di http://127.0.0.1:8000/api/v1 (atau http://10.0.2.2:8000/api/v1 dari Emulator Android)
+```
+
+### 2. Menjalankan 14 Backend Feature Test & Uji Integrasi Client
+```bash
+# Jalankan 14 HTTP Feature Test (201, 401, 403 RBAC & OWASP API1, 404, 409, boundary, 422, 429)
+npm run test:backend
+
+# Koleksi Postman siap import tersedia di:
+# docs/ValidIn_API_Postman_Collection.json
+```
+
+### 3. Akun Seeder Default (5 Peran Resmi FT UNTIDAR)
+| Peran (`role`) | Nama | NPM / NIP / ID (`identifier`) | PIN Default (`password`) |
+| :--- | :--- | :--- | :--- |
+| `sekretaris` | Hanif Abdillah Alatas | `2420506041` | `123456` |
+| `ketua_pelaksana` | Emannuel Henji Pratama Putra | `2505060012` | `123456` |
+| `ketua_himatif` | Naufal Miftakhul Siddiq | `2440506060` | `244050` |
+| `wadek` | Dr. Sigit Iswahyudi, S.T., M.T. | `197510302021211005` | `197510` |
+| `satpam` | Sutrisno | `SAT-UNTIDAR-09` | `000009` |

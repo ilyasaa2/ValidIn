@@ -1,0 +1,33 @@
+name: Backend API Feature Tests
+
+on:
+  push:
+    branches: [main, 'feature/**']
+    paths:
+      - 'api/**'
+      - 'backend/**'
+      - 'package.json'
+      - '.github/workflows/backend-tests.yml'
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  backend-tests:
+    name: Node.js Feature Tests (14 Scenarios)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Run Backend HTTP Feature Tests
+        run: npm run test:backend
+
+      - name: Verify Microservices Contract
+        run: node backend/test-services.js
