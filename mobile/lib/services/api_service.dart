@@ -1,22 +1,20 @@
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart';
 import '../models/letter_document.dart';
 
 class ApiService {
+  static const String defaultProductionUrl =
+      'https://validin-ten.vercel.app/api/v1';
+
   static String get baseUrl {
     const envUrl = String.fromEnvironment('API_BASE_URL');
     if (envUrl.isNotEmpty) return envUrl;
-    if (kIsWeb) return 'http://localhost:8000/api/v1';
-    if (defaultTargetPlatform == TargetPlatform.android) {
-      return 'http://10.0.2.2:8000/api/v1';
-    }
-    return 'http://localhost:8000/api/v1';
+    return defaultProductionUrl;
   }
 
   final Dio _dio = Dio(BaseOptions(
     baseUrl: baseUrl,
-    connectTimeout: const Duration(seconds: 3),
-    receiveTimeout: const Duration(seconds: 4),
+    connectTimeout: const Duration(seconds: 8),
+    receiveTimeout: const Duration(seconds: 10),
     headers: {
       'Accept': 'application/json',
       'Content-Type': 'application/json',
