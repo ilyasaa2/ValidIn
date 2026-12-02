@@ -325,55 +325,12 @@ class _MainShellState extends State<MainShell> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text('PILIH AKUN SIMULASI:',
-                  style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w800,
-                      color: Color(0xFF475569),
-                      letterSpacing: 0.5)),
-              GestureDetector(
-                onTap: () async {
-                  final ok = await _store.syncWithApi();
-                  if (!mounted) return;
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(ok
-                          ? '✓ Tersambung dengan Server API Gateway ValidIn'
-                          : 'Mode Lokal aktif (Server API belum berjalan)'),
-                    ),
-                  );
-                },
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: _store.isApiConnected
-                        ? AppTheme.sealGreenBg
-                        : Colors.white,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: _store.isApiConnected
-                          ? AppTheme.sealGreenBorder
-                          : AppTheme.borderStrong,
-                    ),
-                  ),
-                  child: Text(
-                    _store.isApiConnected ? '● API Online' : '○ Mode Lokal',
-                    style: TextStyle(
-                      fontSize: 9,
-                      fontWeight: FontWeight.w800,
-                      color: _store.isApiConnected
-                          ? AppTheme.sealGreen
-                          : AppTheme.textSecondary,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
+          const Text('PILIH AKUN SIMULASI:',
+              style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFF475569),
+                  letterSpacing: 0.5)),
           const SizedBox(height: 6),
           ...roles.entries.map((e) => _roleTile(e.key, e.value)),
         ],

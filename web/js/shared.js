@@ -260,27 +260,10 @@ async function apiRequest(path, options = {}) {
     clearTimeout(timer);
     if (!res.ok) return null;
     isApiOnline = true;
-    updateApiStatusBadge();
     return await res.json();
   } catch (_) {
     clearTimeout(timer);
     return null;
-  }
-}
-
-function updateApiStatusBadge() {
-  const el = document.getElementById('apiStatusPill');
-  if (!el) return;
-  if (isApiOnline) {
-    el.textContent = '● API Online';
-    el.style.color = '#15803d';
-    el.style.background = '#dcfce7';
-    el.style.borderColor = '#86efac';
-  } else {
-    el.textContent = '○ Mode Lokal';
-    el.style.color = '#52525b';
-    el.style.background = '#f4f4f5';
-    el.style.borderColor = '#d4d4d8';
   }
 }
 
@@ -291,7 +274,6 @@ async function syncDocsFromApi(onUpdated) {
     if (typeof onUpdated === 'function') onUpdated(json.data);
     return true;
   }
-  updateApiStatusBadge();
   return false;
 }
 
@@ -606,8 +588,7 @@ function renderHeader(activePage = 'dashboard') {
         ${navItems}
       </nav>
 
-      <div class="header-actions" style="display: flex; align-items: center; gap: 10px;">
-        <span id="apiStatusPill" style="font-size: 0.7rem; font-weight: 700; padding: 4px 10px; border-radius: 14px; border: 1px solid #d4d4d8; background: #f4f4f5; color: #52525b; white-space: nowrap;">○ Mode Lokal</span>
+      <div class="header-actions">
         <!-- Authentic User Account Switcher -->
         <div class="user-account-chip" title="Klik untuk beralih akun pejabat/pengguna resmi UNTIDAR">
           <div class="user-chip-avatar">${escapeHtml(profile.initials)}</div>
