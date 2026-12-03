@@ -304,6 +304,10 @@ const DEFAULT_UNTIDAR_DOCUMENTS = [
 
 const STORAGE_KEY = 'validin_untidar_docs_v3';
 const ROLE_KEY = 'validin_active_role_untidar_v3';
+const TOKEN_KEY = 'validin_auth_token_v3';
+const AUTH_USER_KEY = 'validin_auth_user_v3';
+const LOCAL_USERS_KEY = 'validin_local_users_v3';
+const GUEST_MODE_KEY = 'validin_guest_mode_v3';
 const API_BASE_URL = (
   window.location.hostname === 'localhost' ||
   window.location.hostname === '127.0.0.1' ||
@@ -313,9 +317,124 @@ const API_BASE_URL = (
   : `${window.location.origin}/api/v1`;
 let isApiOnline = false;
 
-async function apiRequest(path, options = {}) {
+const DEFAULT_WEB_USERS = [
+  {
+    id: 'usr-1',
+    role: 'sekretaris',
+    name: 'Hanif Abdillah Alatas',
+    idNum: '2420506041',
+    pin: '123456',
+    title: 'Sekretaris Panitia DigitalWave 2026',
+    dept: 'Panitia DigitalWave FT UNTIDAR',
+    email: 'hanif.abdillah@students.untidar.ac.id'
+  },
+  {
+    id: 'usr-2',
+    role: 'ketua_pelaksana',
+    name: 'Emannuel Henji Pratama Putra',
+    idNum: '2505060012',
+    pin: '123456',
+    title: 'Ketua Panitia Pelaksana',
+    dept: 'Panitia DigitalWave FT UNTIDAR',
+    email: 'emannuel.henji@students.untidar.ac.id'
+  },
+  {
+    id: 'usr-3',
+    role: 'ketua_himatif',
+    name: 'Naufal Miftakhul Siddiq',
+    idNum: '2440506060',
+    pin: '244050',
+    title: 'Ketua Umum HIMATIF UNTIDAR',
+    dept: 'Himpunan Mahasiswa Teknologi Informasi',
+    email: 'naufal.miftakhul@students.untidar.ac.id'
+  },
+  {
+    id: 'usr-4',
+    role: 'wadek',
+    name: 'Dr. Sigit Iswahyudi, S.T., M.T.',
+    idNum: '197510302021211005',
+    pin: '197510',
+    title: 'Wakil Dekan Bidang Akademik & Kemahasiswaan FT UNTIDAR',
+    dept: 'Dekanat Fakultas Teknik UNTIDAR',
+    email: 'sigit.iswahyudi@untidar.ac.id'
+  },
+  {
+    id: 'usr-5',
+    role: 'satpam',
+    name: 'Sutrisno',
+    idNum: 'SAT-UNTIDAR-09',
+    pin: '000009',
+    title: 'Petugas Keamanan Kampus FT UNTIDAR',
+    dept: 'Pos Jaga Keamanan FT UNTIDAR',
+    email: 'keamanan.ft@untidar.ac.id'
+  }
+];
+
+function getAuthToken() {
+  return localStorage.getItem(TOKEN_KEY) || '';
+}
+
+function getAuthUser() {
+  try {
+    const raw = localStorage.getItem(AUTH_USER_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function setAuthSession(token, user) {
+  localStorage.removeItem(GUEST_MODE_KEY);
+  if (token) {
+    safeStorageSet(TOKEN_KEY, token);
+  } else {
+    localStorage.removeItem(TOKEN_KEY);
+  }
+  if (user) {
+    safeStorageSet(AUTH_USER_KEY, JSON.stringify(user));
+    if (user.role) setCurrentRole(user.role);
+  }
+}
+
+function clearAuthSession() {
+  localStorage.removeItem(TOKEN_KEY);
+  localStorage.removeItem(AUTH_USER_KEY);
+}
+
+function enterGuestVerifyMode() {
+  clearAuthSession();
+  localStorage.setItem(GUEST_MODE_KEY, '1');
+}
+
+function isGuestVerifyMode() {
+  return localStorage.getItem(GUEST_MODE_KEY) === '1';
+}
+
+function getRegisteredLocalUsers() {
+  try {
+    const raw = localStorage.getItem(LOCAL_USERS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+function getAllLocalUsers() {
+  return [...DEFAULT_WEB_USERS, ...getRegisteredLocalUsers()];
+}
+
+function computeInitials(name) {
+  const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'ID';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[1][0]).toUpperCase();
+}
+
+async function apiRequestDetailed(path, options = {}, timeoutMs = 4000) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 2500);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const token = getAuthToken();
   try {
     const res = await fetch(`${API_BASE_URL}${path}`, {
       ...options,
@@ -323,6 +442,50 @@ async function apiRequest(path, options = {}) {
       headers: {
         'Accept': 'application/json',
         'Content-Type': 'application/json',
+        ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
+        ...(options.headers || {})
+      }
+    });
+    clearTimeout(timer);
+    isApiOnline = true;
+    const retryAfterHeader = res.headers.get('Retry-After');
+    let data = null;
+    try {
+      data = await res.json();
+    } catch (_) {
+      data = null;
+    }
+    return {
+      ok: res.ok,
+      status: res.status,
+      data,
+      retryAfter: retryAfterHeader ? parseInt(retryAfterHeader, 10) || 0 : 0,
+      networkError: false
+    };
+  } catch (_) {
+    clearTimeout(timer);
+    return {
+      ok: false,
+      status: 0,
+      data: null,
+      retryAfter: 0,
+      networkError: true
+    };
+  }
+}
+
+async function apiRequest(path, options = {}) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 2500);
+  const token = getAuthToken();
+  try {
+    const res = await fetch(`${API_BASE_URL}${path}`, {
+      ...options,
+      signal: controller.signal,
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
         ...(options.headers || {})
       }
     });
@@ -334,6 +497,151 @@ async function apiRequest(path, options = {}) {
     clearTimeout(timer);
     return null;
   }
+}
+
+async function loginWithCredentials(identifier, password) {
+  const cleanId = String(identifier || '').trim();
+  const cleanPin = String(password || '');
+
+  const fieldErrors = {};
+  if (!cleanId) fieldErrors.identifier = 'NPM/NIP atau email wajib diisi.';
+  if (!cleanPin) fieldErrors.password = 'PIN atau kata sandi wajib diisi.';
+  if (Object.keys(fieldErrors).length > 0) {
+    return {
+      ok: false,
+      status: 422,
+      message: 'NPM/NIP/Email dan PIN wajib diisi.',
+      fieldErrors
+    };
+  }
+
+  const res = await apiRequestDetailed('/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ identifier: cleanId, password: cleanPin })
+  });
+
+  if (!res.networkError) {
+    if (res.ok && res.data && res.data.data && res.data.data.user) {
+      setAuthSession(res.data.data.token, res.data.data.user);
+      return { ok: true, mode: 'api', user: res.data.data.user };
+    }
+    const errPayload = res.data || {};
+    const mappedFields = {};
+    if (errPayload.errors) {
+      if (Array.isArray(errPayload.errors.identifier)) mappedFields.identifier = errPayload.errors.identifier[0];
+      if (Array.isArray(errPayload.errors.password)) mappedFields.password = errPayload.errors.password[0];
+    }
+    return {
+      ok: false,
+      status: res.status,
+      message: errPayload.message || 'Gagal masuk ke sistem. Periksa kembali ID dan PIN Anda.',
+      fieldErrors: mappedFields,
+      retryAfter: res.retryAfter || 0
+    };
+  }
+
+  // Fallback Mode Lokal saat server API tidak aktif
+  const key = cleanId.toLowerCase();
+  const matched = getAllLocalUsers().find(
+    (u) => String(u.idNum).toLowerCase() === key || String(u.email).toLowerCase() === key
+  );
+
+  if (!matched || matched.pin !== cleanPin) {
+    return {
+      ok: false,
+      status: 401,
+      message: 'NPM/NIP/Email atau PIN/Kata sandi tidak cocok.',
+      fieldErrors: {}
+    };
+  }
+
+  const safeUser = { ...matched };
+  delete safeUser.pin;
+  setAuthSession('', safeUser);
+  return { ok: true, mode: 'local', user: safeUser };
+}
+
+async function registerStudentAccount({ name, npm, password, role }) {
+  const cleanName = String(name || '').trim();
+  const cleanNpm = String(npm || '').replace(/\D/g, '');
+  const cleanPin = String(password || '');
+  const chosenRole = role === 'ketua_pelaksana' ? 'ketua_pelaksana' : 'sekretaris';
+
+  const fieldErrors = {};
+  if (cleanName.length < 3) fieldErrors.name = 'Nama lengkap minimal 3 karakter.';
+  if (!/^[0-9]{10}$/.test(cleanNpm)) fieldErrors.npm = 'NPM harus terdiri dari 10 digit angka.';
+  if (cleanPin.length < 6) fieldErrors.password = 'PIN / Kata sandi minimal 6 karakter.';
+  if (Object.keys(fieldErrors).length > 0) {
+    return {
+      ok: false,
+      status: 422,
+      message: 'Mohon periksa kembali data pendaftaran Anda.',
+      fieldErrors
+    };
+  }
+
+  const res = await apiRequestDetailed('/auth/register', {
+    method: 'POST',
+    body: JSON.stringify({ name: cleanName, npm: cleanNpm, password: cleanPin, role: chosenRole })
+  });
+
+  if (!res.networkError) {
+    if (res.ok && res.data && res.data.data && res.data.data.user) {
+      setAuthSession(res.data.data.token, res.data.data.user);
+      return { ok: true, mode: 'api', user: res.data.data.user };
+    }
+    const errPayload = res.data || {};
+    return {
+      ok: false,
+      status: res.status,
+      message: errPayload.message || 'Pendaftaran gagal diproses.',
+      fieldErrors: {}
+    };
+  }
+
+  // Fallback Mode Lokal
+  const cleanEmail = `${cleanNpm}@students.untidar.ac.id`;
+  const duplicate = getAllLocalUsers().find(
+    (u) => String(u.idNum).toLowerCase() === cleanNpm || String(u.email).toLowerCase() === cleanEmail
+  );
+  if (duplicate) {
+    return {
+      ok: false,
+      status: 409,
+      message: 'NPM atau email tersebut sudah terdaftar. Silakan langsung masuk.',
+      fieldErrors: { npm: 'NPM sudah terdaftar.' }
+    };
+  }
+
+  const newUser = {
+    id: `usr-local-${Date.now().toString(36)}`,
+    role: chosenRole,
+    name: cleanName,
+    idNum: cleanNpm,
+    pin: cleanPin,
+    title: chosenRole === 'ketua_pelaksana' ? 'Ketua Panitia Pelaksana' : 'Sekretaris Panitia Kegiatan',
+    dept: 'Mahasiswa Fakultas Teknik UNTIDAR',
+    email: cleanEmail
+  };
+
+  const localList = getRegisteredLocalUsers();
+  localList.push(newUser);
+  safeStorageSet(LOCAL_USERS_KEY, JSON.stringify(localList));
+
+  const safeUser = { ...newUser };
+  delete safeUser.pin;
+  setAuthSession('', safeUser);
+  return { ok: true, mode: 'local', user: safeUser };
+}
+
+async function logoutAccount() {
+  const token = getAuthToken();
+  if (token) {
+    await apiRequestDetailed('/auth/logout', { method: 'POST' }, 2000);
+  }
+  clearAuthSession();
+  localStorage.removeItem(GUEST_MODE_KEY);
+  window.location.href = 'login.html';
 }
 
 async function syncDocsFromApi(onUpdated) {
@@ -493,9 +801,11 @@ function setCurrentRole(role) {
 // Complete metadata for each of the 4 Official Officers
 function getUserProfileByRole(role) {
   const r = role || getCurrentRole();
+  const authUser = getAuthUser();
+  let base;
   switch (r) {
     case 'sekretaris':
-      return {
+      base = {
         roleKey: 'sekretaris',
         roleLabel: 'Sekretaris Panitia',
         name: 'Hanif Abdillah Alatas',
@@ -510,9 +820,10 @@ function getUserProfileByRole(role) {
         stampColor: '#0284c7',
         dutyDesc: 'Penyusunan format surat, verifikasi draf nomor registrasi, dan paraf awal berkas permohonan.'
       };
+      break;
     case 'ketua_pelaksana':
     case 'mahasiswa':
-      return {
+      base = {
         roleKey: 'ketua_pelaksana',
         roleLabel: 'Ketua Pelaksana',
         name: 'Emannuel Henji Pratama Putra',
@@ -527,9 +838,10 @@ function getUserProfileByRole(role) {
         stampColor: '#2563eb',
         dutyDesc: 'Penanggung jawab kegiatan, penandatanganan surat permohonan, dan pembubuhan cap panitia.'
       };
+      break;
     case 'ketua_himatif':
     case 'ketua':
-      return {
+      base = {
         roleKey: 'ketua_himatif',
         roleLabel: 'Ketua HIMATIF UNTIDAR',
         name: 'Naufal Miftakhul Siddiq',
@@ -544,9 +856,10 @@ function getUserProfileByRole(role) {
         stampColor: '#1d4ed8',
         dutyDesc: 'Peninjauan kelayakan kegiatan ormawa, paraf mengetahui, dan pembubuhan stempel resmi himpunan.'
       };
+      break;
     case 'wadek':
     case 'pembina':
-      return {
+      base = {
         roleKey: 'wadek',
         roleLabel: 'Wakil Dekan FT / Pejabat Fakultas',
         name: 'Dr. Sigit Iswahyudi, S.T., M.T.',
@@ -561,8 +874,9 @@ function getUserProfileByRole(role) {
         stampColor: '#dc2626',
         dutyDesc: 'Otoritas perizinan fasilitas kampus, penulisan catatan disposisi Satpam, pengesahan akhir, dan penerbitan QR Code.'
       };
+      break;
     case 'satpam':
-      return {
+      base = {
         roleKey: 'satpam',
         roleLabel: 'Petugas Satpam / Keamanan FT',
         name: 'Sutrisno',
@@ -577,8 +891,9 @@ function getUserProfileByRole(role) {
         stampColor: '#374151',
         dutyDesc: 'Memindai QR Code izin resmi, membaca instruksi disposisi Wadek FT, dan memfasilitasi akses ruangan kegiatan.'
       };
+      break;
     default:
-      return {
+      base = {
         roleKey: 'sekretaris',
         roleLabel: 'Sekretaris Panitia',
         name: 'Hanif Abdillah Alatas',
@@ -593,15 +908,65 @@ function getUserProfileByRole(role) {
         stampColor: '#0284c7',
         dutyDesc: 'Penyusunan format surat dan paraf awal.'
       };
+      break;
   }
+
+  if (authUser && authUser.role === base.roleKey) {
+    const rawId = String(authUser.idNum || '').trim();
+    const formattedId = /^[0-9]{10}$/.test(rawId)
+      ? `NPM. ${rawId}`
+      : /^[0-9]{18}$/.test(rawId)
+        ? `NIP. ${rawId}`
+        : (rawId || base.idNum);
+    return {
+      ...base,
+      name: authUser.name || base.name,
+      idNum: formattedId,
+      title: authUser.title || base.title,
+      dept: authUser.dept || base.dept,
+      email: authUser.email || base.email,
+      signatureText: authUser.name || base.signatureText,
+      initials: computeInitials(authUser.name || base.name)
+    };
+  }
+  return base;
 }
 
 // Master Header Generator with Authentic Account Badge & Switcher
 function renderHeader(activePage = 'dashboard') {
-  const currentRole = getCurrentRole();
-  const profile = getUserProfileByRole(currentRole);
   const headerElem = document.getElementById('siteHeader');
   if (!headerElem) return;
+
+  const guestMode = activePage === 'verify' && isGuestVerifyMode();
+  if (guestMode) {
+    headerElem.innerHTML = `
+      <div class="gov-ribbon">
+        <div>SISTEM PENGESAHAN SURAT KEGIATAN & PEMINJAMAN <strong>UNIVERSITAS TIDAR (UNTIDAR)</strong></div>
+        <div style="font-family: var(--font-mono); font-size: 0.7rem;">MODE VERIFIKASI PUBLIK (TANPA LOGIN)</div>
+      </div>
+      <div class="header-container">
+        <a href="verify.html" class="header-brand">
+          <img src="assets/img/logo_untidar.png" alt="Logo UNTIDAR" style="width: 34px; height: 34px; object-fit: contain;">
+          <div class="brand-text">
+            <span class="brand-title">ValidIn UNTIDAR</span>
+            <span class="brand-subtitle">Verifikasi QR Surat Publik</span>
+          </div>
+        </a>
+
+        <nav class="header-nav">
+          <a href="verify.html" class="nav-link active">★ Pindai / Cek QR Publik</a>
+        </nav>
+
+        <div class="header-actions">
+          <a href="login.html" class="btn btn-primary btn-sm">Masuk ke Portal</a>
+        </div>
+      </div>
+    `;
+    return;
+  }
+
+  const currentRole = getCurrentRole();
+  const profile = getUserProfileByRole(currentRole);
 
   // Nav items per role
   let navItems = '';
@@ -677,6 +1042,9 @@ function renderHeader(activePage = 'dashboard') {
             <option value="satpam" ${currentRole === 'satpam' ? 'selected' : ''}>Sutrisno &bull; Petugas Keamanan FT (SAT-UNTIDAR-09)</option>
           </select>
         </div>
+        <button type="button" id="headerLogoutBtn" class="btn btn-outline btn-sm" title="Keluar ke halaman login" style="white-space: nowrap;">
+          Keluar
+        </button>
       </div>
     </div>
   `;
@@ -686,10 +1054,19 @@ function renderHeader(activePage = 'dashboard') {
   if (switcher) {
     switcher.addEventListener('change', (e) => {
       const selected = e.target.value;
+      clearAuthSession();
+      localStorage.removeItem(GUEST_MODE_KEY);
       setCurrentRole(selected);
       const newProf = getUserProfileByRole(selected);
       showToast(`Beralih ke akun resmi: ${newProf.name} (${newProf.roleLabel})`);
       setTimeout(() => window.location.reload(), 250);
+    });
+  }
+
+  const logoutBtn = document.getElementById('headerLogoutBtn');
+  if (logoutBtn) {
+    logoutBtn.addEventListener('click', () => {
+      logoutAccount();
     });
   }
 }
