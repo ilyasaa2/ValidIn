@@ -241,6 +241,83 @@ async function kvSet(key, value) {
   return res.ok;
 }
 
+async function kvDelete(key) {
+  const kv = getKvConfig();
+  if (!kv) return false;
+  const res = await fetch(`${kv.url}/del/${encodeURIComponent(key)}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${kv.token}` }
+  });
+  return res.ok;
+}
+
+const memoryAttachments = new Map();
+let storeWriteChain = Promise.resolve();
+
+function attachmentFilePath(docId) {
+  const safeId = String(docId || '').replace(/[^a-zA-Z0-9_-]/g, '_');
+  return path.join(TMP_DIR, `validin_att_${safeId}.b64`);
+}
+
+async function loadAttachment(docId, store = null) {
+  if (memoryAttachments.has(docId)) return memoryAttachments.get(docId);
+  if (store && store.attachments && store.attachments[docId]) {
+    return store.attachments[docId];
+  }
+  const kv = getKvConfig();
+  if (kv) {
+    try {
+      const remoteB64 = await kvGet(`validin:att:${docId}`);
+      if (typeof remoteB64 === 'string' && remoteB64.length > 0) {
+        memoryAttachments.set(docId, remoteB64);
+        return remoteB64;
+      }
+    } catch (_) {}
+  }
+  try {
+    const p = attachmentFilePath(docId);
+    if (fs.existsSync(p)) {
+      const b64 = fs.readFileSync(p, 'utf8');
+      memoryAttachments.set(docId, b64);
+      return b64;
+    }
+  } catch (_) {}
+  return null;
+}
+
+async function saveAttachment(docId, base64) {
+  memoryAttachments.set(docId, base64);
+  try {
+    fs.writeFileSync(attachmentFilePath(docId), base64, 'utf8');
+  } catch (_) {}
+  try {
+    await kvSet(`validin:att:${docId}`, base64);
+  } catch (_) {}
+}
+
+async function deleteAttachment(docId, store = null) {
+  memoryAttachments.delete(docId);
+  if (store && store.attachments) {
+    delete store.attachments[docId];
+  }
+  try {
+    const p = attachmentFilePath(docId);
+    if (fs.existsSync(p)) fs.unlinkSync(p);
+  } catch (_) {}
+  try {
+    await kvDelete(`validin:att:${docId}`);
+  } catch (_) {}
+}
+
+function pruneExpiredLoginFailures(now = Date.now()) {
+  if (loginFailures.size < 200) return;
+  for (const [k, v] of loginFailures.entries()) {
+    if (now >= v.resetAt) {
+      loginFailures.delete(k);
+    }
+  }
+}
+
 async function loadStore() {
   if (memoryStore) return memoryStore;
 
@@ -291,12 +368,16 @@ async function loadStore() {
 
 async function saveStore(store) {
   memoryStore = store;
-  try {
-    fs.writeFileSync(TMP_STORE_PATH, JSON.stringify(store), 'utf8');
-  } catch (_) {}
-  try {
-    await kvSet('validin:store:v2', store);
-  } catch (_) {}
+  const runWrite = async () => {
+    try {
+      fs.writeFileSync(TMP_STORE_PATH, JSON.stringify(store), 'utf8');
+    } catch (_) {}
+    try {
+      await kvSet('validin:store:v2', store);
+    } catch (_) {}
+  };
+  storeWriteChain = storeWriteChain.then(runWrite, runWrite);
+  return storeWriteChain;
 }
 
 function hashTokenDigest(token) {
@@ -509,6 +590,7 @@ app.post('/api/v1/auth/login', async (req, res) => {
   );
 
   if (!user || !verifyPassword(password, user.passwordHash, user.salt)) {
+    pruneExpiredLoginFailures(now);
     const base = attempt && now < attempt.resetAt ? attempt : { count: 0, resetAt: now + LOGIN_WINDOW_MS };
     base.count += 1;
     loginFailures.set(rateKey, base);
@@ -683,7 +765,7 @@ app.get('/api/v1/documents/:id', async (req, res) => {
 app.get('/api/v1/documents/:id/attachment', async (req, res) => {
   const store = await loadStore();
   const doc = store.docs.find((d) => d.id === req.params.id);
-  const b64 = store.attachments[req.params.id];
+  const b64 = doc ? await loadAttachment(req.params.id, store) : null;
   if (!doc || !b64) {
     return res.status(404).json({ status: 'error', message: 'Berkas lampiran PDF tidak tersimpan untuk surat ini.' });
   }
@@ -788,7 +870,7 @@ app.post('/api/v1/documents', authenticateIfPresent, async (req, res) => {
 
   const suffix = crypto.randomBytes(2).toString('hex').toUpperCase();
   const seq = String(store.docs.length + 1).padStart(3, '0');
-  const docId = body.id || `DOC-UNTIDAR-${Date.now().toString(36).toUpperCase()}-${suffix}`;
+  const docId = `DOC-UNTIDAR-${Date.now().toString(36).toUpperCase()}-${suffix}`;
   const docType = body.type || 'Peminjaman Fasilitas / Alat';
   const cleanLocation = body.location || 'Gedung FT 03 Ruang Kelas';
   const cleanEventDate = body.eventDate || 'Menyesuaikan Jadwal';
@@ -861,7 +943,7 @@ app.post('/api/v1/documents', authenticateIfPresent, async (req, res) => {
   };
 
   if (pdfCheck.base64) {
-    store.attachments[docId] = pdfCheck.base64;
+    await saveAttachment(docId, pdfCheck.base64);
   }
 
   store.docs.unshift(newDoc);
@@ -916,7 +998,7 @@ app.put('/api/v1/documents/:id', authenticateIfPresent, async (req, res) => {
         errors: { attachment: [pdfCheck.message] }
       });
     }
-    store.attachments[doc.id] = pdfCheck.base64;
+    await saveAttachment(doc.id, pdfCheck.base64);
     doc.attachmentName = body.attachmentName || doc.attachmentName;
     doc.attachmentSizeBytes = pdfCheck.buffer.length;
     doc.hasAttachmentFile = true;
@@ -1124,7 +1206,7 @@ app.delete('/api/v1/documents/:id', authenticateIfPresent, async (req, res) => {
   }
 
   const [deleted] = store.docs.splice(idx, 1);
-  delete store.attachments[deleted.id];
+  await deleteAttachment(deleted.id, store);
   await saveStore(store);
   res.json({ status: 'success', message: 'Dokumen berhasil dihapus', data: { id: deleted.id } });
 });

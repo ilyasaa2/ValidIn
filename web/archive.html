@@ -210,7 +210,7 @@
                 <a href="review.html?id=${doc.id}" class="btn btn-outline btn-sm">Buka</a>
               `}
               ${doc.status === 'disetujui' ? `<a href="verify.html?token=${doc.qrToken}" class="btn btn-outline btn-sm" style="color: var(--seal-green); border-color: var(--seal-green);">Cek QR</a>` : ''}
-              <button class="btn btn-outline btn-sm" onclick="confirmDeleteDoc('${escapeHtml(doc.id)}', '${escapeHtml(doc.regNumber)}')" title="Hapus Berkas Surat" style="color: #dc2626; border-color: #fca5a5; padding: 4px 8px; font-size: 0.82rem;" onmouseover="this.style.background='#fee2e2'" onmouseout="this.style.background='transparent'">
+              <button type="button" class="btn btn-outline btn-sm js-delete-doc" data-doc-id="${escapeHtml(doc.id)}" data-doc-reg="${escapeHtml(doc.regNumber)}" title="Hapus Berkas Surat" style="color: #dc2626; border-color: #fca5a5; padding: 4px 8px; font-size: 0.82rem;" onmouseover="this.style.background='#fee2e2'" onmouseout="this.style.background='transparent'">
                 🗑️
               </button>
             </div>
@@ -218,6 +218,16 @@
         `;
         tbody.appendChild(tr);
       });
+
+      if (!tbody.dataset.deleteBound) {
+        tbody.dataset.deleteBound = '1';
+        tbody.addEventListener('click', (e) => {
+          const btn = e.target.closest('.js-delete-doc');
+          if (btn) {
+            confirmDeleteDoc(btn.dataset.docId, btn.dataset.docReg);
+          }
+        });
+      }
     }
 
     async function confirmDeleteDoc(id, regNumber) {

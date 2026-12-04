@@ -145,13 +145,18 @@ ValidIn/
 │   ├── css/                     # Desain sistem notarial (main.css & document.css)
 │   └── js/                      # State manager (shared.js)
 ├── mobile/                      # Frontend 2: Aplikasi Mobile Mahasiswa / Ormawa (Port 8081)
-│   ├── lib/                     # Kode Flutter Android (Theme, Models, Services, Screens)
-│   │   ├── main.dart            # Navigasi 4 tab (Surat, Ajukan, Pass QR, Scan)
-│   │   ├── theme/               # Academic minimalism palette (identik dengan web)
-│   │   ├── models/              # Model data dokumen & alur pengesahan
-│   │   └── services/            # ApiService penghubung ke API Gateway
-│   ├── pubspec.yaml             # Dependensi Flutter (qr_flutter, dio, mobile_scanner)
-│   ├── index.html               # Standalone Mobile Web Runner (Port 8081)
+│   ├── lib/                     # Kode Flutter Android (Arsitektur Berlapis v0.4.0)
+│   │   ├── main.dart            # MultiProvider, AuthGate, 4 Tab Utama
+│   │   ├── core/                # ApiConfig, ApiClient, sealed ApiException
+│   │   ├── data/                # Models, Stores abstrak, ValidInRepository (cache + antrean)
+│   │   ├── platform/            # SecureTokenStore (Keystore) & PrefsKeyValueStore
+│   │   ├── state/               # UiState<T> & 4 ChangeNotifier Controller
+│   │   ├── ui/widgets/          # StateView<T> (4 keadaan layar)
+│   │   ├── screens/             # LoginScreen, SubmitScreen, ReviewScreen
+│   │   └── theme/               # Academic minimalism palette (identik dengan web)
+│   ├── test/                    # 13 Unit, State (MockClient), & Widget Test
+│   ├── tool/                    # uji_integrasi.dart (15 skenario Client <-> API)
+│   ├── pubspec.yaml             # Dependensi Flutter (http, provider, flutter_secure_storage, qr_flutter, mobile_scanner)
 │   └── README.md                # Panduan kompilasi APK & running mobile mandiri
 └── backend/                     # Backend Microservices Layer (Decoupled Services)
     ├── docker-compose.yml       # Orkestrasi container seluruh microservices & DB
@@ -169,7 +174,7 @@ ValidIn/
 
 - **Microservices Gateway:** Nginx API Gateway (Port 8000) dengan Reverse Proxy, CORS & Rate Limiting.
 - **Backend Services:** Node.js Express Microservices Decoupled Layer (Auth, Document, Notary, Verification).
-- **Mobile Frontend:** Standalone Flutter 3.x (Dart), `dio`, `qr_flutter`, `mobile_scanner`, `device_preview`.
+- **Mobile Frontend:** Standalone Flutter 3.x (Dart), `http`, `provider`, `flutter_secure_storage`, `qr_flutter`, `mobile_scanner`, `device_preview`.
 - **Web Frontend:** Standalone Vanilla HTML5/CSS3/JS Institutional Academic Minimalism (Desktop & Tablet).
 - **Database:** MySQL 8.x (Per-service database) & Redis (Cache token verifikasi satpam <50ms).
 - **Protokol Verifikasi:** Cryptographic UUID v4 Tokenization, SHA-256 Integrity Digest, & Stempel QR Code Notarial.
