@@ -592,8 +592,12 @@
 
       // Uploaded PDF panel (auto-show original PDF preview when uploaded)
       const pdfPanel = document.getElementById('uploadedPdfPanel');
+      const officialPaper = document.getElementById('officialPaper');
       if (pdfPanel && doc.attachmentName) {
         pdfPanel.style.display = 'block';
+        if (officialPaper && doc.hasAttachmentFile) {
+          officialPaper.style.display = 'none';
+        }
         const sizeLbl = doc.attachmentSizeBytes
           ? (doc.attachmentSizeBytes >= 1024 * 1024
               ? `${(doc.attachmentSizeBytes / (1024 * 1024)).toFixed(1)} MB`
