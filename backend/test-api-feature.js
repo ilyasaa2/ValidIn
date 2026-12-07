@@ -387,3 +387,26 @@ test('14. Rate-limit login (429 Too Many Requests) aktif pada percobaan gagal ke
   assert.equal(sixth.status, 429);
   assert.ok(Number(sixth.headers.get('retry-after')) > 0);
 });
+
+test('15. Header keamanan & validasi endpoint notary/sign mengembalikan 422 jika payload tidak lengkap', async () => {
+  const health = await apiRequest('/api/v1/health');
+  assert.equal(health.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(health.headers.get('x-frame-options'), 'SAMEORIGIN');
+
+  const { token } = await loginAs('hanif.abdillah@students.untidar.ac.id', '123456');
+
+  const badSign = await apiRequest('/api/v1/notary/sign', {
+    method: 'POST',
+    token,
+    body: { documentId: 'doc-1' }
+  });
+  assert.equal(badSign.status, 422);
+
+  const okSign = await apiRequest('/api/v1/notary/sign', {
+    method: 'POST',
+    token,
+    body: { documentId: 'doc-1', signerRole: 'wadek' }
+  });
+  assert.equal(okSign.status, 200);
+  assert.ok(okSign.json.data.hashSha256);
+});
