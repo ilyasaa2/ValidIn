@@ -6,6 +6,8 @@ const path = require('path');
 const app = express();
 app.use(express.json({ limit: '8mb' }));
 
+const asyncHandler = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+
 // CORS & Security Headers middleware for Vercel / Mobile Flutter / Browser clients
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
