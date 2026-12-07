@@ -6,8 +6,11 @@ const path = require('path');
 const app = express();
 app.use(express.json({ limit: '8mb' }));
 
-// CORS middleware for Vercel / Mobile Flutter / Browser clients
+// CORS & Security Headers middleware for Vercel / Mobile Flutter / Browser clients
 app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
   res.setHeader(
@@ -1252,6 +1255,12 @@ app.post('/api/v1/security-logs', authenticateIfPresent, async (req, res) => {
 // Notary & Verification endpoints
 app.post('/api/v1/notary/sign', authenticateIfPresent, (req, res) => {
   const { documentId, signerRole, payloadText } = req.body || {};
+  if (!documentId || !signerRole) {
+    return res.status(422).json({
+      status: 'error',
+      message: 'documentId dan signerRole wajib diisi.'
+    });
+  }
   const hash = crypto.createHash('sha256').update(payloadText || String(documentId) + Date.now()).digest('hex');
   res.json({
     status: 'success',
