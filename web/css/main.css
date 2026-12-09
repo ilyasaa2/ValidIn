@@ -399,34 +399,36 @@ body {
 .inline-metric-bar {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 14px;
-  padding: 18px 24px;
-  background-color: var(--bg-canvas);
+  border-bottom: 1px solid var(--border-light);
+  background-color: var(--bg-surface);
 }
 
 .inline-metric-item {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 16px 18px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-md);
+  gap: 2px;
+  padding: 14px 20px;
+  background: transparent;
+  border: none;
+  border-right: 1px solid var(--border-light);
+  border-radius: 0;
   text-align: left;
   cursor: pointer;
   font-family: inherit;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
+  transition: background-color 0.12s ease;
   position: relative;
+}
+
+.inline-metric-item:last-child {
+  border-right: none;
 }
 
 .inline-metric-item:hover {
   background-color: #f8fafc;
-  border-color: var(--border-strong);
 }
 
 .inline-metric-item.active-filter {
   background-color: #f8fafc;
-  border-color: var(--navy-900);
   box-shadow: inset 0 -2px 0 0 var(--navy-900);
 }
 
@@ -1003,16 +1005,16 @@ code,
 }
 
 .data-table th {
-  background-color: var(--bg-canvas);
+  background-color: #f8fafc;
   color: var(--text-secondary);
   font-weight: 600;
   font-size: 0.76rem;
   padding: 10px 20px;
-  border-bottom: 1px solid var(--border-light);
+  border-bottom: 1px solid var(--border-strong);
 }
 
 .data-table td {
-  padding: 14px 20px;
+  padding: 12px 20px;
   border-bottom: 1px solid var(--border-light);
   color: var(--text-primary);
   vertical-align: middle;
@@ -1028,8 +1030,8 @@ code,
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 3px 9px;
-  border-radius: 999px;
+  padding: 2px 8px;
+  border-radius: 3px;
   font-size: 0.72rem;
   font-weight: 600;
   letter-spacing: 0.02em;
