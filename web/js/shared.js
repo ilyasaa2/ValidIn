@@ -2388,12 +2388,12 @@ function validatePdfBinaryClient(arrayBuffer, fileName, fileType) {
     fullLatin.match(/<<[^<>]*\/Count\s+(\d+)[^<>]*\/Type\s*\/Pages\b[^<>]*>>/);
   if (pageCountMatch) {
     const pages = Number(pageCountMatch[1]);
-    if (pages < 1 || pages > 3) {
+    if (pages < 1 || pages > 10) {
       return {
         ok: false,
         message: pages < 1
           ? 'Anomali halaman PDF: Berkas memiliki 0 halaman atau struktur rusak.'
-          : `Anomali halaman PDF: Surat resmi maksimal 3 halaman (berkas terdeteksi memiliki ${pages} halaman).`
+          : `Anomali halaman PDF: Surat resmi maksimal 10 halaman (berkas terdeteksi memiliki ${pages} halaman).`
       };
     }
   }
