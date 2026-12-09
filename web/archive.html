@@ -4,7 +4,16 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Arsip Dokumen Resmi - ValidIn UNTIDAR</title>
+  <meta name="description" content="Arsip terpusat seluruh surat izin kegiatan dan peminjaman fasilitas Fakultas Teknik Universitas Tidar beserta status QR.">
+  <meta name="theme-color" content="#0f172a">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="ValidIn UNTIDAR">
+  <meta property="og:title" content="Arsip Dokumen Resmi - ValidIn UNTIDAR">
+  <meta property="og:description" content="Telusuri arsip surat kegiatan, status persetujuan pimpinan, dan token QR Fakultas Teknik UNTIDAR.">
+  <meta property="og:image" content="https://validin-ten.vercel.app/assets/img/logo_untidar.png">
+  <meta name="twitter:card" content="summary">
   <link rel="icon" type="image/png" href="assets/img/logo_untidar.png">
+  <link rel="apple-touch-icon" href="assets/img/logo_untidar.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="css/main.css">
@@ -129,7 +138,14 @@
         loadArchive();
       });
 
-      document.getElementById('archiveSearch').addEventListener('input', loadArchive);
+      let archiveSearchTimeout;
+      document.getElementById('archiveSearch').addEventListener('input', () => {
+        clearTimeout(archiveSearchTimeout);
+        archiveSearchTimeout = setTimeout(() => {
+          archivePage = 1;
+          loadArchive();
+        }, 200);
+      });
     });
 
     window.addEventListener('pageshow', (e) => {
@@ -150,7 +166,8 @@
       const approvedCount = docs.filter(d => d.status === 'disetujui').length;
       const wadekCount = docs.filter(d => d.status === 'menunggu_pembina').length;
       const himatifCount = docs.filter(d => d.status === 'menunggu_ketua').length;
-      const panitiaCount = docs.filter(d => d.status === 'menunggu_sekretaris' || d.status === 'menunggu_pelaksana' || d.status === 'revisi').length;
+      const panitiaCount = docs.filter(d => d.status === 'menunggu_sekretaris' || d.status === 'menunggu_pelaksana' || d.status === 'revisi' || d.status === 'perlu_revisi').length;
+      const revokedCount = docs.filter(d => d.status === 'dicabut').length;
 
       const container = document.getElementById('archiveTabsContainer');
       container.innerHTML = `
@@ -169,11 +186,18 @@
         <button class="archive-tab-btn ${activeArchiveTab === 'panitia' ? 'active' : ''}" onclick="setArchiveTab('panitia')">
           Tahap Panitia / Revisi <span class="archive-tab-badge">${panitiaCount}</span>
         </button>
+        <button class="archive-tab-btn ${activeArchiveTab === 'dicabut' ? 'active' : ''}" onclick="setArchiveTab('dicabut')">
+          Izin &amp; QR Dicabut <span class="archive-tab-badge">${revokedCount}</span>
+        </button>
       `;
     }
 
+    const ARCHIVE_PAGE_SIZE = 20;
+    let archivePage = 1;
+
     function setArchiveTab(tabVal) {
       activeArchiveTab = tabVal;
+      archivePage = 1;
       renderTabs();
       loadArchive();
       const tbody = document.getElementById('archiveTableBody');
@@ -202,7 +226,8 @@
         if (activeArchiveTab === 'disetujui') matchTab = (d.status === 'disetujui');
         else if (activeArchiveTab === 'menunggu_pembina') matchTab = (d.status === 'menunggu_pembina');
         else if (activeArchiveTab === 'menunggu_ketua') matchTab = (d.status === 'menunggu_ketua');
-        else if (activeArchiveTab === 'panitia') matchTab = (d.status === 'menunggu_sekretaris' || d.status === 'menunggu_pelaksana' || d.status === 'revisi');
+        else if (activeArchiveTab === 'panitia') matchTab = (d.status === 'menunggu_sekretaris' || d.status === 'menunggu_pelaksana' || d.status === 'revisi' || d.status === 'perlu_revisi');
+        else if (activeArchiveTab === 'dicabut') matchTab = (d.status === 'dicabut');
 
         return matchQ && matchTab;
       });
@@ -220,10 +245,19 @@
             </td>
           </tr>
         `;
+        renderTablePagination(tbody, 0, 1, ARCHIVE_PAGE_SIZE, () => {});
         return;
       }
 
-      filtered.forEach(doc => {
+      archivePage = renderTablePagination(tbody, filtered.length, archivePage, ARCHIVE_PAGE_SIZE, (nextPage) => {
+        archivePage = nextPage;
+        loadArchive();
+      });
+      const startIndex = (archivePage - 1) * ARCHIVE_PAGE_SIZE;
+      const pagedRows = filtered.slice(startIndex, startIndex + ARCHIVE_PAGE_SIZE);
+      const frag = document.createDocumentFragment();
+
+      pagedRows.forEach(doc => {
         const tr = document.createElement('tr');
         tr.innerHTML = `
           <td><span style="font-family: var(--font-mono); font-size: 0.8rem; font-weight: 700;">${escapeHtml(doc.regNumber)}</span></td>
@@ -237,21 +271,22 @@
           <td style="text-align: right; white-space: nowrap;">
             <div style="display: inline-flex; gap: 6px; align-items: center; justify-content: flex-end;">
               ${doc.status === 'revisi' && role === 'sekretaris' ? `
-                <a href="review.html?id=${encodeURIComponent(doc.id)}&action=edit" class="btn btn-warning btn-sm" style="background: #d97706; border-color: #d97706; color: white; font-weight: 700;">✏️ Perbaiki</a>
+                <a href="review.html?id=${encodeURIComponent(doc.id)}&action=edit" class="btn btn-warning btn-sm">${ICON_SVG_EDIT} Perbaiki</a>
               ` : `
                 <a href="review.html?id=${encodeURIComponent(doc.id)}" class="btn btn-outline btn-sm">Buka</a>
               `}
               ${doc.status === 'disetujui' ? `<a href="verify.html?token=${encodeURIComponent(doc.qrToken || '')}" class="btn btn-outline btn-sm" style="color: var(--seal-green); border-color: var(--seal-green);">Cek QR</a>` : ''}
-              ${(role === 'sekretaris' || role === 'ketua_pelaksana') && doc.status !== 'disetujui' ? `
-                <button type="button" class="btn btn-outline btn-sm js-delete-doc" data-doc-id="${escapeHtml(doc.id)}" data-doc-reg="${escapeHtml(doc.regNumber)}" title="Hapus Berkas Surat" style="color: #dc2626; border-color: #fca5a5; padding: 4px 8px; font-size: 0.82rem;" onmouseover="this.style.background='#fee2e2'" onmouseout="this.style.background='transparent'">
-                  🗑️
+              ${(role === 'sekretaris' || role === 'ketua_pelaksana') && ['menunggu_sekretaris', 'menunggu_pelaksana', 'revisi', 'perlu_revisi'].includes(doc.status) ? `
+                <button type="button" class="btn btn-outline btn-sm js-delete-doc btn-delete-inline" data-doc-id="${escapeHtml(doc.id)}" data-doc-reg="${escapeHtml(doc.regNumber)}" title="Hapus Berkas Surat" aria-label="Hapus Berkas Surat">
+                  ${ICON_SVG_TRASH}
                 </button>
               ` : ''}
             </div>
           </td>
         `;
-        tbody.appendChild(tr);
+        frag.appendChild(tr);
       });
+      tbody.appendChild(frag);
 
       if (!tbody.dataset.deleteBound) {
         tbody.dataset.deleteBound = '1';
@@ -296,7 +331,7 @@
 
     function exportArchiveCsv() {
       const docs = getDocs();
-      let csvContent = 'ID,Nomor_Surat,Perihal,Kegiatan,Kategori,Status,Pelaksana,NPM_Pelaksana,Sekretaris,NPM_Sekretaris,Waktu_Kegiatan,Lokasi,UUID_QR\r\n';
+      let csvContent = '\uFEFFID,NomorSurat,Perihal,NamaKegiatan,Kategori,Status,Pemohon,NpmPemohon,Sekretaris,NpmSekretaris,TanggalKegiatan,JamKegiatan,Lokasi,TanggalDibuat,TokenQR,SidikJariSHA256\r\n';
 
       docs.forEach(d => {
         const row = [
@@ -311,8 +346,11 @@
           csvCell(d.secretaryName),
           csvCell(d.secretaryNim),
           csvCell(d.eventDate),
+          csvCell(d.eventTime),
           csvCell(d.location),
-          csvCell(d.qrToken)
+          csvCell(d.createdAt),
+          csvCell(d.qrToken),
+          csvCell(d.hashSha256)
         ];
         csvContent += row.join(',') + '\r\n';
       });

@@ -4,7 +4,16 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Manajemen Akun Admin - ValidIn UNTIDAR</title>
+  <meta name="description" content="Panel administrator ValidIn UNTIDAR untuk pendaftaran akun panitia, otoritas ormawa, pimpinan dekanat, dan petugas keamanan.">
+  <meta name="theme-color" content="#0f172a">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="ValidIn UNTIDAR">
+  <meta property="og:title" content="Manajemen Akun Admin - ValidIn UNTIDAR">
+  <meta property="og:description" content="Administrasi akun dan akses peran resmi Portal Pengesahan Dokumen ValidIn UNTIDAR.">
+  <meta property="og:image" content="https://validin-ten.vercel.app/assets/img/logo_untidar.png">
+  <meta name="twitter:card" content="summary">
   <link rel="icon" type="image/png" href="assets/img/logo_untidar.png">
+  <link rel="apple-touch-icon" href="assets/img/logo_untidar.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="css/main.css">
@@ -49,7 +58,7 @@
     .role-pill {
       display: inline-block;
       padding: 3px 8px;
-      border-radius: 4px;
+      border-radius: var(--radius-xs);
       font-size: 0.72rem;
       font-weight: 700;
       font-family: var(--font-mono);
@@ -162,7 +171,10 @@
             <h2 style="font-size: 1rem; font-weight: 800; color: var(--navy-900);">Daftar Akun Terdaftar</h2>
             <p style="font-size: 0.78rem; color: var(--text-secondary);" id="usersCountSummary">Memuat akun...</p>
           </div>
-          <input type="text" id="userSearchInput" class="form-input" style="max-width: 240px;" placeholder="Cari nama, NPM/NIP, peran..." oninput="renderUsersTable()">
+          <div style="display: flex; gap: 8px; align-items: center;">
+            <button type="button" id="btnRetryLoadUsers" class="btn btn-outline btn-sm" style="display: none;" onclick="loadUsersList()">↻ Muat Ulang</button>
+            <input type="text" id="userSearchInput" class="form-input" style="max-width: 240px;" placeholder="Cari nama, NPM/NIP, peran..." oninput="renderUsersTable()">
+          </div>
         </div>
 
         <table class="data-table" style="width: 100%; border-collapse: collapse;">
@@ -231,9 +243,19 @@
     }
 
     async function loadUsersList() {
+      const retryBtn = document.getElementById('btnRetryLoadUsers');
+      if (retryBtn) retryBtn.style.display = 'none';
       const res = await fetchAdminUsers();
       if (!res.ok) {
-        document.getElementById('usersCountSummary').textContent = res.message || 'Gagal memuat akun.';
+        document.getElementById('usersCountSummary').textContent = res.message || 'Gagal memuat akun karena gangguan koneksi.';
+        document.getElementById('usersTableBody').innerHTML = `
+          <tr>
+            <td colspan="5" style="text-align: center; padding: 24px; color: #b91c1c;">
+              Gagal memuat daftar akun. Periksa koneksi jaringan Anda lalu tekan Muat Ulang.
+            </td>
+          </tr>
+        `;
+        if (retryBtn) retryBtn.style.display = 'inline-flex';
         return;
       }
       allUsers = res.users || [];
@@ -275,7 +297,7 @@
             <td style="text-align: right;">
               ${isSelf
                 ? '<span style="font-size: 0.74rem; color: var(--text-tertiary);">Sedang Aktif</span>'
-                : `<button type="button" class="btn btn-outline btn-sm" style="color: var(--seal-red); border-color: #fca5a5;" onclick="handleDeleteUser('${escapeHtml(u.id)}', '${escapeHtml(u.name)}')">Hapus</button>`
+                : `<button type="button" class="btn btn-outline btn-sm btn-delete-inline" onclick="handleDeleteUser('${escapeHtml(u.id)}', '${escapeHtml(u.name)}')">Hapus</button>`
               }
             </td>
           </tr>

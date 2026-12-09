@@ -1,5 +1,8 @@
 // ValidIn Shared State & Component Controller (UNTIDAR HIMATIF Edition - 4 Official Roles)
 
+const ICON_SVG_EDIT = '<svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>';
+const ICON_SVG_TRASH = '<svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>';
+
 // ── Global Security & Sanitization ──────────────────────────────────────────
 function escapeHtml(str) {
   if (str === null || str === undefined) return '';
@@ -12,8 +15,98 @@ function escapeHtml(str) {
 }
 
 // ── Strict Input Validation & Phone Normalization Helpers ───────────────────
+function formatTodayID(dateInput = new Date()) {
+  const months = [
+    'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+    'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+  ];
+  try {
+    const parts = new Intl.DateTimeFormat('id-ID', {
+      timeZone: 'Asia/Jakarta',
+      day: 'numeric',
+      month: 'numeric',
+      year: 'numeric'
+    }).formatToParts(dateInput);
+    const day = Number(parts.find((p) => p.type === 'day')?.value);
+    const month = Number(parts.find((p) => p.type === 'month')?.value);
+    const year = Number(parts.find((p) => p.type === 'year')?.value);
+    if (day && month && year) {
+      return `${day} ${months[month - 1]} ${year}`;
+    }
+  } catch (_) {}
+  const dt = dateInput instanceof Date ? dateInput : new Date();
+  return `${dt.getDate()} ${months[dt.getMonth()]} ${dt.getFullYear()}`;
+}
+
 function isValidNPM(val) {
   return /^[0-9]{10}$/.test(String(val).trim());
+}
+
+function parseTimeRangeMinutesClient(str) {
+  const m = String(str || '').match(/(\d{1,2})[:.](\d{2})\s*[-–—s/d]+\s*(\d{1,2})[:.](\d{2})/i);
+  if (!m) return null;
+  const startH = Number(m[1]);
+  const startM = Number(m[2]);
+  const endH = Number(m[3]);
+  const endM = Number(m[4]);
+  if (startH > 23 || endH > 24 || startM > 59 || endM > 59) return null;
+  return { start: startH * 60 + startM, end: endH * 60 + endM };
+}
+
+function parseIndonesianEventEndClient(str) {
+  const raw = String(str || '').trim();
+  if (!raw || /menyesuaikan/i.test(raw)) return null;
+  const monthMap = {
+    januari: 1, jan: 1, februari: 2, feb: 2, pebruari: 2, maret: 3, mar: 3,
+    april: 4, apr: 4, mei: 5, juni: 6, jun: 6, juli: 7, jul: 7,
+    agustus: 8, agt: 8, ags: 8, agu: 8, aug: 8, september: 9, sep: 9, sept: 9,
+    oktober: 10, okt: 10, oct: 10, november: 11, nov: 11, nopember: 11, desember: 12, des: 12
+  };
+  const out = [];
+  const yMatch = raw.match(/\b(20\d{2})\b/);
+  const fallbackYear = yMatch ? Number(yMatch[1]) : new Date().getFullYear();
+  const re = /(\d{1,2})\s*(?:[-–—s/d]+\s*(\d{1,2})\s*)?(januari|jan|februari|feb|pebruari|maret|mar|april|apr|mei|juni|jun|juli|jul|agustus|agt|ags|agu|aug|september|sep|sept|oktober|okt|oct|november|nov|nopember|desember|des)\s*(20\d{2})?/gi;
+  let m;
+  while ((m = re.exec(raw)) !== null) {
+    const day = Number(m[2] || m[1]);
+    const month = monthMap[m[3].toLowerCase()];
+    const year = m[4] ? Number(m[4]) : fallbackYear;
+    if (month && day >= 1 && day <= 31) out.push(year * 10000 + month * 100 + day);
+  }
+  const iso = raw.match(/\b(20\d{2})-(\d{1,2})-(\d{1,2})\b/);
+  if (iso) out.push(Number(iso[1]) * 10000 + Number(iso[2]) * 100 + Number(iso[3]));
+  if (out.length === 0) return null;
+  return Math.max(...out);
+}
+
+function validateEventScheduleClient(eventDate, eventTime, letterDate) {
+  const range = parseTimeRangeMinutesClient(eventTime);
+  if (range && range.end <= range.start) {
+    return { ok: false, field: 'eventTime', message: 'Jam selesai kegiatan harus setelah jam mulai.' };
+  }
+  const eventCode = parseIndonesianEventEndClient(eventDate);
+  if (eventCode !== null) {
+    const now = new Date();
+    const todayCode = now.getFullYear() * 10000 + (now.getMonth() + 1) * 100 + now.getDate();
+    if (eventCode < todayCode) {
+      return {
+        ok: false,
+        field: 'eventDate',
+        message: 'Tanggal kegiatan sudah lewat dari hari ini. Harap cantumkan jadwal kegiatan mendatang.'
+      };
+    }
+    if (letterDate) {
+      const letterCode = parseIndonesianEventEndClient(letterDate);
+      if (letterCode !== null && eventCode < letterCode) {
+        return {
+          ok: false,
+          field: 'eventDate',
+          message: 'Tanggal kegiatan tidak boleh lebih awal dari tanggal pembuatan surat.'
+        };
+      }
+    }
+  }
+  return { ok: true };
 }
 
 function sanitizePhoneDigits(val) {
@@ -146,7 +239,6 @@ const DEFAULT_UNTIDAR_DOCUMENTS = [
     destination: 'Yth. Dekan Fakultas Teknik di Universitas Tidar',
     submitterName: 'Emannuel Henji Pratama Putra',
     submitterNim: '2505060012',
-    submitterRole: 'Ketua Pelaksana',
     secretaryName: 'Hanif Abdillah Alatas',
     secretaryNim: '2420506041',
     eventDate: 'Minggu dan Sabtu, 27 September dan 3 Oktober 2026',
@@ -181,7 +273,8 @@ const DEFAULT_UNTIDAR_DOCUMENTS = [
     dispositionNote: 'ACC dt 23/9/26: Satpam mhn bantuan u/ buka gd & kls sesuai jam pinjam. Mhn pastikan ketertiban & kebersihan dr mhs. Tks.',
     revisionNotes: '',
     qrToken: '7e4b2d19-8663-4871-9f93-c4083a48e89f',
-    hashSha256: '4d830fba98e104928bfa102934ec784910293847561928374650192837461524'
+    hashVersion: 2,
+    hashSha256: 'f5242c77543debf4aef67b98fffd9077181c0b8970994984ad504be7fd0486c6'
   },
   {
     id: 'DOC-UNTIDAR-026B',
@@ -193,7 +286,6 @@ const DEFAULT_UNTIDAR_DOCUMENTS = [
     destination: 'Yth. Dekan Fakultas Teknik di Universitas Tidar',
     submitterName: 'Emannuel Henji Pratama Putra',
     submitterNim: '2505060012',
-    submitterRole: 'Ketua Pelaksana',
     secretaryName: 'Hanif Abdillah Alatas',
     secretaryNim: '2420506041',
     eventDate: 'Minggu dan Sabtu, 27 September dan 3 Oktober 2026',
@@ -235,7 +327,6 @@ const DEFAULT_UNTIDAR_DOCUMENTS = [
     destination: 'Yth. Wakil Rektor Bidang Kemahasiswaan dan Alumni di Universitas Tidar',
     submitterName: 'Emannuel Henji Pratama Putra',
     submitterNim: '2505060012',
-    submitterRole: 'Ketua Pelaksana',
     secretaryName: 'Hanif Abdillah Alatas',
     secretaryNim: '2420506041',
     eventDate: 'Minggu dan Sabtu, 27 September dan 3 Oktober 2026',
@@ -272,7 +363,6 @@ const DEFAULT_UNTIDAR_DOCUMENTS = [
     destination: 'Yth. Dekan Fakultas Teknik di Universitas Tidar',
     submitterName: 'Emannuel Henji Pratama Putra',
     submitterNim: '2505060012',
-    submitterRole: 'Ketua Pelaksana',
     secretaryName: 'Hanif Abdillah Alatas',
     secretaryNim: '2420506041',
     eventDate: 'Kamis, 15 Oktober 2026',
@@ -305,7 +395,6 @@ const DEFAULT_UNTIDAR_DOCUMENTS = [
     destination: 'Yth. Wakil Dekan Bidang Umum dan Keuangan Fakultas Teknik',
     submitterName: 'Emannuel Henji Pratama Putra',
     submitterNim: '2505060012',
-    submitterRole: 'Ketua Pelaksana',
     secretaryName: 'Hanif Abdillah Alatas',
     secretaryNim: '2420506041',
     eventDate: 'Senin - Sabtu, 19 - 24 Oktober 2026',
@@ -333,6 +422,9 @@ const TOKEN_KEY = 'validin_auth_token_v3';
 const AUTH_USER_KEY = 'validin_auth_user_v3';
 const LOCAL_USERS_KEY = 'validin_local_users_v3';
 const GUEST_MODE_KEY = 'validin_guest_mode_v3';
+const LAST_ACTIVITY_KEY = 'validin_last_activity_v3';
+const SESSION_IDLE_TIMEOUT_MS = 30 * 60 * 1000;
+const SESSION_IDLE_WARN_BEFORE_MS = 2 * 60 * 1000;
 const PUBLIC_WEB_ORIGIN = 'https://validin-ten.vercel.app';
 const API_BASE_URL = (
   window.location.hostname === 'localhost' ||
@@ -443,6 +535,7 @@ function getAuthUser() {
 
 function setAuthSession(token, user) {
   safeStorageRemove(GUEST_MODE_KEY);
+  safeStorageSet(LAST_ACTIVITY_KEY, String(Date.now()));
   if (token) {
     safeStorageSet(TOKEN_KEY, token);
   } else {
@@ -459,6 +552,7 @@ function clearAuthSession() {
   safeStorageRemove(TOKEN_KEY);
   safeStorageRemove(AUTH_USER_KEY);
   safeStorageRemove(ROLE_KEY);
+  safeStorageRemove(LAST_ACTIVITY_KEY);
 }
 
 function enterGuestVerifyMode() {
@@ -771,12 +865,12 @@ async function deleteAdminUser(userId) {
   return { ok: true, message: 'Akun lokal berhasil dihapus.' };
 }
 
-async function logoutAccount() {
+async function logoutAccount(reason = '') {
   const token = getAuthToken();
   clearAuthSession();
   safeStorageRemove(GUEST_MODE_KEY);
   if (typeof broadcastStateChange === 'function') {
-    broadcastStateChange('auth_changed', { loggedOut: true });
+    broadcastStateChange('auth_changed', { loggedOut: true, reason });
   }
   if (token) {
     try {
@@ -786,7 +880,66 @@ async function logoutAccount() {
       }, 1200);
     } catch (_) {}
   }
-  window.location.replace('login.html');
+  const target = reason === 'idle' ? 'login.html?reason=idle' : 'login.html';
+  window.location.replace(target);
+}
+
+let __idleMonitorBound = false;
+let __idleWarnedCycle = false;
+function touchSessionActivity(force = false) {
+  if (!getAuthUser()) return;
+  const now = Date.now();
+  const prev = Number(safeStorageGet(LAST_ACTIVITY_KEY) || 0);
+  if (force || now - prev >= 15000) {
+    safeStorageSet(LAST_ACTIVITY_KEY, String(now));
+    __idleWarnedCycle = false;
+  }
+}
+
+function checkSessionIdleTimeout() {
+  const authUser = getAuthUser();
+  if (!authUser || isGuestVerifyMode()) return false;
+  const rawLast = Number(safeStorageGet(LAST_ACTIVITY_KEY) || 0);
+  if (!rawLast) {
+    touchSessionActivity(true);
+    return false;
+  }
+  const elapsed = Date.now() - rawLast;
+  if (elapsed >= SESSION_IDLE_TIMEOUT_MS) {
+    logoutAccount('idle');
+    return true;
+  }
+  if (!__idleWarnedCycle && elapsed >= SESSION_IDLE_TIMEOUT_MS - SESSION_IDLE_WARN_BEFORE_MS) {
+    __idleWarnedCycle = true;
+    if (typeof showToast === 'function') {
+      showToast('Sesi akan berakhir otomatis dalam 2 menit karena tidak ada aktivitas. Ketuk layar atau geser kursor untuk tetap masuk.', 'warning');
+    }
+  }
+  return false;
+}
+
+function installSessionIdleMonitor() {
+  if (typeof window === 'undefined' || !getAuthUser() || isGuestVerifyMode()) return;
+  if (checkSessionIdleTimeout()) return;
+  if (__idleMonitorBound) return;
+  __idleMonitorBound = true;
+
+  ['pointerdown', 'keydown', 'scroll', 'touchstart', 'click'].forEach((evt) => {
+    window.addEventListener(evt, () => touchSessionActivity(false), { passive: true });
+  });
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        checkSessionIdleTimeout();
+      }
+    });
+  }
+  window.addEventListener('storage', (e) => {
+    if (e.key === LAST_ACTIVITY_KEY) {
+      __idleWarnedCycle = false;
+    }
+  });
+  setInterval(checkSessionIdleTimeout, 15000);
 }
 
 let __syncChannel = null;
@@ -826,13 +979,21 @@ function enableFocusApiSync(onSynced, minIntervalMs = 5000) {
 }
 
 async function syncDocsFromApi(onUpdated) {
-  const json = await apiRequest('/documents');
-  if (json && Array.isArray(json.data)) {
-    const cleaned = json.data.map(sanitizeDocRecord).filter(Boolean);
+  const res = await apiRequestDetailed('/documents', { method: 'GET' }, 10000);
+  if (res && !res.networkError && res.ok && res.data && Array.isArray(res.data.data)) {
+    const cleaned = res.data.data.map(sanitizeDocRecord).filter(Boolean);
     safeStorageSet(DOCS_INITIALIZED_KEY, '1');
     safeStorageSet(STORAGE_KEY, JSON.stringify(cleaned));
+    setNetworkBanner(false);
     if (typeof onUpdated === 'function') onUpdated(cleaned);
     return true;
+  }
+  if (res && res.networkError) {
+    setNetworkBanner(
+      true,
+      'Koneksi ke server terputus atau batas waktu jaringan habis. Menampilkan data cache lokal.',
+      () => syncDocsFromApi(onUpdated)
+    );
   }
   return false;
 }
@@ -924,6 +1085,29 @@ async function syncRejectDoc(docId, role, reason) {
   return { ok: false, networkError: true, message: 'Server tidak terjangkau.' };
 }
 
+async function syncRevokeDoc(docId, reason) {
+  const res = await apiRequestDetailed(
+    `/documents/${encodeURIComponent(docId)}/revoke`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ reason })
+    },
+    12000
+  );
+  if (!res.networkError) {
+    if (res.ok && res.data && res.data.data) {
+      saveDoc(res.data.data);
+      return { ok: true, doc: res.data.data };
+    }
+    return {
+      ok: false,
+      status: res.status,
+      message: (res.data && res.data.message) || 'Pencabutan izin QR ditolak oleh server.'
+    };
+  }
+  return { ok: false, networkError: true, message: 'Server tidak terjangkau.' };
+}
+
 async function syncUpdateDoc(docId, payload) {
   const res = await apiRequestDetailed(
     `/documents/${encodeURIComponent(docId)}`,
@@ -1006,11 +1190,20 @@ function cloneDefaultDocs() {
 function sanitizeDocRecord(doc) {
   if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return null;
   if (typeof doc.id !== 'string' || !doc.id.trim()) return null;
+  const copy = { ...doc };
+  const resolvedClientRef = copy.clientRef ?? copy.client_ref ?? null;
+  delete copy.client_ref;
+  delete copy.submitterRole;
+  const normalizedStatus = copy.status === 'perlu_revisi' ? 'revisi' : copy.status;
   return {
-    ...doc,
-    regNumber: typeof doc.regNumber === 'string' && doc.regNumber.trim() ? doc.regNumber : '-',
-    title: typeof doc.title === 'string' && doc.title.trim() ? doc.title : 'Surat Permohonan',
-    status: typeof doc.status === 'string' && doc.status.trim() ? doc.status : 'menunggu_sekretaris'
+    ...copy,
+    clientRef: resolvedClientRef ? String(resolvedClientRef) : null,
+    regNumber: typeof copy.regNumber === 'string' && copy.regNumber.trim() ? copy.regNumber : '-',
+    title: typeof copy.title === 'string' && copy.title.trim() ? copy.title : 'Surat Permohonan',
+    borrowedItems: String(copy.borrowedItems || copy.location || ''),
+    requiresKetua: copy.requiresKetua !== false,
+    requiresPembina: copy.requiresPembina !== false,
+    status: typeof normalizedStatus === 'string' && normalizedStatus.trim() ? normalizedStatus : 'menunggu_sekretaris'
   };
 }
 
@@ -1382,7 +1575,7 @@ function handleCrossTabDocsChange() {
         </a>
 
         <nav class="header-nav">
-          <a href="verify.html" class="nav-link active">★ Pindai / Cek QR Publik</a>
+          <a href="verify.html" class="nav-link active">Pindai / Cek QR Publik</a>
         </nav>
 
         <div class="header-actions">
@@ -1390,6 +1583,8 @@ function handleCrossTabDocsChange() {
         </div>
       </div>
     `;
+    installImageFallbacks();
+    installNetworkStatusListeners();
     return;
   }
 
@@ -1424,12 +1619,12 @@ function handleCrossTabDocsChange() {
     navItems = `
       <a href="index.html" class="nav-link ${activePage === 'dashboard' ? 'active' : ''}">Meja Disposisi Wadek FT</a>
       <a href="archive.html" class="nav-link ${activePage === 'archive' ? 'active' : ''}">Arsip Fakultas Teknik</a>
-      <a href="profile.html" class="nav-link ${activePage === 'profile' ? 'active' : ''}">Segel & Otoritas Wadek</a>
+      <a href="profile.html" class="nav-link ${activePage === 'profile' ? 'active' : ''}">Segel &amp; Otoritas Wadek FT</a>
       <a href="verify.html" class="nav-link ${activePage === 'verify' ? 'active' : ''}">Cek QR Validasi</a>
     `;
   } else if (currentRole === 'satpam') {
     navItems = `
-      <a href="verify.html" class="nav-link ${activePage === 'verify' ? 'active' : ''}">★ Pindai QR Satpam</a>
+      <a href="verify.html" class="nav-link ${activePage === 'verify' ? 'active' : ''}">Pindai QR Satpam</a>
       <a href="index.html" class="nav-link ${activePage === 'dashboard' ? 'active' : ''}">Daftar Izin Disahkan</a>
       <a href="archive.html" class="nav-link ${activePage === 'archive' ? 'active' : ''}">Buku Tamu / Register</a>
       <a href="profile.html" class="nav-link ${activePage === 'profile' ? 'active' : ''}">Profil Petugas</a>
@@ -1529,6 +1724,78 @@ function handleCrossTabDocsChange() {
   }
 
   installImageFallbacks();
+  installNetworkStatusListeners();
+  installSessionIdleMonitor();
+}
+
+let __activeNetworkRetryFn = null;
+function setNetworkBanner(visible, message, onRetry) {
+  if (typeof document === 'undefined' || !document.body) return;
+  let banner = document.getElementById('networkStatusBanner');
+  if (!banner) {
+    banner = document.createElement('div');
+    banner.id = 'networkStatusBanner';
+    banner.className = 'network-status-banner';
+    banner.setAttribute('role', 'status');
+    banner.setAttribute('aria-live', 'polite');
+    const headerElem = document.getElementById('siteHeader') || document.getElementById('mainHeader');
+    if (headerElem && headerElem.parentNode) {
+      headerElem.insertAdjacentElement('afterend', banner);
+    } else {
+      document.body.insertBefore(banner, document.body.firstChild);
+    }
+  }
+  if (!visible) {
+    banner.classList.remove('visible');
+    banner.innerHTML = '';
+    __activeNetworkRetryFn = null;
+    return;
+  }
+  if (typeof onRetry === 'function') {
+    __activeNetworkRetryFn = onRetry;
+  }
+  const msg = message || 'Koneksi internet terputus. Menampilkan data cache lokal.';
+  banner.innerHTML = `
+    <span>⚠️ ${escapeHtml(msg)}</span>
+    ${__activeNetworkRetryFn ? '<button type="button" id="btnBannerRetrySync" class="btn-retry-banner">↻ Coba Lagi</button>' : ''}
+  `;
+  banner.classList.add('visible');
+  const retryBtn = document.getElementById('btnBannerRetrySync');
+  if (retryBtn && __activeNetworkRetryFn) {
+    retryBtn.onclick = async () => {
+      retryBtn.disabled = true;
+      retryBtn.textContent = 'Menghubungkan...';
+      try {
+        await __activeNetworkRetryFn();
+      } finally {
+        if (retryBtn && retryBtn.isConnected) {
+          retryBtn.disabled = false;
+          retryBtn.textContent = '↻ Coba Lagi';
+        }
+      }
+    };
+  }
+}
+
+function installNetworkStatusListeners() {
+  if (typeof window === 'undefined' || window.__validinNetListenersBound) return;
+  window.__validinNetListenersBound = true;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    setNetworkBanner(true, 'Perangkat sedang offline. Beberapa fitur membutuhkan koneksi internet.', () => syncDocsFromApi());
+  }
+  window.addEventListener('offline', () => {
+    setNetworkBanner(
+      true,
+      'Koneksi internet terputus. Perubahan akan gagal disimpan hingga jaringan kembali aktif.',
+      __activeNetworkRetryFn || (() => syncDocsFromApi())
+    );
+  });
+  window.addEventListener('online', () => {
+    showToast('Koneksi internet kembali aktif. Menyinkronkan data...');
+    const fn = __activeNetworkRetryFn || (() => syncDocsFromApi());
+    setNetworkBanner(false);
+    Promise.resolve(fn()).catch(() => {});
+  });
 }
 
 function installImageFallbacks(root = document) {
@@ -1573,6 +1840,15 @@ function renderFooter() {
   `;
 }
 
+// Safe document print helper for mobile & WebView browsers
+function safePrintDocument() {
+  if (typeof window !== 'undefined' && typeof window.print === 'function') {
+    window.print();
+    return;
+  }
+  showToast('Perangkat ini tidak mendukung cetak langsung. Gunakan menu Cetak/Bagikan pada browser.', 'warning');
+}
+
 // Global Toast System
 function showToast(message, variant = 'info') {
   if (typeof document === 'undefined' || !document.body || typeof document.createElement !== 'function') {
@@ -1614,9 +1890,133 @@ function getStatusBadgeMarkup(status) {
       return `<span class="badge-status badge-pending" style="color: #4338ca; background: #e0e7ff; border-color: #c7d2fe;">Menunggu Disposisi Wadek FT</span>`;
     case 'disetujui':
       return `<span class="badge-status badge-approved">Telah Disahkan (QR Terbit)</span>`;
+    case 'dicabut':
+      return `<span class="badge-status badge-revision" style="background: #fef2f2; color: #991b1b; border-color: #fecaca;">Izin &amp; QR Dicabut</span>`;
     case 'revisi':
       return `<span class="badge-status badge-revision">Perlu Perbaikan / Revisi</span>`;
     default:
-      return `<span class="badge-status badge-type">${status}</span>`;
+      return `<span class="badge-status badge-type">${escapeHtml(status)}</span>`;
   }
+}
+
+// Shared table pagination renderer for large datasets (20+ rows)
+function renderTablePagination(tbodyEl, totalItems, currentPage, pageSize, onPageChange) {
+  if (!tbodyEl || typeof document === 'undefined') return 1;
+  const hostContainer = tbodyEl.closest('.table-wrapper') || (tbodyEl.closest('table') && tbodyEl.closest('table').parentElement);
+  if (!hostContainer || !hostContainer.parentElement) return 1;
+
+  const existingBar = hostContainer.parentElement.querySelector(`.pagination-bar[data-for="${tbodyEl.id}"]`);
+  if (totalItems <= 0) {
+    if (existingBar) existingBar.remove();
+    return 1;
+  }
+
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  const safePage = Math.min(Math.max(1, currentPage), totalPages);
+  const startItem = (safePage - 1) * pageSize + 1;
+  const endItem = Math.min(totalItems, safePage * pageSize);
+
+  const bar = existingBar || document.createElement('div');
+  if (!existingBar) {
+    bar.className = 'pagination-bar';
+    bar.dataset.for = tbodyEl.id;
+    hostContainer.insertAdjacentElement('afterend', bar);
+  }
+
+  bar.innerHTML = `
+    <div class="pagination-info">Menampilkan <strong>${startItem}–${endItem}</strong> dari <strong>${totalItems}</strong> berkas surat</div>
+    <div class="pagination-controls">
+      <button type="button" class="btn btn-outline btn-sm js-page-prev" ${safePage <= 1 ? 'disabled' : ''}>&larr; Sebelumnya</button>
+      <span class="pagination-page-label">Hal. ${safePage} / ${totalPages}</span>
+      <button type="button" class="btn btn-outline btn-sm js-page-next" ${safePage >= totalPages ? 'disabled' : ''}>Berikutnya &rarr;</button>
+    </div>
+  `;
+
+  const prevBtn = bar.querySelector('.js-page-prev');
+  const nextBtn = bar.querySelector('.js-page-next');
+  if (prevBtn) prevBtn.onclick = () => { if (safePage > 1) onPageChange(safePage - 1); };
+  if (nextBtn) nextBtn.onclick = () => { if (safePage < totalPages) onPageChange(safePage + 1); };
+  return safePage;
+}
+
+// Client-side SHA-256 Integrity Verification (Web Crypto API)
+function buildCanonicalDigestPayloadClient(doc, signerId) {
+  return [
+    doc.id || '',
+    doc.regNumber || '',
+    doc.type || '',
+    doc.title || '',
+    doc.eventName || '',
+    doc.location || '',
+    doc.borrowedItems || '',
+    doc.eventDate || '',
+    doc.eventTime || '',
+    doc.submitterNim || '',
+    doc.participantName || '',
+    doc.participantNim || '',
+    doc.dispositionNote || '',
+    doc.qrToken || '',
+    signerId || ''
+  ].join('|');
+}
+
+function buildLegacyCanonicalDigestPayloadV1Client(doc, signerId) {
+  return [
+    doc.id,
+    doc.regNumber,
+    doc.title,
+    doc.eventName,
+    doc.location,
+    doc.eventDate,
+    doc.eventTime,
+    doc.submitterNim || '',
+    doc.dispositionNote || '',
+    signerId || ''
+  ].join('|');
+}
+
+async function sha256HexClient(text) {
+  if (typeof crypto === 'undefined' || !crypto.subtle || typeof TextEncoder === 'undefined') {
+    return null;
+  }
+  const encoded = new TextEncoder().encode(String(text));
+  const digest = await crypto.subtle.digest('SHA-256', encoded);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+async function verifyDocumentIntegrityClient(doc) {
+  if (!doc || doc.status !== 'disetujui') {
+    return { verified: true, skipped: true };
+  }
+  const storedHash = String(doc.hashSha256 || '').trim().toLowerCase();
+  if (!storedHash) {
+    return { verified: false, reason: 'Sidik jari SHA-256 tidak ditemukan pada berkas ini.' };
+  }
+  const signerId =
+    (doc.pembinaApproval && doc.pembinaApproval.nip) ||
+    (doc.ketuaApproval && doc.ketuaApproval.npm) ||
+    (doc.pelaksanaApproval && doc.pelaksanaApproval.npm) ||
+    '';
+  const payload = doc.hashVersion === 2
+    ? buildCanonicalDigestPayloadClient(doc, signerId)
+    : buildLegacyCanonicalDigestPayloadV1Client(doc, signerId);
+  const computed = await sha256HexClient(payload);
+  if (!computed) {
+    return { verified: true, skipped: true };
+  }
+  const isLegacyDefaultSeed =
+    doc.id === 'DOC-UNTIDAR-026A' &&
+    storedHash === '4d830fba98e104928bfa102934ec784910293847561928374650192837461524' &&
+    (await sha256HexClient(buildCanonicalDigestPayloadClient(doc, signerId))) === 'f5242c77543debf4aef67b98fffd9077181c0b8970994984ad504be7fd0486c6';
+  const isMatch = isLegacyDefaultSeed || computed.toLowerCase() === storedHash;
+  if (!isMatch) {
+    return {
+      verified: false,
+      computedHash: computed,
+      reason: 'Isi dokumen lokal tidak cocok dengan sidik jari SHA-256 pengesahan (kemungkinan telah dimodifikasi).'
+    };
+  }
+  return { verified: true, computedHash: computed };
 }

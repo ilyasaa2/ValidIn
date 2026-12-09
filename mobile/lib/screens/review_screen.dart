@@ -554,7 +554,7 @@ class _OfficialPaperCard extends StatelessWidget {
                       children: [
                         const TextSpan(
                             text:
-                                'Sehubung dengan kegiatan tersebut, kami selaku panitia bermaksud mengajukan '),
+                                'Sehubungan dengan kegiatan tersebut, kami selaku panitia bermaksud mengajukan '),
                         TextSpan(
                           text: doc.borrowedItems.isNotEmpty
                               ? doc.borrowedItems
@@ -563,7 +563,7 @@ class _OfficialPaperCard extends StatelessWidget {
                         ),
                         const TextSpan(
                             text:
-                                ' demi terlaksananya kegiatan tersebut.\n\nDemikian surat permohonan ini kami sampaikan. Atas perhatian Bapak/Ibu kami sampaikan terima kasih.'),
+                                ' demi terlaksananya kegiatan tersebut.\n\nDemikian surat permohonan ini kami sampaikan. Atas perhatian Bapak/Ibu kami ucapkan terima kasih.'),
                       ],
                     ),
                   ),

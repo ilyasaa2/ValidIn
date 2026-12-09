@@ -13,7 +13,7 @@
 
   --text-primary: #18181b;
   --text-secondary: #52525b;
-  --text-tertiary: #71717a;
+  --text-tertiary: #52525b;
 
   --border-light: #e4e4e7;
   --border-strong: #d4d4d8;
@@ -68,6 +68,7 @@ body {
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   flex-direction: column;
 }
@@ -75,7 +76,7 @@ body {
 /* Institutional Top Bar */
 .gov-ribbon {
   background-color: var(--navy-900);
-  color: #94a3b8;
+  color: #cbd5e1;
   font-size: 0.72rem;
   padding: 5px 24px;
   display: flex;
@@ -412,6 +413,27 @@ body {
   line-height: 1.2;
 }
 
+.btn:disabled,
+.btn[disabled] {
+  opacity: 0.5;
+  cursor: not-allowed;
+  pointer-events: none;
+  box-shadow: none;
+}
+
+.btn svg {
+  flex-shrink: 0;
+}
+
+.btn:focus-visible,
+.nav-link:focus-visible,
+.select-filter:focus-visible,
+.metric-tile.clickable:focus-visible,
+.archive-tab-btn:focus-visible {
+  outline: 2px solid var(--navy-900);
+  outline-offset: 2px;
+}
+
 .btn-primary {
   background-color: var(--navy-900);
   color: white;
@@ -463,9 +485,22 @@ body {
   color: white;
 }
 
+.btn-warning {
+  background-color: #d97706;
+  color: white;
+  border-color: #d97706;
+  font-weight: 700;
+}
+
+.btn-warning:hover {
+  background-color: #b45309;
+  border-color: #b45309;
+}
+
 .btn-sm {
   padding: 5px 12px;
   font-size: 0.8rem;
+  gap: 6px;
 }
 
 .btn-lg {
@@ -844,6 +879,81 @@ body {
   }
 }
 
+.btn-delete-inline {
+  color: #dc2626;
+  border-color: #fca5a5;
+  padding: 5px 8px;
+  line-height: 1;
+  background: transparent;
+}
+
+.btn-delete-inline:hover {
+  background: #fee2e2;
+}
+
+.pagination-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--border-light);
+  background: var(--bg-subtle);
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+}
+
+.pagination-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pagination-page-label {
+  font-weight: 600;
+  color: var(--text-primary);
+  padding: 0 4px;
+}
+
+.network-status-banner {
+  background: #fffbeb;
+  border-bottom: 1.5px solid #f59e0b;
+  color: #78350f;
+  padding: 10px 24px;
+  font-size: 0.84rem;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.network-status-banner.visible {
+  display: flex;
+}
+
+.network-status-banner .btn-retry-banner {
+  background: #b45309;
+  color: #ffffff;
+  border: 1px solid #92400e;
+  border-radius: var(--radius-xs);
+  padding: 4px 12px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.network-status-banner .btn-retry-banner:hover {
+  background: #92400e;
+}
+
+@media print {
+  .network-status-banner {
+    display: none !important;
+  }
+}
+
 /* Footer */
 .site-footer {
   background-color: var(--bg-surface);
@@ -922,6 +1032,15 @@ body {
     flex: 1 1 160px;
     min-width: 0;
   }
+
+  /* Mencegah auto-zoom paksa iOS Safari saat input < 16px difokuskan */
+  .form-input,
+  .form-textarea,
+  .form-select,
+  .search-input,
+  .select-filter {
+    font-size: 16px;
+  }
 }
 
 @media (max-width: 640px) {
@@ -978,9 +1097,18 @@ body {
     left: 16px;
     right: 16px;
     bottom: 16px;
+    bottom: max(16px, env(safe-area-inset-bottom));
   }
 
   .form-card {
     padding: 20px 14px;
+  }
+
+  .metric-tile {
+    padding: 16px;
+  }
+
+  .metric-value {
+    font-size: 1.65rem;
   }
 }

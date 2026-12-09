@@ -4,7 +4,16 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Portal Pengesahan Surat - ValidIn UNTIDAR</title>
+  <meta name="description" content="Portal resmi pengesahan surat kegiatan, peminjaman gedung, dan validasi tanda tangan digital Fakultas Teknik Universitas Tidar.">
+  <meta name="theme-color" content="#0f172a">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="ValidIn UNTIDAR">
+  <meta property="og:title" content="Portal Pengesahan Surat - ValidIn UNTIDAR">
+  <meta property="og:description" content="Sistem validasi &amp; pengesahan surat digital Fakultas Teknik Universitas Tidar berbasis tanda tangan berjenjang &amp; QR Code.">
+  <meta property="og:image" content="https://validin-ten.vercel.app/assets/img/logo_untidar.png">
+  <meta name="twitter:card" content="summary">
   <link rel="icon" type="image/png" href="assets/img/logo_untidar.png">
+  <link rel="apple-touch-icon" href="assets/img/logo_untidar.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="css/main.css">
@@ -13,6 +22,9 @@
       cursor: pointer;
       transition: all 0.15s ease;
       position: relative;
+      text-align: left;
+      font: inherit;
+      width: 100%;
     }
     .metric-tile.clickable:hover {
       transform: translateY(-2px);
@@ -91,7 +103,8 @@
             <option value="menunggu_ketua">3. Menunggu Cap Ketua HIMATIF</option>
             <option value="menunggu_pembina">4. Menunggu Disposisi Wadek FT</option>
             <option value="disetujui">5. Telah Disahkan (QR Terbit)</option>
-            <option value="revisi">Perlu Revisi</option>
+            <option value="revisi">Perlu Perbaikan / Revisi</option>
+            <option value="dicabut">Izin &amp; QR Dicabut</option>
           </select>
           <button class="btn btn-outline btn-sm" onclick="resetFilters()">Reset Filter</button>
         </div>
@@ -122,6 +135,9 @@
   <script src="js/shared.js"></script>
   <script>
     let activeFilterStatus = 'all';
+    const DASHBOARD_PAGE_SIZE = 20;
+    let dashboardPage = 1;
+    let __lastMetricsSig = '';
 
     document.addEventListener('DOMContentLoaded', () => {
       renderHeader('dashboard');
@@ -141,11 +157,18 @@
       let searchTimeout;
       document.getElementById('searchInput').addEventListener('input', () => {
         clearTimeout(searchTimeout);
-        searchTimeout = setTimeout(() => loadDashboardData(), 180);
+        searchTimeout = setTimeout(() => {
+          dashboardPage = 1;
+          loadDashboardData();
+        }, 180);
       });
-      document.getElementById('typeFilter').addEventListener('change', () => loadDashboardData());
+      document.getElementById('typeFilter').addEventListener('change', () => {
+        dashboardPage = 1;
+        loadDashboardData();
+      });
       document.getElementById('statusFilter').addEventListener('change', (e) => {
         activeFilterStatus = e.target.value;
+        dashboardPage = 1;
         loadDashboardData();
       });
     });
@@ -171,6 +194,7 @@
 
     function setStatusFilter(statusVal) {
       activeFilterStatus = statusVal;
+      dashboardPage = 1;
       document.getElementById('statusFilter').value = statusVal;
       loadDashboardData();
     }
@@ -180,6 +204,7 @@
       document.getElementById('typeFilter').value = 'all';
       document.getElementById('statusFilter').value = 'all';
       activeFilterStatus = 'all';
+      dashboardPage = 1;
       loadDashboardData();
       showToast('Filter dikembalikan ke semua surat.');
     }
@@ -216,7 +241,7 @@
       } else if (role === 'wadek') {
         myActionCount = pendingPembina;
         myActionStatusKey = 'menunggu_pembina';
-        myActionLabel = 'Perlu Disposisi Wadek';
+        myActionLabel = 'Perlu Disposisi Wadek FT';
       } else if (role === 'satpam') {
         myActionCount = approved;
         myActionStatusKey = 'disetujui';
@@ -227,33 +252,37 @@
         myActionLabel = 'Total Surat Terpantau';
       }
 
-      // Render KPI Tiles
-      const metricsRow = document.getElementById('metricsRowContainer');
-      metricsRow.innerHTML = `
-        <div class="metric-tile clickable ${activeFilterStatus === myActionStatusKey ? 'active-filter' : ''}" onclick="setStatusFilter('${myActionStatusKey}')" style="border-left: 4px solid #b45309;">
+      // Render KPI Tiles only when role, counts, or active filter change
+      const metricsSig = `${role}|${activeFilterStatus}|${docs.length}|${pendingSekretaris}|${pendingPelaksana}|${pendingKetua}|${pendingPembina}|${approved}|${myActionCount}`;
+      if (metricsSig !== __lastMetricsSig) {
+        __lastMetricsSig = metricsSig;
+        const metricsRow = document.getElementById('metricsRowContainer');
+        metricsRow.innerHTML = `
+        <button type="button" class="metric-tile clickable ${activeFilterStatus === myActionStatusKey ? 'active-filter' : ''}" aria-pressed="${activeFilterStatus === myActionStatusKey}" onclick="setStatusFilter('${myActionStatusKey}')" style="border-left: 4px solid #b45309;">
           <span class="metric-label" style="color: #b45309;">⚡ ${myActionLabel}</span>
           <div class="metric-value" style="color: #b45309;">${myActionCount}</div>
           <div class="metric-sub">Menunggu tindakan akun Anda</div>
-        </div>
+        </button>
 
-        <div class="metric-tile clickable ${activeFilterStatus === 'all' ? 'active-filter' : ''}" onclick="setStatusFilter('all')">
+        <button type="button" class="metric-tile clickable ${activeFilterStatus === 'all' ? 'active-filter' : ''}" aria-pressed="${activeFilterStatus === 'all'}" onclick="setStatusFilter('all')">
           <span class="metric-label">Total Surat Masuk</span>
           <div class="metric-value">${docs.length}</div>
           <div class="metric-sub">Seluruh pengajuan terdaftar</div>
-        </div>
+        </button>
 
-        <div class="metric-tile clickable ${activeFilterStatus === 'menunggu_pembina' ? 'active-filter' : ''}" onclick="setStatusFilter('menunggu_pembina')">
+        <button type="button" class="metric-tile clickable ${activeFilterStatus === 'menunggu_pembina' ? 'active-filter' : ''}" aria-pressed="${activeFilterStatus === 'menunggu_pembina'}" onclick="setStatusFilter('menunggu_pembina')">
           <span class="metric-label">Dalam Meja Wadek FT</span>
           <div class="metric-value" style="color: #4338ca;">${pendingPembina}</div>
           <div class="metric-sub">Menunggu persetujuan dekanat</div>
-        </div>
+        </button>
 
-        <div class="metric-tile clickable ${activeFilterStatus === 'disetujui' ? 'active-filter' : ''}" onclick="setStatusFilter('disetujui')">
+        <button type="button" class="metric-tile clickable ${activeFilterStatus === 'disetujui' ? 'active-filter' : ''}" aria-pressed="${activeFilterStatus === 'disetujui'}" onclick="setStatusFilter('disetujui')">
           <span class="metric-label">Telah Disahkan (QR Sah)</span>
           <div class="metric-value" style="color: var(--seal-green);">${approved}</div>
           <div class="metric-sub">Izin resmi aktif untuk Satpam</div>
-        </div>
+        </button>
       `;
+      }
 
       // Filter Data
       const q = document.getElementById('searchInput').value.trim().toLowerCase();
@@ -293,17 +322,26 @@
             </td>
           </tr>
         `;
+        renderTablePagination(tbody, 0, 1, DASHBOARD_PAGE_SIZE, () => {});
         return;
       }
 
-      filtered.forEach(doc => {
+      dashboardPage = renderTablePagination(tbody, filtered.length, dashboardPage, DASHBOARD_PAGE_SIZE, (nextPage) => {
+        dashboardPage = nextPage;
+        loadDashboardData();
+      });
+      const startIndex = (dashboardPage - 1) * DASHBOARD_PAGE_SIZE;
+      const pagedRows = filtered.slice(startIndex, startIndex + DASHBOARD_PAGE_SIZE);
+      const frag = document.createDocumentFragment();
+
+      pagedRows.forEach(doc => {
         // Determine role-specific quick action
         let actionBtnMarkup = '';
         let isNeedsMyAction = false;
 
         if (role === 'sekretaris' && doc.status === 'revisi') {
           isNeedsMyAction = true;
-          actionBtnMarkup = `<a href="review.html?id=${encodeURIComponent(doc.id)}&action=edit" class="btn btn-warning btn-sm" style="background: #d97706; border-color: #d97706; color: white; font-weight: 700;">✏️ Perbaiki Surat &rarr;</a>`;
+          actionBtnMarkup = `<a href="review.html?id=${encodeURIComponent(doc.id)}&action=edit" class="btn btn-warning btn-sm">${ICON_SVG_EDIT} Perbaiki Surat &rarr;</a>`;
         } else if (role === 'sekretaris' && doc.status === 'menunggu_sekretaris') {
           isNeedsMyAction = true;
           actionBtnMarkup = `<a href="review.html?id=${encodeURIComponent(doc.id)}" class="btn btn-primary btn-sm" style="background: #0284c7; border-color: #0284c7;">Paraf Draf &rarr;</a>`;
@@ -322,7 +360,8 @@
           actionBtnMarkup = `<a href="review.html?id=${encodeURIComponent(doc.id)}" class="btn btn-outline btn-sm">Buka Surat</a>`;
         }
 
-        const canDeleteRow = (role === 'sekretaris' || role === 'ketua_pelaksana') && doc.status !== 'disetujui';
+        const isDraftOrRevision = ['menunggu_sekretaris', 'menunggu_pelaksana', 'revisi', 'perlu_revisi'].includes(doc.status);
+        const canDeleteRow = (role === 'sekretaris' || role === 'ketua_pelaksana') && isDraftOrRevision;
 
         const tr = document.createElement('tr');
         if (isNeedsMyAction) {
@@ -347,15 +386,16 @@
             <div style="display: inline-flex; gap: 6px; align-items: center; justify-content: flex-end;">
               ${actionBtnMarkup}
               ${canDeleteRow ? `
-                <button type="button" class="btn btn-outline btn-sm js-delete-doc" data-doc-id="${escapeHtml(doc.id)}" data-doc-reg="${escapeHtml(doc.regNumber)}" title="Hapus Berkas Surat" style="color: #dc2626; border-color: #fca5a5; padding: 4px 8px; font-size: 0.82rem;" onmouseover="this.style.background='#fee2e2'" onmouseout="this.style.background='transparent'">
-                  🗑️
+                <button type="button" class="btn btn-outline btn-sm js-delete-doc btn-delete-inline" data-doc-id="${escapeHtml(doc.id)}" data-doc-reg="${escapeHtml(doc.regNumber)}" title="Hapus Berkas Surat" aria-label="Hapus Berkas Surat">
+                  ${ICON_SVG_TRASH}
                 </button>
               ` : ''}
             </div>
           </td>
         `;
-        tbody.appendChild(tr);
+        frag.appendChild(tr);
       });
+      tbody.appendChild(frag);
 
       if (!tbody.dataset.deleteBound) {
         tbody.dataset.deleteBound = '1';

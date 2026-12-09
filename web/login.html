@@ -4,7 +4,16 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Masuk ke Portal - ValidIn UNTIDAR</title>
+  <meta name="description" content="Masuk ke Portal Pengesahan Dokumen Digital (ValidIn) Fakultas Teknik Universitas Tidar menggunakan NPM, NIP, atau surel resmi.">
+  <meta name="theme-color" content="#0f172a">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="ValidIn UNTIDAR">
+  <meta property="og:title" content="Masuk ke Portal ValidIn UNTIDAR">
+  <meta property="og:description" content="Portal autentikasi panitia, pimpinan ormawa, Wakil Dekan FT, dan Satpam Universitas Tidar.">
+  <meta property="og:image" content="https://validin-ten.vercel.app/assets/img/logo_untidar.png">
+  <meta name="twitter:card" content="summary">
   <link rel="icon" type="image/png" href="assets/img/logo_untidar.png">
+  <link rel="apple-touch-icon" href="assets/img/logo_untidar.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="css/main.css">
@@ -447,6 +456,15 @@
       }
       redirectAfterLogin(res.user);
     }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        if (params.get('reason') === 'idle') {
+          showAuthError('Sesi Anda ditutup otomatis karena tidak ada aktivitas selama 30 menit demi keamanan perangkat bersama. Silakan masuk kembali.');
+        }
+      } catch (_) {}
+    });
 
     function openPublicQrVerify() {
       if (isSubmitting) return;

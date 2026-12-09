@@ -4,7 +4,16 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Ajukan Surat Peminjaman - ValidIn UNTIDAR</title>
+  <meta name="description" content="Unggah PDF dan ajukan surat permohonan kegiatan atau peminjaman ruangan Fakultas Teknik Universitas Tidar dengan ekstraksi otomatis.">
+  <meta name="theme-color" content="#0f172a">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="ValidIn UNTIDAR">
+  <meta property="og:title" content="Ajukan Surat Baru - ValidIn UNTIDAR">
+  <meta property="og:description" content="Formulir pengajuan surat permohonan digital HIMATIF &amp; Fakultas Teknik Universitas Tidar.">
+  <meta property="og:image" content="https://validin-ten.vercel.app/assets/img/logo_untidar.png">
+  <meta name="twitter:card" content="summary">
   <link rel="icon" type="image/png" href="assets/img/logo_untidar.png">
+  <link rel="apple-touch-icon" href="assets/img/logo_untidar.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="css/main.css">
@@ -135,10 +144,12 @@
             <div id="fileAttachedInfo" style="margin-top: 8px; font-weight: 700; color: #d97706; font-family: var(--font-mono); font-size: 0.84rem;">Belum ada berkas PDF yang dipilih</div>
             <div style="margin-top: 10px; display: flex; justify-content: center; gap: 8px; flex-wrap: wrap;">
               <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('pdfFileInput').click()" style="font-size: 0.78rem;">
-                📎 Pilih / Ganti PDF dari Komputer
+                <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13"/></svg>
+                Pilih / Ganti PDF dari Komputer
               </button>
-              <button type="button" id="btnToggleFile" class="btn btn-outline btn-sm" onclick="removeAttachment()" style="display: none; color: #dc2626; border-color: #fca5a5; font-size: 0.78rem;">
-                🗑️ Hapus Berkas Lampiran
+              <button type="button" id="btnToggleFile" class="btn btn-outline btn-sm btn-delete-inline" onclick="removeAttachment()" style="display: none; font-size: 0.78rem;">
+                <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+                Hapus Berkas Lampiran
               </button>
             </div>
             <div id="pdfParseBanner" class="pdf-parse-banner"></div>
@@ -307,28 +318,34 @@
         const script = document.createElement('script');
         script.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
         script.defer = true;
+        let settled = false;
+        const finish = (ok) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          if (!ok) __pdfJsLoadPromise = null;
+          resolve(ok);
+        };
+        const timer = setTimeout(() => {
+          script.remove();
+          finish(false);
+        }, 12000);
         script.onload = () => {
           if (window.pdfjsLib) {
             window.pdfjsLib.GlobalWorkerOptions.workerSrc =
               'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-            resolve(true);
+            finish(true);
           } else {
-            resolve(false);
+            finish(false);
           }
         };
-        script.onerror = () => resolve(false);
+        script.onerror = () => {
+          script.remove();
+          finish(false);
+        };
         document.body.appendChild(script);
       });
       return __pdfJsLoadPromise;
-    }
-
-    function formatTodayID() {
-      const now = new Date();
-      const months = [
-        'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
-        'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
-      ];
-      return `${now.getDate()} ${months[now.getMonth()]} ${now.getFullYear()}`;
     }
 
     document.addEventListener('DOMContentLoaded', () => {
@@ -386,7 +403,15 @@
       showToast('Seluruh kolom formulir telah dikosongkan.');
     }
 
+    function formatUpcomingDateID(daysAhead = 7) {
+      const dt = new Date(Date.now() + daysAhead * 86400000);
+      const days = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+      const months = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+      return `${days[dt.getDay()]}, ${dt.getDate()} ${months[dt.getMonth()]} ${dt.getFullYear()}`;
+    }
+
     function applyFormTemplate(type) {
+      const demoDate = formatUpcomingDateID(7);
       document.getElementById('regNumberInput').value = '';
       document.getElementById('destination').value = 'Yth. Dekan Fakultas Teknik di Universitas Tidar';
       document.getElementById('secretaryName').value = 'Hanif Abdillah Alatas';
@@ -406,7 +431,7 @@
         document.getElementById('eventName').value = 'Peningkatan Kompetensi Mahasiswa DigitalWave 2026';
         document.getElementById('location').value = 'Gedung FT 03 Ruang Kelas E.03.3.04 - E.03.3.06';
         document.getElementById('borrowedItems').value = 'Gedung FT 03 Ruang Kelas E.03.3.04 - E.03.3.06';
-        document.getElementById('eventDate').value = 'Minggu dan Sabtu, 27 September dan 3 Oktober 2026';
+        document.getElementById('eventDate').value = demoDate;
         document.getElementById('eventTime').value = '06.00 - 16.00 WIB';
       } else if (type === 'sound') {
         document.getElementById('docType').value = 'Peminjaman Fasilitas / Alat';
@@ -414,7 +439,7 @@
         document.getElementById('eventName').value = 'Peningkatan Kompetensi Mahasiswa DigitalWave 2026';
         document.getElementById('location').value = 'Gedung FT 03 Ruang Kelas E.03.3.04 - E.03.3.06';
         document.getElementById('borrowedItems').value = 'Sound system portable dan 2 buah mikrofon kabel FT';
-        document.getElementById('eventDate').value = 'Minggu dan Sabtu, 27 September dan 3 Oktober 2026';
+        document.getElementById('eventDate').value = demoDate;
         document.getElementById('eventTime').value = '06.00 - 16.00 WIB';
       } else if (type === 'seminar') {
         document.getElementById('docType').value = 'Permohonan Izin Kegiatan';
@@ -422,7 +447,7 @@
         document.getElementById('eventName').value = 'HIMATIF DevConnect 2026';
         document.getElementById('location').value = 'Auditorium Gedung FT 01 Lantai 3';
         document.getElementById('borrowedItems').value = 'Izin kegiatan, keamanan satpam, dan auditorium FT 01';
-        document.getElementById('eventDate').value = 'Sabtu, 7 November 2026';
+        document.getElementById('eventDate').value = formatUpcomingDateID(14);
         document.getElementById('eventTime').value = '08.00 - 15.00 WIB';
       }
       updateRegPreview();
@@ -972,6 +997,26 @@
       const contactPerson = normalizeWhatsAppNumber(rawContact);
       contactInput.value = contactPerson;
 
+      const todayID = extractedLetterDate || formatTodayID();
+      const scheduleCheck = validateEventScheduleClient(eventDate, eventTime, todayID);
+      if (!scheduleCheck.ok) {
+        alert(scheduleCheck.message);
+        const badEl = document.getElementById(scheduleCheck.field);
+        if (badEl) badEl.focus();
+        return;
+      }
+
+      if (customReg) {
+        const dupLocal = getDocs().find(
+          (d) => String(d.regNumber || '').trim().toLowerCase() === customReg.toLowerCase()
+        );
+        if (dupLocal) {
+          alert(`Nomor surat "${customReg}" sudah terdaftar pada pengajuan lain.`);
+          document.getElementById('regNumberInput').focus();
+          return;
+        }
+      }
+
       const btn = document.getElementById('btnSubmitForm');
       const prevBtnLabel = btn.textContent;
       btn.disabled = true;
@@ -984,7 +1029,6 @@
         const seqSuffix = String(nowMs % 10000).padStart(4, '0');
         const newId = `DOC-UNTIDAR-${nowMs.toString(36).toUpperCase()}`;
         const newReg = customReg || `${seqSuffix}/E/${code}/HIMATIF/UNTIDAR/${new Date().getFullYear()}`;
-        const todayID = extractedLetterDate || formatTodayID();
 
         const newUUID = (typeof crypto !== 'undefined' && crypto.randomUUID)
           ? crypto.randomUUID()
@@ -1008,6 +1052,7 @@
         const newDoc = {
           id: newId,
           regNumber: newReg,
+          letterDate: todayID,
           title: docTitle,
           type: docType,
           eventName,

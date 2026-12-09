@@ -4,7 +4,16 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Verifikasi QR Izin Gedung & Kegiatan - ValidIn UNTIDAR</title>
+  <meta name="description" content="Verifikasi keaslian surat izin kegiatan, peminjaman ruangan Fakultas Teknik UNTIDAR, dan sidik jari kriptografis QR Code secara resmi.">
+  <meta name="theme-color" content="#0f172a">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="ValidIn UNTIDAR">
+  <meta property="og:title" content="Cek Keaslian QR Surat Resmi - ValidIn UNTIDAR">
+  <meta property="og:description" content="Pindai atau periksa token QR izin kegiatan dan peminjaman gedung Fakultas Teknik Universitas Tidar secara real-time.">
+  <meta property="og:image" content="https://validin-ten.vercel.app/assets/img/logo_untidar.png">
+  <meta name="twitter:card" content="summary">
   <link rel="icon" type="image/png" href="assets/img/logo_untidar.png">
+  <link rel="apple-touch-icon" href="assets/img/logo_untidar.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="css/main.css">
@@ -24,6 +33,10 @@
       background: #eff6ff;
       border-color: #2563eb;
       color: #1e3a8a;
+    }
+    .token-preset-pill:focus-visible {
+      outline: 2px solid var(--navy-900);
+      outline-offset: 2px;
     }
     .security-badge {
       display: inline-flex;
@@ -77,7 +90,7 @@
           ⏳ 2. Token Belum Disahkan (Dalam Proses)
         </button>
         <button type="button" class="token-preset-pill" onclick="testPreset('fake')">
-          ✕ 3. Token Palsu / Kadaluwarsa
+          ✕ 3. Token Palsu / Kedaluwarsa
         </button>
         <button type="button" class="token-preset-pill" onclick="resetDemoData()" style="color: #475569; border-style: dashed; background: #f8fafc;" title="Muat ulang data awal percontohan UNTIDAR">
           ↺ Reset Data Demo
@@ -87,7 +100,7 @@
 
     <!-- Search Input Box -->
     <div class="verify-search-row verify-no-print">
-      <input type="text" id="tokenSearchInput" class="form-input" style="font-family: var(--font-mono); font-size: 0.88rem;" placeholder="Masukkan UUID Token QR Dokumen..." value="7e4b2d19-8663-4871-9f93-c4083a48e89f">
+      <input type="text" id="tokenSearchInput" aria-label="Masukkan UUID Token QR Dokumen" class="form-input" style="font-family: var(--font-mono); font-size: 0.88rem;" placeholder="Masukkan UUID Token QR Dokumen..." value="7e4b2d19-8663-4871-9f93-c4083a48e89f">
       <button class="btn btn-primary" id="btnCheckToken" style="background: var(--navy-900); padding: 0 24px; min-height: 42px;">
         Periksa Izin
       </button>
@@ -134,6 +147,11 @@
         <div class="cert-field full">
           <span class="cert-label">Nama Kegiatan / Agenda Resmi</span>
           <span class="cert-value" id="certTitle" style="color: var(--blue-600); font-size: 1.05rem;">-</span>
+        </div>
+
+        <div class="cert-field full" id="certExpiredBanner" style="display: none; background: #fffbeb; border: 1.5px solid #f59e0b; border-left: 5px solid #d97706; padding: 12px 14px; border-radius: var(--radius-xs);">
+          <div style="font-weight: 800; color: #b45309; font-size: 0.82rem;">⚠️ PERHATIAN SATPAM: MASA BERLAKU KEGIATAN TELAH BERAKHIR (KEDALUWARSA)</div>
+          <div style="font-size: 0.8rem; color: #78350f; margin-top: 2px;" id="certExpiredDesc">Tanggal pelaksanaan kegiatan pada surat izin ini sudah terlewat.</div>
         </div>
 
         <!-- Official Handwritten Disposition Box (Primary for Satpam) -->
@@ -184,7 +202,7 @@
       <div class="certificate-footer">
         <span style="color: var(--text-secondary); font-size: 0.82rem;">Sistem Pengesahan Dokumen Digital UNTIDAR (ValidIn).</span>
         <div style="display: flex; gap: 10px;">
-          <button class="btn btn-outline btn-sm" onclick="window.print()">
+          <button type="button" class="btn btn-outline btn-sm" onclick="safePrintDocument()">
             <svg width="15" height="15" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
             Cetak Bukti Verifikasi Satpam
           </button>
@@ -268,10 +286,15 @@
     <!-- 3. Not Found / Fake Token Card -->
     <div id="certInvalid" style="display: none; max-width: 740px; margin: 0 auto; background: white; border: 2px dashed #fca5a5; padding: 28px 20px; text-align: center; border-radius: var(--radius-md); box-shadow: var(--shadow-card);">
       <div style="width: 52px; height: 52px; border-radius: 50%; background: #fee2e2; color: #dc2626; display: flex; align-items: center; justify-content: center; margin: 0 auto 12px; font-weight: 800; font-size: 1.4rem;">✕</div>
-      <h3 style="font-size: 1.2rem; color: #b91c1c; font-weight: 800; margin-bottom: 6px;" id="invalidTitle">Token QR Tidak Terdaftar atau Kadaluwarsa</h3>
+      <h3 style="font-size: 1.2rem; color: #b91c1c; font-weight: 800; margin-bottom: 6px;" id="invalidTitle">Token QR Tidak Terdaftar atau Kedaluwarsa</h3>
       <p style="color: var(--text-secondary); font-size: 0.88rem; max-width: 520px; margin: 0 auto 16px;" id="invalidDesc">Kode token QR yang dimasukkan tidak ditemukan dalam basis data sistem pengesahan resmi Universitas Tidar.</p>
-      <div style="font-size: 0.78rem; color: #b91c1c; font-weight: 700; background: #fef2f2; border: 1px solid #fecaca; display: inline-block; padding: 6px 16px; border-radius: var(--radius-xs);">
+      <div style="font-size: 0.78rem; color: #b91c1c; font-weight: 700; background: #fef2f2; border: 1px solid #fecaca; display: inline-block; padding: 6px 16px; border-radius: var(--radius-xs);" id="invalidWarningPill">
         PERHATIAN SATPAM: JANGAN BUKA FASILITAS / RUANGAN (TOKEN TIDAK VALID)
+      </div>
+      <div id="retryVerifyContainer" style="display: none; margin-top: 16px;">
+        <button type="button" id="btnRetryVerify" class="btn btn-primary btn-sm" onclick="retryVerifyCurrentToken()">
+          ↻ Coba Verifikasi Lagi
+        </button>
       </div>
     </div>
   </main>
@@ -365,6 +388,12 @@
       return val;
     }
 
+    function retryVerifyCurrentToken() {
+      const searchInput = document.getElementById('tokenSearchInput');
+      const tok = (searchInput && searchInput.value.trim()) || new URLSearchParams(window.location.search).get('token') || '';
+      if (tok) verifyToken(tok, { syncUrl: false });
+    }
+
     async function verifyToken(token, options = {}) {
       const cleanToken = extractCleanQrToken(token);
       if (options.syncUrl && typeof history !== 'undefined' && history.replaceState) {
@@ -376,11 +405,15 @@
       const invalidBox = document.getElementById('certInvalid');
       const loadingSkel = document.getElementById('verifyLoadingSkeleton');
       const secBadge = document.getElementById('certValidSecurityBadge');
+      const retryWrap = document.getElementById('retryVerifyContainer');
+      const warningPill = document.getElementById('invalidWarningPill');
 
       // Hide all result cards first and show loading skeleton to prevent height jump
       validBox.style.display = 'none';
       if (pendingBox) pendingBox.style.display = 'none';
       invalidBox.style.display = 'none';
+      if (retryWrap) retryWrap.style.display = 'none';
+      if (warningPill) warningPill.style.display = 'inline-block';
       if (cleanToken && loadingSkel) loadingSkel.style.display = 'block';
 
       if (!cleanToken) {
@@ -401,18 +434,22 @@
       let isOfflineFallback = false;
       let serverRejectedMessage = '';
       let serverRejectedTampered = false;
+      let serverRejectedRevoked = false;
+      let remoteIsExpired = null;
+      const isOfficerSession = Boolean(getAuthUser());
       const findLocalMatch = (list) =>
         list.find(
           (d) =>
             (d.qrToken || '').toLowerCase() === cleanToken.toLowerCase() ||
-            (d.regNumber || '').toLowerCase() === cleanToken.toLowerCase() ||
-            (d.hashSha256 || '').toLowerCase() === cleanToken.toLowerCase()
+            (d.hashSha256 || '').toLowerCase() === cleanToken.toLowerCase() ||
+            (isOfficerSession && (d.regNumber || '').toLowerCase() === cleanToken.toLowerCase())
         );
 
       try {
         const verifyRes = await syncVerifyQrToken(cleanToken);
         if (!verifyRes.networkError && verifyRes.ok && verifyRes.data && verifyRes.data.isValid) {
           const remoteData = verifyRes.data;
+          remoteIsExpired = Boolean(remoteData.isExpired);
           doc = {
             id: remoteData.id || cleanToken,
             regNumber: remoteData.regNumber,
@@ -432,10 +469,11 @@
             hashSha256: remoteData.sha256Digest
           };
         } else if (!verifyRes.networkError) {
-          // Server is online and explicitly rejected this token (invalid/tampered/pending).
+          // Server is online and explicitly rejected this token (invalid/tampered/revoked/pending).
           serverRejectedMessage = verifyRes.message || '';
           serverRejectedTampered = verifyRes.status === 409 || verifyRes.serverStatus === 'tampered';
-          if (!serverRejectedTampered) {
+          serverRejectedRevoked = verifyRes.status === 410 || verifyRes.serverStatus === 'revoked';
+          if (!serverRejectedTampered && !serverRejectedRevoked && isOfficerSession) {
             await syncDocsFromApi();
             const syncedMatch = findLocalMatch(getDocs());
             // Never accept local/cached 'disetujui' when authoritative server rejected verification!
@@ -457,10 +495,33 @@
       }
 
       if (doc && doc.status === 'disetujui') {
+        if (isOfflineFallback) {
+          const integrityRes = await verifyDocumentIntegrityClient(doc);
+          if (!integrityRes.verified) {
+            invalidBox.classList.add('panel-fade-in');
+            invalidBox.style.display = 'block';
+            document.getElementById('invalidTitle').textContent = 'Peringatan Integritas: Dokumen Dimodifikasi';
+            document.getElementById('invalidDesc').textContent = integrityRes.reason || 'Hash SHA-256 data lokal tidak sesuai dengan pengesahan.';
+            return;
+          }
+        }
         validBox.style.display = 'block';
+        const expiredBanner = document.getElementById('certExpiredBanner');
+        const eventEndCode = parseIndonesianEventEndClient(doc.eventDate);
+        const nowLocal = new Date();
+        const todayLocalCode = nowLocal.getFullYear() * 10000 + (nowLocal.getMonth() + 1) * 100 + nowLocal.getDate();
+        const isDocExpired = remoteIsExpired !== null ? remoteIsExpired : (eventEndCode !== null && eventEndCode < todayLocalCode);
+        if (expiredBanner) {
+          expiredBanner.style.display = isDocExpired ? 'block' : 'none';
+        }
         if (secBadge) {
           if (isOfflineFallback) {
             secBadge.textContent = 'MODE OFFLINE (CACHE LOKAL — BELUM TERVERIFIKASI SERVER)';
+            secBadge.style.backgroundColor = '#fef3c7';
+            secBadge.style.color = '#92400e';
+            secBadge.style.borderColor = '#fde68a';
+          } else if (isDocExpired) {
+            secBadge.textContent = 'IZIN SAH NAMUN TANGGAL KEGIATAN SUDAH KEDALUWARSA';
             secBadge.style.backgroundColor = '#fef3c7';
             secBadge.style.color = '#92400e';
             secBadge.style.borderColor = '#fde68a';
@@ -481,6 +542,15 @@
         document.getElementById('certCP').textContent = doc.contactPerson || '-';
         document.getElementById('certToken').textContent = `${doc.qrToken || cleanToken} • SHA-256: ${doc.hashSha256 ? doc.hashSha256.substring(0, 24) + '...' : 'Verified'}`;
         document.getElementById('linkViewOriginalLetter').href = `review.html?id=${encodeURIComponent(doc.id)}`;
+        const viewOrigBtn = document.getElementById('linkViewOriginalLetter');
+        if (viewOrigBtn) {
+          viewOrigBtn.style.display = isOfficerSession ? 'inline-flex' : 'none';
+        }
+      } else if (doc && doc.status === 'dicabut') {
+        invalidBox.classList.add('panel-fade-in');
+        invalidBox.style.display = 'block';
+        document.getElementById('invalidTitle').textContent = 'Izin & QR Code Telah Dicabut / Dibatalkan';
+        document.getElementById('invalidDesc').textContent = `Surat nomor ${doc.regNumber || '-'} telah dicabut oleh ${doc.revokedBy || 'Pejabat FT'}: ${doc.revokedReason || 'Kegiatan dibatalkan.'}`;
       } else if (doc && doc.status !== 'disetujui') {
         if (pendingBox) {
           pendingBox.classList.add('panel-fade-in');
@@ -501,11 +571,19 @@
       } else {
         invalidBox.classList.add('panel-fade-in');
         invalidBox.style.display = 'block';
-        document.getElementById('invalidTitle').textContent = serverRejectedTampered
-          ? 'Peringatan Integritas: Dokumen Dimodifikasi'
-          : 'Surat Tidak Ditemukan atau Token Tidak Valid';
-        document.getElementById('invalidDesc').textContent = serverRejectedMessage
-          || `Kode token "${cleanToken}" tidak terdaftar dalam basis data sistem pengesahan resmi Universitas Tidar.`;
+        if (isOfflineFallback) {
+          document.getElementById('invalidTitle').textContent = 'Koneksi ke Server Verifikasi Terputus';
+          document.getElementById('invalidDesc').textContent = 'Gagal menghubungi server ValidIn karena jaringan lemah atau terputus, dan token belum tersimpan di cache perangkat. Pastikan koneksi internet aktif lalu coba periksa ulang.';
+          if (retryWrap) retryWrap.style.display = 'block';
+        } else {
+          document.getElementById('invalidTitle').textContent = serverRejectedRevoked
+            ? 'Izin & QR Code Telah Dicabut / Dibatalkan'
+            : (serverRejectedTampered
+                ? 'Peringatan Integritas: Dokumen Dimodifikasi'
+                : 'Surat Tidak Ditemukan atau Token Tidak Valid');
+          document.getElementById('invalidDesc').textContent = serverRejectedMessage
+            || `Kode token "${cleanToken}" tidak terdaftar dalam basis data sistem pengesahan resmi Universitas Tidar.`;
+        }
       }
     }
   </script>
