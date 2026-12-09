@@ -655,6 +655,12 @@
         (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
       );
       const expectedDocId = doc.id;
+      if (window.__loadedPdfDocId === expectedDocId && __activePdfBlobUrl) {
+        if (notice) notice.style.display = 'none';
+        if (wrap) wrap.style.display = 'block';
+        if (officialPaper) officialPaper.style.display = 'none';
+        return;
+      }
       if (window.__loadingPdfDocId === expectedDocId) return;
       window.__loadingPdfDocId = expectedDocId;
       const pdfController = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -702,7 +708,13 @@
             toggleBtn.textContent = 'Sembunyikan Pratinjau PDF';
           }
           if (wrap) wrap.style.display = 'block';
-          if (frame) frame.src = __activePdfBlobUrl;
+          if (frame) {
+            frame.onload = () => {
+              if (notice) notice.style.display = 'none';
+            };
+            frame.src = __activePdfBlobUrl;
+          }
+          window.__loadedPdfDocId = expectedDocId;
           if (officialPaper) officialPaper.style.display = 'none';
           if (notice) notice.style.display = 'none';
         }
