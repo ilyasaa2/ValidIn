@@ -645,6 +645,14 @@ function normalizeScheduleKey(str) {
   return String(str || '').trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
+function normalizeRegNumberKey(val) {
+  return String(val || '')
+    .trim()
+    .replace(/\s*\/\s*/g, '/')
+    .replace(/\s+/g, ' ')
+    .toLowerCase();
+}
+
 function isRoomBookingType(typeStr) {
   const t = String(typeStr || '').toLowerCase();
   return t.includes('tempat') || t.includes('gedung') || t.includes('ruang') || t.includes('fasilitas') || t.includes('alat');
@@ -830,7 +838,7 @@ function validatePdfAttachment(base64Str, fileName) {
     return { ok: false, message: 'Ukuran berkas PDF melebihi batas maksimal 5 MB.' };
   }
   const headWindow = buffer.subarray(0, Math.min(64, buffer.length)).toString('latin1').replace(/^\uFEFF/, '').trimStart();
-  if (!headWindow.startsWith('%PDF-')) {
+  if (!/^%PDF-[12]\.\d/.test(headWindow)) {
     return {
       ok: false,
       message: 'Anomali header PDF: Berkas bukan dokumen PDF asli (penanda %PDF- tidak ditemukan).'
@@ -865,11 +873,16 @@ function validatePdfAttachment(base64Str, fileName) {
   const pageCountMatch =
     rawAscii.match(/<<[^<>]*\/Type\s*\/Pages\b[^<>]*\/Count\s+(\d+)[^<>]*>>/) ||
     rawAscii.match(/<<[^<>]*\/Count\s+(\d+)[^<>]*\/Type\s*\/Pages\b[^<>]*>>/);
-  if (pageCountMatch && Number(pageCountMatch[1]) > 3) {
-    return {
-      ok: false,
-      message: `Anomali halaman PDF: Surat resmi maksimal 3 halaman (berkas terdeteksi memiliki ${pageCountMatch[1]} halaman).`
-    };
+  if (pageCountMatch) {
+    const pages = Number(pageCountMatch[1]);
+    if (pages < 1 || pages > 3) {
+      return {
+        ok: false,
+        message: pages < 1
+          ? 'Anomali halaman PDF: Berkas tidak memiliki halaman (0 halaman).'
+          : `Anomali halaman PDF: Surat resmi maksimal 3 halaman (berkas terdeteksi memiliki ${pages} halaman).`
+      };
+    }
   }
   return { ok: true, buffer, base64: cleanB64 };
 }
@@ -1328,9 +1341,10 @@ app.post('/api/v1/documents', authenticateIfPresent, async (req, res) => {
   const secName = body.secretaryName || req.authUser?.name || 'Hanif Abdillah Alatas';
   const secNim = body.secretaryNim || req.authUser?.idNum || '2420506041';
 
-  const regNumber = String(body.regNumber || '').trim() || `${seq}.${suffix}/E/${code}/HIMATIF/UNTIDAR/${new Date().getFullYear()}`;
+  const regNumber = String(body.regNumber || '').trim().replace(/\s+/g, ' ') || `${seq}.${suffix}/E/${code}/HIMATIF/UNTIDAR/${new Date().getFullYear()}`;
+  const targetRegKey = normalizeRegNumberKey(regNumber);
   const duplicateReg = store.docs.find(
-    (d) => String(d.regNumber || '').trim().toLowerCase() === regNumber.toLowerCase()
+    (d) => normalizeRegNumberKey(d.regNumber) === targetRegKey
   );
   if (duplicateReg) {
     return res.status(409).json({
@@ -1416,10 +1430,10 @@ app.put('/api/v1/documents/:id', authenticateIfPresent, async (req, res) => {
       message: 'Anda tidak memiliki akses untuk mengubah berkas surat milik panitia lain.'
     });
   }
-  if (doc.status === 'disetujui' || doc.status === 'menunggu_ketua' || doc.status === 'menunggu_pembina') {
+  if (doc.status === 'disetujui' || doc.status === 'dicabut' || doc.status === 'menunggu_ketua' || doc.status === 'menunggu_pembina') {
     return res.status(403).json({
       status: 'error',
-      message: 'Surat yang sudah ditandatangani atau menunggu pengesahan pejabat tidak dapat diubah sebelum dikembalikan untuk revisi.'
+      message: 'Surat yang sudah ditandatangani, disahkan, atau dicabut tidak dapat diubah.'
     });
   }
 
@@ -1432,9 +1446,10 @@ app.put('/api/v1/documents/:id', authenticateIfPresent, async (req, res) => {
     });
   }
   if (body.regNumber !== undefined && String(body.regNumber).trim()) {
-    const cleanReg = String(body.regNumber).trim();
+    const cleanReg = String(body.regNumber).trim().replace(/\s+/g, ' ');
+    const targetEditRegKey = normalizeRegNumberKey(cleanReg);
     const dupReg = store.docs.find(
-      (d) => d.id !== doc.id && String(d.regNumber || '').trim().toLowerCase() === cleanReg.toLowerCase()
+      (d) => d.id !== doc.id && normalizeRegNumberKey(d.regNumber) === targetEditRegKey
     );
     if (dupReg) {
       return res.status(409).json({
@@ -1500,6 +1515,18 @@ app.put('/api/v1/documents/:id', authenticateIfPresent, async (req, res) => {
     });
   }
 
+  // Immutability Pasca-TTD: surat yang sudah diparaf Sekretaris (menunggu_pelaksana) terkunci
+  // kecuali pengeditan dilakukan dari status revisi atau dengan konfirmasi resetWorkflow=true
+  const hasAnySignature = Boolean(
+    doc.secretaryApproval || doc.pelaksanaApproval || doc.ketuaApproval || doc.pembinaApproval
+  );
+  if (hasAnySignature && doc.status !== 'revisi' && doc.status !== 'perlu_revisi' && body.resetWorkflow !== true) {
+    return res.status(403).json({
+      status: 'error',
+      message: 'Immutability pasca-TTD: Data inti dan PDF surat terkunci setelah ditandatangani. Ulangi alur dari awal (resetWorkflow) jika ingin mengubahnya.'
+    });
+  }
+
   if (body.attachmentBase64) {
     const pdfCheck = validatePdfAttachment(body.attachmentBase64, body.attachmentName);
     if (!pdfCheck.ok) {
@@ -1540,13 +1567,23 @@ app.put('/api/v1/documents/:id', authenticateIfPresent, async (req, res) => {
   if (typeof body.requiresPembina === 'boolean') {
     doc.requiresPembina = body.requiresPembina;
   }
-  if (doc.status === 'revisi' || doc.status === 'perlu_revisi') {
+  if (body.resetWorkflow === true && doc.status !== 'disetujui' && doc.status !== 'dicabut') {
+    doc.status = 'menunggu_sekretaris';
+    doc.revisionNotes = '';
+    doc.secretaryApproval = null;
+    doc.pelaksanaApproval = null;
+    doc.ketuaApproval = null;
+    doc.pembinaApproval = null;
+    doc.dispositionNote = '';
+    doc.hashSha256 = '';
+  } else if (doc.status === 'revisi' || doc.status === 'perlu_revisi') {
     doc.status = 'menunggu_pelaksana';
     doc.revisionNotes = '';
     doc.pelaksanaApproval = null;
     doc.ketuaApproval = null;
     doc.pembinaApproval = null;
     doc.dispositionNote = '';
+    doc.hashSha256 = '';
     doc.secretaryApproval = {
       by: req.authUser?.name || doc.secretaryName || 'Sekretaris Panitia',
       npm: req.authUser?.idNum || doc.secretaryNim || '-',
@@ -1607,6 +1644,12 @@ app.post('/api/v1/documents/:id/approve', authenticateIfPresent, async (req, res
       message: 'Surat yang telah disahkan tidak dapat diproses ulang.'
     });
   }
+  if (doc.status === 'dicabut') {
+    return res.status(409).json({
+      status: 'error',
+      message: 'Surat yang izinnya telah dicabut tidak dapat disahkan ulang.'
+    });
+  }
   if (doc.status === 'revisi' || doc.status === 'perlu_revisi') {
     return res.status(409).json({
       status: 'error',
@@ -1622,6 +1665,12 @@ app.post('/api/v1/documents/:id/approve', authenticateIfPresent, async (req, res
   const signerId = req.authUser.idNum;
 
   if (effectiveRole === 'sekretaris') {
+    if (doc.status !== 'menunggu_sekretaris' || doc.secretaryApproval) {
+      return res.status(409).json({
+        status: 'error',
+        message: 'Tahap Paraf Sekretaris sudah selesai atau surat telah berpindah ke tahap berikutnya.'
+      });
+    }
     if (doc.ownerId && doc.ownerId !== req.authUser.sub) {
       return res.status(403).json({
         status: 'error',
@@ -1644,6 +1693,12 @@ app.post('/api/v1/documents/:id/approve', authenticateIfPresent, async (req, res
   } else if (effectiveRole === 'ketua_pelaksana') {
     if (!doc.secretaryApproval) {
       return res.status(409).json({ status: 'error', message: 'Surat belum diparaf Sekretaris Panitia.' });
+    }
+    if (doc.status !== 'menunggu_pelaksana' || doc.pelaksanaApproval) {
+      return res.status(409).json({
+        status: 'error',
+        message: 'Surat bukan berada pada tahap tanda tangan Ketua Pelaksana atau sudah ditandatangani.'
+      });
     }
     if (doc.submitterNim && String(signerId).trim() !== String(doc.submitterNim).trim()) {
       return res.status(403).json({
@@ -1677,6 +1732,12 @@ app.post('/api/v1/documents/:id/approve', authenticateIfPresent, async (req, res
     }
     if (!doc.pelaksanaApproval) {
       return res.status(409).json({ status: 'error', message: 'Surat belum ditandatangani Ketua Pelaksana.' });
+    }
+    if (doc.status !== 'menunggu_ketua' || doc.ketuaApproval) {
+      return res.status(409).json({
+        status: 'error',
+        message: 'Surat bukan berada pada tahap persetujuan Ketua HIMATIF atau sudah ditandatangani.'
+      });
     }
     if (doc.ketuaNim && String(signerId).trim() !== String(doc.ketuaNim).trim()) {
       return res.status(403).json({
@@ -1712,6 +1773,12 @@ app.post('/api/v1/documents/:id/approve', authenticateIfPresent, async (req, res
     }
     if (doc.requiresKetua === false && !doc.pelaksanaApproval) {
       return res.status(409).json({ status: 'error', message: 'Surat belum ditandatangani Ketua Pelaksana.' });
+    }
+    if (doc.status !== 'menunggu_pembina' || doc.pembinaApproval) {
+      return res.status(409).json({
+        status: 'error',
+        message: 'Surat bukan berada pada tahap disposisi Wakil Dekan FT atau sudah disahkan.'
+      });
     }
     const nip = signerId || '197510302021211005';
     doc.pembinaApproval = {
@@ -1775,16 +1842,27 @@ app.post('/api/v1/documents/:id/reject', authenticateIfPresent, async (req, res)
       message: 'Akun Anda bukan Ketua HIMATIF yang berwenang pada surat ini.'
     });
   }
-  if (doc.status === 'disetujui') {
+  if (doc.status === 'disetujui' || doc.status === 'dicabut') {
     return res.status(403).json({
       status: 'error',
-      message: 'Surat yang sudah disahkan Wakil Dekan tidak dapat dikembalikan untuk revisi.'
+      message: 'Surat yang sudah disahkan atau dicabut tidak dapat dikembalikan untuk revisi.'
     });
   }
   if (doc.status === 'revisi' || doc.status === 'perlu_revisi') {
     return res.status(409).json({
       status: 'error',
       message: 'Surat sudah berstatus menunggu perbaikan revisi dari Sekretaris.'
+    });
+  }
+  const rejectStageMap = {
+    ketua_pelaksana: 'menunggu_pelaksana',
+    ketua_himatif: 'menunggu_ketua',
+    wadek: 'menunggu_pembina'
+  };
+  if (doc.status !== rejectStageMap[effectiveRole]) {
+    return res.status(409).json({
+      status: 'error',
+      message: `Tahap surat saat ini ("${doc.status}") tidak berada pada wewenang peninjauan akun ${effectiveRole}.`
     });
   }
 

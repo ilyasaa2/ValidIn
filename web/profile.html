@@ -201,6 +201,9 @@
 
         <div class="specimen-frame">
           <img id="profileLogoImg" class="specimen-logo" src="assets/img/logo_untidar.png" alt="Logo Lembaga">
+          <div id="specimenCustomSealWrap" style="display: none; margin: 10px auto 12px;">
+            <img id="profileCustomSealImg" alt="Gambar TTD atau Cap Kustom" style="max-width: 220px; max-height: 92px; object-fit: contain; display: block; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: var(--radius-xs); background: #ffffff; padding: 6px;">
+          </div>
           <div class="signature-script" style="font-size: 2rem; color: #1e293b; font-style: italic; line-height: 1.2;" id="profileSignaturePreview">
             Tanda Tangan
           </div>
@@ -210,6 +213,22 @@
           <div style="font-size: 0.66rem; color: #64748b; font-family: var(--font-mono); margin-top: 12px; letter-spacing: 0.03em;" id="profileRegisteredSub">
             TERDAFTAR RESMI PADA FAKULTAS TEKNIK UNIVERSITAS TIDAR
           </div>
+        </div>
+
+        <div style="margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border-light);">
+          <input type="file" id="sealImageInput" accept="image/png,image/jpeg,.png,.jpg,.jpeg" style="display: none;" onchange="handleSealImagePick(event)">
+          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <button type="button" id="btnUploadCustomSeal" class="btn btn-outline btn-sm" onclick="document.getElementById('sealImageInput').click()">
+              Unggah Gambar TTD/Cap (PNG/JPG)
+            </button>
+            <button type="button" id="btnRemoveCustomSeal" class="btn btn-outline btn-sm btn-delete-inline" style="display: none;" onclick="removeCustomSealImage()">
+              Hapus Gambar
+            </button>
+          </div>
+          <div style="font-size: 0.74rem; color: #64748b; margin-top: 6px;">
+            Format PNG atau JPG asli, minimal 128 B dan maksimal 2 MB (diverifikasi dengan <em>magic bytes</em>).
+          </div>
+          <div id="sealUploadError" role="alert" style="display: none; margin-top: 8px; padding: 8px 10px; border-radius: var(--radius-xs); background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; font-size: 0.76rem; font-weight: 600;"></div>
         </div>
       </aside>
     </div>
@@ -278,6 +297,105 @@
           logoImg.src = 'assets/img/logo_himatif.jpg';
           logoImg.style.borderRadius = '8px';
         }
+      }
+
+      renderCustomSealPreview(prof.roleKey);
+    }
+
+    function getCustomSealStorageKey(roleKey) {
+      return `validin_custom_seal_v1_${String(roleKey || getCurrentRole())}`;
+    }
+
+    function renderCustomSealPreview(roleKey) {
+      const wrap = document.getElementById('specimenCustomSealWrap');
+      const img = document.getElementById('profileCustomSealImg');
+      const removeBtn = document.getElementById('btnRemoveCustomSeal');
+      const saved = safeStorageGet(getCustomSealStorageKey(roleKey));
+      const isValidDataUrl = typeof saved === 'string' && /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(saved);
+      if (isValidDataUrl && wrap && img) {
+        img.src = saved;
+        wrap.style.display = 'block';
+        if (removeBtn) removeBtn.style.display = 'inline-flex';
+      } else {
+        if (img) img.removeAttribute('src');
+        if (wrap) wrap.style.display = 'none';
+        if (removeBtn) removeBtn.style.display = 'none';
+      }
+    }
+
+    function rejectSealImageUpload(reason) {
+      const input = document.getElementById('sealImageInput');
+      if (input) input.value = '';
+      renderCustomSealPreview(getCurrentRole());
+      const errEl = document.getElementById('sealUploadError');
+      if (errEl) {
+        errEl.textContent = reason;
+        errEl.style.display = 'block';
+      }
+      showToast(reason, 'error');
+    }
+
+    function clearSealUploadError() {
+      const errEl = document.getElementById('sealUploadError');
+      if (errEl) {
+        errEl.textContent = '';
+        errEl.style.display = 'none';
+      }
+    }
+
+    function removeCustomSealImage() {
+      const roleKey = getCurrentRole();
+      safeStorageRemove(getCustomSealStorageKey(roleKey));
+      const input = document.getElementById('sealImageInput');
+      if (input) input.value = '';
+      clearSealUploadError();
+      renderCustomSealPreview(roleKey);
+      showToast('Gambar TTD/Cap kustom dihapus.');
+    }
+
+    async function handleSealImagePick(event) {
+      clearSealUploadError();
+      const input = event && event.target;
+      const file = input && input.files && input.files[0];
+      if (!file) return;
+
+      try {
+        const buf = await file.arrayBuffer();
+        const binCheck = validateImageBinaryClient(buf, file.name, file.type);
+        if (!binCheck.ok) {
+          rejectSealImageUpload(binCheck.message);
+          return;
+        }
+
+        const dataUrl = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.onerror = () => reject(reader.error || new Error('READ_ERROR'));
+          reader.readAsDataURL(file);
+        });
+
+        const imgOk = await new Promise((resolve) => {
+          const probe = new Image();
+          probe.onload = () => resolve(probe.naturalWidth > 0 && probe.naturalHeight > 0);
+          probe.onerror = () => resolve(false);
+          probe.src = dataUrl;
+        });
+
+        if (!imgOk) {
+          rejectSealImageUpload('Anomali gambar: File gambar PNG/JPG rusak atau gagal didekode browser.');
+          return;
+        }
+
+        const roleKey = getCurrentRole();
+        const savedOk = safeStorageSet(getCustomSealStorageKey(roleKey), dataUrl);
+        if (!savedOk) {
+          rejectSealImageUpload('Penyimpanan browser penuh. Pilih gambar dengan ukuran lebih kecil.');
+          return;
+        }
+        renderCustomSealPreview(roleKey);
+        showToast('Gambar TTD/Cap berhasil divalidasi dan diterapkan.', 'success');
+      } catch (_) {
+        rejectSealImageUpload('Gagal membaca file gambar TTD/Cap. Pastikan berkas tidak rusak.');
       }
     }
   </script>

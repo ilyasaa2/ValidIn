@@ -180,6 +180,7 @@ class SubmissionDraft {
         'requiresKetua': requiresKetua,
         'requiresPembina': requiresPembina,
         'attachmentName': attachmentName,
+        'letterDate': createdAt,
         if (attachmentSizeBytes != null)
           'attachmentSizeBytes': attachmentSizeBytes,
         if (attachmentBase64 != null) 'attachmentBase64': attachmentBase64,

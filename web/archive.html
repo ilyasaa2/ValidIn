@@ -266,7 +266,7 @@
             <div style="font-size: 0.76rem; color: var(--text-secondary);">${escapeHtml(doc.eventName)} &bull; ${escapeHtml(doc.organization)}</div>
           </td>
           <td><span class="badge-status badge-type">${escapeHtml(doc.type)}</span></td>
-          <td>${getStatusBadgeMarkup(doc.status)}</td>
+          <td>${getDocStatusBadgeMarkup(doc)}</td>
           <td><code style="font-family: var(--font-mono); font-size: 0.74rem; background: var(--bg-subtle); padding: 3px 6px; border-radius: var(--radius-xs);">${escapeHtml((doc.qrToken || '').substring(0, 13))}...</code></td>
           <td style="text-align: right; white-space: nowrap;">
             <div style="display: inline-flex; gap: 6px; align-items: center; justify-content: flex-end;">
@@ -276,7 +276,7 @@
                 <a href="review.html?id=${encodeURIComponent(doc.id)}" class="btn btn-outline btn-sm">Buka</a>
               `}
               ${doc.status === 'disetujui' ? `<a href="verify.html?token=${encodeURIComponent(doc.qrToken || '')}" class="btn btn-outline btn-sm" style="color: var(--seal-green); border-color: var(--seal-green);">Cek QR</a>` : ''}
-              ${(role === 'sekretaris' || role === 'ketua_pelaksana') && ['menunggu_sekretaris', 'menunggu_pelaksana', 'revisi', 'perlu_revisi'].includes(doc.status) ? `
+              ${(role === 'sekretaris' || role === 'ketua_pelaksana') && ['menunggu_sekretaris', 'menunggu_pelaksana', 'revisi', 'perlu_revisi'].includes(doc.status) && !isDocumentExpiredClient(doc) ? `
                 <button type="button" class="btn btn-outline btn-sm js-delete-doc btn-delete-inline" data-doc-id="${escapeHtml(doc.id)}" data-doc-reg="${escapeHtml(doc.regNumber)}" title="Hapus Berkas Surat" aria-label="Hapus Berkas Surat">
                   ${ICON_SVG_TRASH}
                 </button>
@@ -302,6 +302,13 @@
     let isDeletingArchiveDoc = false;
     async function confirmDeleteDoc(id, regNumber) {
       if (isDeletingArchiveDoc) return;
+      const targetDoc = getDocById(id);
+      const guard = guardDocumentAction(targetDoc, 'delete');
+      if (!guard.ok) {
+        alert(guard.message);
+        if (guard.tampered) logoutAccount();
+        return;
+      }
       if (confirm(`Hapus Berkas Surat?\n\nApakah Anda yakin ingin menghapus berkas surat "${regNumber}" dari arsip ValidIn? Data yang dihapus tidak dapat dipulihkan.`)) {
         isDeletingArchiveDoc = true;
         try {

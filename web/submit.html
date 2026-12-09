@@ -504,58 +504,13 @@
       el.textContent = msg;
     }
 
-    function validatePdfBinaryBuffer(arrayBuffer, fileName, fileType) {
-      if (!String(fileName || '').trim().toLowerCase().endsWith('.pdf')) {
-        return { ok: false, message: 'Anomali ekstensi file: Lampiran wajib berformat .pdf.' };
-      }
-      if (fileType && !['application/pdf', 'application/x-pdf', 'application/octet-stream'].includes(fileType)) {
-        return { ok: false, message: `Anomali tipe file (${fileType}): Hanya berkas PDF resmi yang diizinkan.` };
-      }
-      const bytes = new Uint8Array(arrayBuffer);
-      if (bytes.length === 0 || bytes.length < 64) {
-        return { ok: false, message: 'Anomali berkas: File PDF kosong, terlalu kecil, atau rusak.' };
-      }
-      if (bytes.length > 5 * 1024 * 1024) {
-        return { ok: false, message: 'Ukuran berkas PDF melebihi batas maksimal 5 MB.' };
-      }
-      const decoder = new TextDecoder('latin1');
-      const headText = decoder.decode(bytes.subarray(0, Math.min(64, bytes.length))).replace(/^\uFEFF/, '').trimStart();
-      if (!headText.startsWith('%PDF-')) {
-        return {
-          ok: false,
-          message: 'Anomali header PDF: Berkas ini bukan PDF asli (penanda %PDF- tidak ditemukan, kemungkinan file lain yang diubah ekstensinya).'
-        };
-      }
-      const tailText = decoder.decode(bytes.subarray(Math.max(0, bytes.length - 2048)));
-      if (!tailText.includes('%%EOF')) {
-        return {
-          ok: false,
-          message: 'Anomali struktur PDF: Berkas rusak atau terpotong (penanda %%EOF tidak ditemukan).'
-        };
-      }
-      const fullLatin = decoder.decode(bytes);
-      if (/\/Encrypt\s+\d+\s+\d+\s+R\b/.test(fullLatin)) {
-        return {
-          ok: false,
-          message: 'Anomali keamanan PDF: Berkas terkunci kata sandi/terenkripsi. Buka kunci terlebih dahulu.'
-        };
-      }
-      if (/\/(JavaScript|Launch)\b/.test(fullLatin) || /\/JS\s*[(<]/.test(fullLatin)) {
-        return {
-          ok: false,
-          message: 'Anomali keamanan PDF: Berkas mengandung skrip aktif (/JavaScript atau /Launch) yang dilarang.'
-        };
-      }
-      if (/(?:CamScanner|TapScanner|ClearScanner|Image2PDF|Adobe\s*Scan|Microsoft\s*Lens)/i.test(fullLatin)) {
-        return {
-          ok: false,
-          message: 'Anomali dokumen: PDF hasil pindaian kamera/scanner (seperti CamScanner) ditolak. Unggah PDF asli berisi teks surat resmi (ekspor Word/Google Docs).'
-        };
-      }
-      return { ok: true };
-    }
-
     function validateOfficialLetterText(text, numPages = 1) {
+      if (numPages < 1) {
+        return {
+          status: 'invalid_letter',
+          message: 'Anomali halaman dokumen: Berkas PDF memiliki 0 halaman atau struktur halaman tidak terbaca.'
+        };
+      }
       if (numPages > 3) {
         return {
           status: 'invalid_letter',
@@ -605,6 +560,13 @@
         return {
           status: 'invalid_letter',
           message: 'Anomali dokumen: Isi PDF tidak memenuhi struktur surat resmi (wajib memuat Nomor, Perihal/Yth., instansi, salam resmi, serta rincian/penanda tangan surat).'
+        };
+      }
+      const hasCampusKeyword = /universitas\s+tidar|\buntidar\b|\bhimatif\b|fakultas\s+teknik|\bft\s+untidar\b/i.test(clean);
+      if (!hasCampusKeyword) {
+        return {
+          status: 'needs_confirm',
+          message: 'Teks PDF tidak mencantumkan kata kunci kampus resmi ("UNTIDAR", "HIMATIF", atau "Fakultas Teknik").\n\nApakah Anda yakin berkas ini adalah surat kegiatan/peminjaman resmi FT UNTIDAR?'
         };
       }
       return { status: 'valid' };
@@ -778,11 +740,12 @@
       attachedFileSizeLabel = '';
       attachedFileSizeBytes = 0;
       attachedBase64 = '';
+      extractedLetterDate = '';
       const input = document.getElementById('pdfFileInput');
       if (input) input.value = '';
       renderAttachmentUi();
       showParseBanner(reason, 'error');
-      showToast(reason);
+      showToast(reason, 'error');
     }
 
     function initPdfDropzone() {
@@ -880,7 +843,7 @@
 
       try {
         const buf = await file.arrayBuffer();
-        const binCheck = validatePdfBinaryBuffer(buf, file.name, file.type);
+        const binCheck = validatePdfBinaryClient(buf, file.name, file.type);
         if (!binCheck.ok) {
           rejectPdfAttachment(binCheck.message);
           return;
@@ -891,6 +854,10 @@
         const letterCheck = validateOfficialLetterText(extractedText, parsed.numPages);
         if (letterCheck.status === 'invalid_letter') {
           rejectPdfAttachment(letterCheck.message);
+          return;
+        }
+        if (letterCheck.status === 'needs_confirm' && !confirm(letterCheck.message)) {
+          rejectPdfAttachment('Unggahan PDF dibatalkan karena tidak mencantumkan identitas kampus resmi UNTIDAR.');
           return;
         }
 
@@ -949,12 +916,22 @@
     async function handleFormSubmit(e) {
       e.preventDefault();
 
+      const submitGuard = guardDocumentAction(null, 'submit');
+      if (!submitGuard.ok) {
+        alert(submitGuard.message);
+        if (submitGuard.tampered) logoutAccount();
+        return;
+      }
+
       if (!hasAttachment || !attachedFileName || !attachedBase64) {
         alert('Harap unggah berkas PDF surat resmi yang valid terlebih dahulu.');
         return;
       }
 
-      const customReg = document.getElementById('regNumberInput').value.trim();
+      const customReg = document.getElementById('regNumberInput').value
+        .trim()
+        .replace(/\s*\/\s*/g, '/')
+        .replace(/\s+/g, ' ');
       const docType = document.getElementById('docType').value.trim();
       const destination = document.getElementById('destination').value.trim();
       const eventName = document.getElementById('eventName').value.trim();
@@ -1007,8 +984,9 @@
       }
 
       if (customReg) {
+        const targetRegKey = normalizeRegNumberKeyClient(customReg);
         const dupLocal = getDocs().find(
-          (d) => String(d.regNumber || '').trim().toLowerCase() === customReg.toLowerCase()
+          (d) => normalizeRegNumberKeyClient(d.regNumber) === targetRegKey
         );
         if (dupLocal) {
           alert(`Nomor surat "${customReg}" sudah terdaftar pada pengajuan lain.`);

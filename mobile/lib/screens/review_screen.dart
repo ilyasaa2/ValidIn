@@ -8,6 +8,7 @@ import '../state/auth_controller.dart';
 import '../state/documents_controller.dart';
 import '../theme/app_theme.dart';
 import '../utils/phone_utils.dart';
+import '../utils/schedule_validator.dart';
 
 class ReviewScreen extends StatefulWidget {
   final LetterDocument doc;
@@ -69,7 +70,156 @@ class _ReviewScreenState extends State<ReviewScreen> {
     );
   }
 
+  String? _guardStageAction(String action) {
+    final auth = context.read<AuthController>();
+    final user = auth.user;
+    if (!auth.loggedIn || user == null) {
+      return 'Sesi pengguna tidak aktif. Silakan masuk terlebih dahulu.';
+    }
+    final role = auth.currentRole;
+    final idNum = user.idNum.trim();
+    final sameId = (String a, String b) =>
+        a.trim().isNotEmpty && a.trim() == b.trim();
+    final status =
+        _doc.status == 'perlu_revisi' ? 'revisi' : _doc.status;
+    final isExpired =
+        ScheduleValidator.isDocumentExpired(_doc.status, _doc.eventDate);
+    if (status == 'disetujui' || status == 'dicabut' || isExpired) {
+      return 'Proteksi status final: Surat berstatus ${isExpired ? "Kedaluwarsa" : (status == "dicabut" ? "Dicabut" : "Telah Disahkan")} terkunci permanen.';
+    }
+
+    switch (action) {
+      case 'approve:sekretaris':
+        if (role != 'sekretaris') {
+          return 'Akses ditolak: Hanya Sekretaris Panitia yang dapat memaraf tahap ini.';
+        }
+        if (_doc.secretaryNim.trim().isNotEmpty &&
+            !sameId(idNum, _doc.secretaryNim)) {
+          return 'Akses ditolak: Akun Anda bukan Sekretaris yang tercantum pada surat ini.';
+        }
+        if (status != 'menunggu_sekretaris' ||
+            _doc.secretaryApproval != null) {
+          return 'Tahap Paraf Sekretaris sudah selesai atau surat sudah berpindah tahap.';
+        }
+        return null;
+      case 'approve:ketua_pelaksana':
+        if (role != 'ketua_pelaksana') {
+          return 'Akses ditolak: Hanya Ketua Pelaksana yang berhak menandatangani tahap ini.';
+        }
+        if (_doc.secretaryApproval == null) {
+          return 'Alur ditolak: Surat belum diparaf Sekretaris Panitia.';
+        }
+        if (_doc.submitterNim.trim().isNotEmpty &&
+            !sameId(idNum, _doc.submitterNim)) {
+          return 'Akses ditolak: Akun Anda bukan Ketua Pelaksana pada surat ini.';
+        }
+        if (status != 'menunggu_pelaksana' ||
+            _doc.pelaksanaApproval != null) {
+          return 'Surat tidak berada pada tahap Ketua Pelaksana atau sudah ditandatangani.';
+        }
+        return null;
+      case 'approve:ketua_himatif':
+        if (role != 'ketua_himatif') {
+          return 'Akses ditolak: Hanya Ketua HIMATIF yang berhak memaraf tahap ini.';
+        }
+        if (!_doc.requiresKetua) {
+          return 'Surat ini tidak menggunakan penandatangan Ketua HIMATIF.';
+        }
+        if (_doc.pelaksanaApproval == null) {
+          return 'Alur ditolak: Tahap Ketua Pelaksana belum selesai.';
+        }
+        if (_doc.ketuaNim.trim().isNotEmpty &&
+            !sameId(idNum, _doc.ketuaNim)) {
+          return 'Akses ditolak: Akun Anda bukan Ketua HIMATIF yang berwenang pada surat ini.';
+        }
+        if (status != 'menunggu_ketua' || _doc.ketuaApproval != null) {
+          return 'Surat tidak berada pada tahap Ketua HIMATIF atau sudah ditandatangani.';
+        }
+        return null;
+      case 'approve:wadek':
+        if (role != 'wadek') {
+          return 'Akses ditolak: Hanya Wakil Dekan FT yang berhak memberi disposisi akhir.';
+        }
+        if (!_doc.requiresPembina) {
+          return 'Surat ini tidak memerlukan pengesahan Wakil Dekan FT.';
+        }
+        if (_doc.pelaksanaApproval == null ||
+            (_doc.requiresKetua && _doc.ketuaApproval == null)) {
+          return 'Alur ditolak: Tahap persetujuan sebelumnya belum selesai.';
+        }
+        if (status != 'menunggu_pembina' || _doc.pembinaApproval != null) {
+          return 'Surat tidak berada pada tahap disposisi Wakil Dekan FT atau sudah disahkan.';
+        }
+        return null;
+      case 'reject':
+        final expected = <String, String>{
+          'ketua_pelaksana': 'menunggu_pelaksana',
+          'ketua_himatif': 'menunggu_ketua',
+          'wadek': 'menunggu_pembina',
+        }[role];
+        if (expected == null || status != expected) {
+          return 'Aksi ditolak: Tahap aktif surat tidak sesuai wewenang peninjauan akun Anda.';
+        }
+        if (role == 'ketua_pelaksana' &&
+            _doc.submitterNim.trim().isNotEmpty &&
+            !sameId(idNum, _doc.submitterNim)) {
+          return 'Akses ditolak: Akun Anda bukan Ketua Pelaksana pada surat ini.';
+        }
+        if (role == 'ketua_himatif' &&
+            _doc.ketuaNim.trim().isNotEmpty &&
+            !sameId(idNum, _doc.ketuaNim)) {
+          return 'Akses ditolak: Akun Anda bukan Ketua HIMATIF pada surat ini.';
+        }
+        return null;
+      case 'edit':
+      case 'edit:reset':
+        if (role != 'sekretaris') {
+          return 'Akses ditolak: Hanya Sekretaris Panitia yang berhak menyunting draf surat.';
+        }
+        if (_doc.secretaryNim.trim().isNotEmpty &&
+            !sameId(idNum, _doc.secretaryNim)) {
+          return 'Akses ditolak: Akun Anda bukan Sekretaris penyusun surat ini.';
+        }
+        if (!['revisi', 'menunggu_sekretaris', 'menunggu_pelaksana']
+            .contains(status)) {
+          return 'Immutability pasca-TTD: Surat yang sudah masuk peninjauan pimpinan atau disahkan tidak dapat diubah.';
+        }
+        final hasAnySignature = _doc.secretaryApproval != null ||
+            _doc.pelaksanaApproval != null ||
+            _doc.ketuaApproval != null ||
+            _doc.pembinaApproval != null;
+        if (action == 'edit' &&
+            status != 'revisi' &&
+            (hasAnySignature || status == 'menunggu_pelaksana')) {
+          return 'Immutability pasca-TTD: Surat sudah diparaf sehingga terkunci. Ulangi alur (reset TTD) jika ingin mengubah isinya.';
+        }
+        return null;
+      case 'delete':
+        if (role != 'sekretaris' && role != 'ketua_pelaksana') {
+          return 'Akses ditolak: Peran Anda tidak berhak menghapus surat.';
+        }
+        if (!['menunggu_sekretaris', 'menunggu_pelaksana', 'revisi']
+            .contains(status)) {
+          return 'Berkas yang sudah masuk tahap pimpinan atau disahkan tidak boleh dihapus.';
+        }
+        return null;
+      default:
+        return 'Aksi tidak dikenali.';
+    }
+  }
+
+  void _showGuardError(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message), backgroundColor: AppTheme.sealRed),
+    );
+  }
+
   Future<void> _signAsSekretaris() async {
+    final guardErr = _guardStageAction('approve:sekretaris');
+    if (guardErr != null) {
+      _showGuardError(guardErr);
+      return;
+    }
     final user = context.read<AuthController>().user;
     final docsCtrl = context.read<DocumentsController>();
     final localUpdated = _doc.copyWith(
@@ -89,6 +239,11 @@ class _ReviewScreenState extends State<ReviewScreen> {
   }
 
   Future<void> _signAsPelaksana() async {
+    final guardErr = _guardStageAction('approve:ketua_pelaksana');
+    if (guardErr != null) {
+      _showGuardError(guardErr);
+      return;
+    }
     final user = context.read<AuthController>().user;
     final docsCtrl = context.read<DocumentsController>();
     final nextStatus = (!_doc.requiresKetua && !_doc.requiresPembina)
@@ -112,6 +267,11 @@ class _ReviewScreenState extends State<ReviewScreen> {
   }
 
   Future<void> _approveAsKetuaHimatif() async {
+    final guardErr = _guardStageAction('approve:ketua_himatif');
+    if (guardErr != null) {
+      _showGuardError(guardErr);
+      return;
+    }
     final user = context.read<AuthController>().user;
     final docsCtrl = context.read<DocumentsController>();
     final needsPembina = _doc.requiresPembina;
@@ -134,10 +294,20 @@ class _ReviewScreenState extends State<ReviewScreen> {
   }
 
   void _openDispositionModal() {
+    final guardErr = _guardStageAction('approve:wadek');
+    if (guardErr != null) {
+      _showGuardError(guardErr);
+      return;
+    }
     showDialog(
       context: context,
       builder: (_) => _DispositionModal(
         onConfirm: (note) async {
+          final recheck = _guardStageAction('approve:wadek');
+          if (recheck != null) {
+            _showGuardError(recheck);
+            return;
+          }
           final user = context.read<AuthController>().user;
           final docsCtrl = context.read<DocumentsController>();
           final localUpdated = _doc.copyWith(
@@ -167,10 +337,20 @@ class _ReviewScreenState extends State<ReviewScreen> {
   }
 
   void _openRevisionRequestModal() {
+    final guardErr = _guardStageAction('reject');
+    if (guardErr != null) {
+      _showGuardError(guardErr);
+      return;
+    }
     showDialog(
       context: context,
       builder: (_) => _RevisionRequestModal(
         onConfirm: (reason) async {
+          final recheck = _guardStageAction('reject');
+          if (recheck != null) {
+            _showGuardError(recheck);
+            return;
+          }
           final role = context.read<AuthController>().currentRole;
           final docsCtrl = context.read<DocumentsController>();
           final localUpdated = _doc.copyWith(
@@ -187,14 +367,73 @@ class _ReviewScreenState extends State<ReviewScreen> {
     );
   }
 
-  void _openEditRevisionModal() {
+  Future<void> _openEditRevisionModal() async {
+    final normalizedStatus =
+        _doc.status == 'perlu_revisi' ? 'revisi' : _doc.status;
+    final hasPriorSig = _doc.secretaryApproval != null ||
+        _doc.pelaksanaApproval != null ||
+        _doc.ketuaApproval != null ||
+        _doc.pembinaApproval != null;
+    final needsReset = normalizedStatus != 'revisi' &&
+        (hasPriorSig || normalizedStatus == 'menunggu_pelaksana');
+
+    final guardErr =
+        _guardStageAction(needsReset ? 'edit:reset' : 'edit');
+    if (guardErr != null) {
+      _showGuardError(guardErr);
+      return;
+    }
+
+    if (needsReset) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Immutability Pasca-TTD'),
+          content: const Text(
+            'Surat ini sudah memiliki paraf sehingga data intinya terkunci.\n\nMengedit isi surat akan MERESET seluruh paraf/TTD dan mengulang alur dari awal (Menunggu Paraf Sekretaris). Lanjutkan?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Batal'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Lanjut & Reset TTD'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+    }
+
     showDialog(
       context: context,
       builder: (_) => _EditRevisionModal(
         doc: _doc,
         onSave: (editedFields) async {
+          final recheck =
+              _guardStageAction(needsReset ? 'edit:reset' : 'edit');
+          if (recheck != null) {
+            _showGuardError(recheck);
+            return;
+          }
+          final scheduleCheck = ScheduleValidator.validateEventSchedule(
+            (editedFields['eventDate'] ?? '').toString(),
+            (editedFields['eventTime'] ?? '').toString(),
+            letterDate: _doc.createdAt,
+          );
+          if (!scheduleCheck.ok) {
+            _showGuardError(scheduleCheck.message);
+            return;
+          }
           final user = context.read<AuthController>().user;
           final docsCtrl = context.read<DocumentsController>();
+          final apiPayload = <String, dynamic>{
+            ...editedFields,
+            'letterDate': _doc.createdAt,
+            if (needsReset) 'resetWorkflow': true,
+          };
           final localUpdated = _doc.copyWith(
             title: editedFields['title'],
             eventName: editedFields['eventName'],
@@ -202,25 +441,29 @@ class _ReviewScreenState extends State<ReviewScreen> {
             eventDate: editedFields['eventDate'],
             eventTime: editedFields['eventTime'],
             contactPerson: editedFields['contactPerson'],
-            status: 'menunggu_pelaksana',
+            status: needsReset ? 'menunggu_sekretaris' : 'menunggu_pelaksana',
             revisionNotes: '',
-            secretaryApproval: ApprovalStage(
-              by: user?.name.isNotEmpty == true
-                  ? user!.name
-                  : _doc.secretaryName,
-              npmOrNip: user?.idNum.isNotEmpty == true
-                  ? user!.idNum
-                  : _doc.secretaryNim,
-              at: '${_currentIndonesianDate()} (Revisi)',
-            ),
+            secretaryApproval: needsReset
+                ? null
+                : ApprovalStage(
+                    by: user?.name.isNotEmpty == true
+                        ? user!.name
+                        : _doc.secretaryName,
+                    npmOrNip: user?.idNum.isNotEmpty == true
+                        ? user!.idNum
+                        : _doc.secretaryNim,
+                    at: '${_currentIndonesianDate()} (Revisi)',
+                  ),
             clearPelaksanaApproval: true,
             clearKetuaApproval: true,
             clearPembinaApproval: true,
             dispositionNote: '',
           );
           await _handleAction(
-            () => docsCtrl.edit(localUpdated, editedFields),
-            'Berkas diperbaiki dan diajukan ulang ke Ketua Pelaksana.',
+            () => docsCtrl.edit(localUpdated, apiPayload),
+            needsReset
+                ? 'Perubahan disimpan & seluruh TTD/paraf sebelumnya di-reset ke tahap awal.'
+                : 'Berkas diperbaiki dan diajukan ulang ke Ketua Pelaksana.',
           );
         },
       ),
@@ -251,6 +494,11 @@ class _ReviewScreenState extends State<ReviewScreen> {
   }
 
   void _confirmDelete() {
+    final guardErr = _guardStageAction('delete');
+    if (guardErr != null) {
+      _showGuardError(guardErr);
+      return;
+    }
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(

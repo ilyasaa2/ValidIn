@@ -1148,8 +1148,10 @@ class _LetterCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final role = context.watch<AuthController>().currentRole;
-    final canDelete =
-        !doc.isApproved && (role == 'sekretaris' || role == 'ketua_pelaksana');
+    final canDelete = !doc.isApproved &&
+        ['menunggu_sekretaris', 'menunggu_pelaksana', 'revisi', 'perlu_revisi']
+            .contains(doc.status) &&
+        (role == 'sekretaris' || role == 'ketua_pelaksana');
 
     final s1 = doc.secretaryApproval != null ? 'done' : 'waiting';
     final s2 = doc.pelaksanaApproval != null

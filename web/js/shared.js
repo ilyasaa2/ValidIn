@@ -109,6 +109,23 @@ function validateEventScheduleClient(eventDate, eventTime, letterDate) {
   return { ok: true };
 }
 
+function normalizeRegNumberKeyClient(val) {
+  return String(val || '')
+    .trim()
+    .replace(/\s*\/\s*/g, '/')
+    .replace(/\s+/g, ' ')
+    .toLowerCase();
+}
+
+function isDocumentExpiredClient(doc) {
+  if (!doc || doc.status !== 'disetujui') return false;
+  const endCode = parseIndonesianEventEndClient(doc.eventDate);
+  if (endCode === null) return false;
+  const now = new Date();
+  const todayCode = now.getFullYear() * 10000 + (now.getMonth() + 1) * 100 + now.getDate();
+  return endCode < todayCode;
+}
+
 function sanitizePhoneDigits(val) {
   return String(val ?? '').replace(/\D/g, '');
 }
@@ -1040,6 +1057,13 @@ function saveDocOrPrepend(serverDoc, tempId) {
 }
 
 async function syncApproveDoc(docId, role, dispositionNote, signerInfo = {}) {
+  const existingDoc = getDocById(docId);
+  if (existingDoc) {
+    const check = guardDocumentAction(existingDoc, `approve:${normalizeRoleKey(role || getCurrentRole())}`);
+    if (!check.ok) {
+      return { ok: false, status: check.tampered ? 401 : 403, tampered: check.tampered, message: check.message };
+    }
+  }
   const res = await apiRequestDetailed(
     `/documents/${encodeURIComponent(docId)}/approve`,
     {
@@ -1063,6 +1087,13 @@ async function syncApproveDoc(docId, role, dispositionNote, signerInfo = {}) {
 }
 
 async function syncRejectDoc(docId, role, reason) {
+  const existingDoc = getDocById(docId);
+  if (existingDoc) {
+    const check = guardDocumentAction(existingDoc, 'reject');
+    if (!check.ok) {
+      return { ok: false, status: check.tampered ? 401 : 403, tampered: check.tampered, message: check.message };
+    }
+  }
   const res = await apiRequestDetailed(
     `/documents/${encodeURIComponent(docId)}/reject`,
     {
@@ -1086,6 +1117,13 @@ async function syncRejectDoc(docId, role, reason) {
 }
 
 async function syncRevokeDoc(docId, reason) {
+  const existingDoc = getDocById(docId);
+  if (existingDoc) {
+    const check = guardDocumentAction(existingDoc, 'revoke');
+    if (!check.ok) {
+      return { ok: false, status: check.tampered ? 401 : 403, tampered: check.tampered, message: check.message };
+    }
+  }
   const res = await apiRequestDetailed(
     `/documents/${encodeURIComponent(docId)}/revoke`,
     {
@@ -1109,6 +1147,14 @@ async function syncRevokeDoc(docId, reason) {
 }
 
 async function syncUpdateDoc(docId, payload) {
+  const existingDoc = getDocById(docId);
+  if (existingDoc) {
+    const actionKey = (payload && payload.resetWorkflow === true) ? 'edit:reset' : 'edit';
+    const check = guardDocumentAction(existingDoc, actionKey);
+    if (!check.ok) {
+      return { ok: false, status: check.tampered ? 401 : 403, tampered: check.tampered, message: check.message };
+    }
+  }
   const res = await apiRequestDetailed(
     `/documents/${encodeURIComponent(docId)}`,
     {
@@ -1132,6 +1178,13 @@ async function syncUpdateDoc(docId, payload) {
 }
 
 async function syncDeleteDoc(docId) {
+  const existingDoc = getDocById(docId);
+  if (existingDoc) {
+    const check = guardDocumentAction(existingDoc, 'delete');
+    if (!check.ok) {
+      return { ok: false, status: check.tampered ? 401 : 403, tampered: check.tampered, message: check.message };
+    }
+  }
   const res = await apiRequestDetailed(
     `/documents/${encodeURIComponent(docId)}`,
     { method: 'DELETE' },
@@ -1291,18 +1344,269 @@ function resetDemoData() {
   setTimeout(() => window.location.reload(), 400);
 }
 
-// Normalize role names to the 4 official UNTIDAR officers
-function getCurrentRole() {
-  initStorage();
-  const r = safeStorageGet(ROLE_KEY) || 'sekretaris';
+// Normalize role names strictly against active authenticated session
+function normalizeRoleKey(role) {
+  const r = String(role || '').trim();
   if (r === 'mahasiswa') return 'ketua_pelaksana';
   if (r === 'ketua') return 'ketua_himatif';
   if (r === 'pembina') return 'wadek';
   return r;
 }
 
+function getCurrentRole() {
+  initStorage();
+  const authUser = getAuthUser();
+  if (authUser && authUser.role) {
+    const normalizedAuth = normalizeRoleKey(authUser.role);
+    if (safeStorageGet(ROLE_KEY) !== normalizedAuth) {
+      safeStorageSet(ROLE_KEY, normalizedAuth);
+    }
+    return normalizedAuth;
+  }
+  return normalizeRoleKey(safeStorageGet(ROLE_KEY) || 'sekretaris');
+}
+
 function setCurrentRole(role) {
-  safeStorageSet(ROLE_KEY, role);
+  safeStorageSet(ROLE_KEY, normalizeRoleKey(role));
+}
+
+function parseTokenPayloadClient() {
+  const token = getAuthToken();
+  if (!token || !token.includes('.')) return null;
+  try {
+    const rawPart = token.split('.')[0];
+    const b64 = rawPart.replace(/-/g, '+').replace(/_/g, '/');
+    const pad = b64 + '==='.slice((b64.length + 3) % 4);
+    const jsonStr = typeof atob === 'function'
+      ? decodeURIComponent(escape(atob(pad)))
+      : Buffer.from(rawPart, 'base64url').toString('utf8');
+    const parsed = JSON.parse(jsonStr);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function getVerifiedSessionIdentity() {
+  const authUser = getAuthUser();
+  if (!authUser || isGuestVerifyMode()) {
+    return { ok: false, message: 'Sesi pengguna tidak aktif. Silakan masuk terlebih dahulu.' };
+  }
+  const role = normalizeRoleKey(authUser.role);
+  const token = getAuthToken();
+  const tokenPayload = parseTokenPayloadClient();
+
+  // Cegah manipulasi localStorage pada sesi terautentikasi token server
+  if (token && !authUser._localFallback) {
+    if (!tokenPayload) {
+      return { ok: false, tampered: true, message: 'Token autentikasi tidak valid atau telah dimodifikasi.' };
+    }
+    if (tokenPayload.exp && Date.now() > Number(tokenPayload.exp)) {
+      return { ok: false, tampered: true, message: 'Masa berlaku sesi token sudah berakhir. Silakan login kembali.' };
+    }
+    if (
+      normalizeRoleKey(tokenPayload.role) !== role ||
+      String(tokenPayload.idNum || '').trim() !== String(authUser.idNum || '').trim() ||
+      (tokenPayload.sub && authUser.id && String(tokenPayload.sub) !== String(authUser.id))
+    ) {
+      return {
+        ok: false,
+        tampered: true,
+        message: 'Terdeteksi manipulasi peran/identitas pada penyimpanan lokal browser! Aksi ditolak demi keamanan.'
+      };
+    }
+  } else if (!authUser._localFallback && !token) {
+    return { ok: false, message: 'Kredensial sesi tidak lengkap. Silakan masuk ulang.' };
+  }
+
+  return {
+    ok: true,
+    user: authUser,
+    role,
+    idNum: String(authUser.idNum || '').trim(),
+    sub: String(authUser.id || authUser.sub || ''),
+    name: String(authUser.name || '').trim()
+  };
+}
+
+function guardDocumentAction(doc, action) {
+  const session = getVerifiedSessionIdentity();
+  if (!session.ok) {
+    return session;
+  }
+  const { role, idNum, sub } = session;
+
+  if (action === 'submit') {
+    if (!['sekretaris', 'ketua_pelaksana'].includes(role)) {
+      return { ok: false, message: `Peran "${role}" tidak berwenang mengajukan surat baru.` };
+    }
+    return { ok: true, session };
+  }
+
+  if (!doc || typeof doc !== 'object') {
+    return { ok: false, message: 'Dokumen tidak valid atau belum dimuat.' };
+  }
+
+  const normalizedStatus = doc.status === 'perlu_revisi' ? 'revisi' : doc.status;
+  const sameId = (a, b) => String(a || '').trim() !== '' && String(a || '').trim() === String(b || '').trim();
+  const isExpiredFinal = isDocumentExpiredClient(doc);
+  const isFinalStatus = normalizedStatus === 'disetujui' || normalizedStatus === 'dicabut' || isExpiredFinal;
+
+  if (isFinalStatus && action !== 'revoke') {
+    const finalLabel = isExpiredFinal
+      ? 'Kedaluwarsa'
+      : (normalizedStatus === 'dicabut' ? 'Izin & QR Dicabut' : 'Telah Disahkan (QR Terbit)');
+    return {
+      ok: false,
+      message: `Proteksi status final: Surat berstatus "${finalLabel}" terkunci permanen dan tidak dapat diedit, diparaf ulang, dikembalikan ke draf, atau dihapus.`
+    };
+  }
+
+  if (action === 'approve:sekretaris') {
+    if (role !== 'sekretaris') {
+      return { ok: false, message: `Akses ditolak: Hanya Sekretaris Panitia yang dapat memaraf tahap ini (akun aktif: ${role}).` };
+    }
+    if (doc.ownerId && sub && doc.ownerId !== sub) {
+      return { ok: false, message: 'Akses ditolak: Anda tidak berhak memaraf surat milik panitia lain.' };
+    }
+    if (!doc.ownerId && doc.secretaryNim && !sameId(idNum, doc.secretaryNim)) {
+      return { ok: false, message: 'Akses ditolak: Akun Anda bukan Sekretaris yang tercantum pada surat ini.' };
+    }
+    if (normalizedStatus !== 'menunggu_sekretaris' || doc.secretaryApproval) {
+      return { ok: false, message: 'Tahap Paraf Sekretaris sudah selesai atau surat telah berpindah tahap (anti-double sign).' };
+    }
+    return { ok: true, session };
+  }
+
+  if (action === 'approve:ketua_pelaksana') {
+    if (role !== 'ketua_pelaksana') {
+      return { ok: false, message: `Akses ditolak: Hanya Ketua Pelaksana yang berhak menandatangani tahap ini (akun aktif: ${role}).` };
+    }
+    if (!doc.secretaryApproval) {
+      return { ok: false, message: 'Alur ditolak: Surat belum diparaf oleh Sekretaris Panitia.' };
+    }
+    if (doc.submitterNim && !sameId(idNum, doc.submitterNim)) {
+      return { ok: false, message: 'Akses ditolak: Akun Anda bukan Ketua Pelaksana yang tercantum pada surat ini.' };
+    }
+    if (normalizedStatus !== 'menunggu_pelaksana' || doc.pelaksanaApproval) {
+      return { ok: false, message: 'Surat tidak berada pada tahap Ketua Pelaksana atau sudah ditandatangani (anti-double sign).' };
+    }
+    return { ok: true, session };
+  }
+
+  if (action === 'approve:ketua_himatif') {
+    if (role !== 'ketua_himatif') {
+      return { ok: false, message: `Akses ditolak: Hanya Ketua HIMATIF yang berhak memaraf tahap ini (akun aktif: ${role}).` };
+    }
+    if (doc.requiresKetua === false) {
+      return { ok: false, message: 'Surat ini tidak menggunakan penandatangan Ketua HIMATIF.' };
+    }
+    if (!doc.pelaksanaApproval) {
+      return { ok: false, message: 'Alur ditolak: Tahap Ketua Pelaksana belum selesai.' };
+    }
+    if (doc.ketuaNim && !sameId(idNum, doc.ketuaNim)) {
+      return { ok: false, message: 'Akses ditolak: Akun Anda bukan Ketua HIMATIF yang berwenang pada surat ini.' };
+    }
+    if (normalizedStatus !== 'menunggu_ketua' || doc.ketuaApproval) {
+      return { ok: false, message: 'Surat tidak berada pada tahap Ketua HIMATIF atau sudah ditandatangani (anti-double sign).' };
+    }
+    return { ok: true, session };
+  }
+
+  if (action === 'approve:wadek') {
+    if (role !== 'wadek') {
+      return { ok: false, message: `Akses ditolak: Hanya Wakil Dekan FT yang berhak memberi disposisi akhir (akun aktif: ${role}).` };
+    }
+    if (doc.requiresPembina === false) {
+      return { ok: false, message: 'Surat ini tidak menggunakan penandatangan Wakil Dekan FT.' };
+    }
+    if (!doc.pelaksanaApproval) {
+      return { ok: false, message: 'Alur ditolak: Tahap Ketua Pelaksana belum selesai.' };
+    }
+    if (doc.requiresKetua !== false && !doc.ketuaApproval) {
+      return { ok: false, message: 'Alur ditolak: Surat belum disetujui Ketua HIMATIF.' };
+    }
+    if (normalizedStatus !== 'menunggu_pembina' || doc.pembinaApproval) {
+      return { ok: false, message: 'Surat tidak berada pada tahap disposisi Wakil Dekan FT atau sudah disahkan (anti-double sign).' };
+    }
+    return { ok: true, session };
+  }
+
+  if (action === 'reject') {
+    const stageRoleMap = {
+      ketua_pelaksana: 'menunggu_pelaksana',
+      ketua_himatif: 'menunggu_ketua',
+      wadek: 'menunggu_pembina'
+    };
+    if (!stageRoleMap[role]) {
+      return { ok: false, message: 'Hanya peninjau aktif (Ketua Pelaksana, Ketua HIMATIF, atau Wadek FT) yang dapat mengembalikan revisi.' };
+    }
+    if (normalizedStatus !== stageRoleMap[role]) {
+      return { ok: false, message: `Aksi ditolak: Tahap aktif surat ("${normalizedStatus}") bukan wewenang akun ${role}.` };
+    }
+    if (role === 'ketua_pelaksana' && doc.submitterNim && !sameId(idNum, doc.submitterNim)) {
+      return { ok: false, message: 'Akses ditolak: Akun Anda bukan Ketua Pelaksana pada surat ini.' };
+    }
+    if (role === 'ketua_himatif' && doc.ketuaNim && !sameId(idNum, doc.ketuaNim)) {
+      return { ok: false, message: 'Akses ditolak: Akun Anda bukan Ketua HIMATIF pada surat ini.' };
+    }
+    return { ok: true, session };
+  }
+
+  if (action === 'revoke') {
+    const canRevoke = role === 'wadek' || role === 'admin' || (role === 'ketua_himatif' && doc.requiresPembina === false);
+    if (!canRevoke) {
+      return { ok: false, message: 'Akses ditolak: Hanya Pejabat Pengesah akhir atau Admin yang berhak mencabut izin QR.' };
+    }
+    if (normalizedStatus !== 'disetujui') {
+      return { ok: false, message: 'Hanya surat berstatus disahkan (QR aktif) yang dapat dicabut.' };
+    }
+    return { ok: true, session };
+  }
+
+  if (action === 'edit' || action === 'edit:reset') {
+    if (role !== 'sekretaris') {
+      return { ok: false, message: 'Akses ditolak: Hanya Sekretaris Panitia yang dapat menyunting draf surat.' };
+    }
+    if (doc.ownerId && sub && doc.ownerId !== sub) {
+      return { ok: false, message: 'Akses ditolak: Anda tidak berhak menyunting surat milik panitia lain.' };
+    }
+    if (!doc.ownerId && doc.secretaryNim && !sameId(idNum, doc.secretaryNim)) {
+      return { ok: false, message: 'Akses ditolak: Anda bukan Sekretaris penyusun surat ini.' };
+    }
+    if (!['revisi', 'menunggu_sekretaris', 'menunggu_pelaksana'].includes(normalizedStatus)) {
+      return { ok: false, message: 'Immutability pasca-TTD: Surat yang telah masuk peninjauan pimpinan atau sudah disahkan tidak dapat diedit.' };
+    }
+    const hasAnySignature = Boolean(
+      doc.secretaryApproval || doc.pelaksanaApproval || doc.ketuaApproval || doc.pembinaApproval
+    );
+    if (action === 'edit' && normalizedStatus !== 'revisi' && (hasAnySignature || normalizedStatus === 'menunggu_pelaksana')) {
+      return {
+        ok: false,
+        requiresWorkflowReset: true,
+        message: 'Immutability pasca-TTD: Data inti dan PDF surat terkunci setelah diparaf. Konfirmasi pengulangan alur (reset seluruh TTD) untuk mengedit.'
+      };
+    }
+    return { ok: true, session };
+  }
+
+  if (action === 'delete') {
+    if (!['sekretaris', 'ketua_pelaksana'].includes(role)) {
+      return { ok: false, message: 'Akses ditolak: Akun Anda tidak berhak menghapus berkas surat.' };
+    }
+    if (doc.ownerId && sub && doc.ownerId !== sub) {
+      return { ok: false, message: 'Akses ditolak: Anda tidak berhak menghapus berkas surat milik panitia lain.' };
+    }
+    if (!doc.ownerId && role === 'sekretaris' && doc.secretaryNim && !sameId(idNum, doc.secretaryNim)) {
+      return { ok: false, message: 'Akses ditolak: Anda bukan Sekretaris penyusun surat ini.' };
+    }
+    if (!['menunggu_sekretaris', 'menunggu_pelaksana', 'revisi'].includes(normalizedStatus)) {
+      return { ok: false, message: 'Berkas yang sudah masuk tahap pimpinan atau sudah disahkan tidak boleh dihapus.' };
+    }
+    return { ok: true, session };
+  }
+
+  return { ok: false, message: 'Aksi dokumen tidak dikenali.' };
 }
 
 // Complete metadata for each of the 4 Official Officers
@@ -1901,6 +2205,13 @@ function getStatusBadgeMarkup(status) {
   }
 }
 
+function getDocStatusBadgeMarkup(doc) {
+  if (isDocumentExpiredClient(doc)) {
+    return `<span class="badge-status badge-revision" style="background: #fffbeb; color: #b45309; border-color: #fde68a;">Kedaluwarsa (Acara Berlalu)</span>`;
+  }
+  return getStatusBadgeMarkup(doc && doc.status);
+}
+
 // Shared table pagination renderer for large datasets (20+ rows)
 function renderTablePagination(tbodyEl, totalItems, currentPage, pageSize, onPageChange) {
   if (!tbodyEl || typeof document === 'undefined') return 1;
@@ -2021,4 +2332,141 @@ async function verifyDocumentIntegrityClient(doc) {
     };
   }
   return { verified: true, computedHash: computed };
+}
+
+// Layered Binary File Validation (Magic Bytes, Size & Page Integrity)
+function validatePdfBinaryClient(arrayBuffer, fileName, fileType) {
+  if (!String(fileName || '').trim().toLowerCase().endsWith('.pdf')) {
+    return { ok: false, message: 'Anomali ekstensi file: Lampiran wajib berformat .pdf.' };
+  }
+  if (fileType && !['application/pdf', 'application/x-pdf', 'application/octet-stream'].includes(fileType)) {
+    return { ok: false, message: `Anomali tipe MIME (${fileType}): Hanya berkas PDF asli yang diizinkan.` };
+  }
+  const bytes = new Uint8Array(arrayBuffer || new ArrayBuffer(0));
+  if (bytes.length === 0 || bytes.length < 64) {
+    return { ok: false, message: 'Anomali berkas: File PDF kosong (0 KB), terlalu kecil, atau rusak.' };
+  }
+  if (bytes.length > 5 * 1024 * 1024) {
+    return { ok: false, message: 'Ukuran berkas PDF melebihi batas maksimal 5 MB.' };
+  }
+  const decoder = new TextDecoder('latin1');
+  const headText = decoder.decode(bytes.subarray(0, Math.min(64, bytes.length))).replace(/^\uFEFF/, '').trimStart();
+  if (!/^%PDF-[12]\.\d/.test(headText)) {
+    return {
+      ok: false,
+      message: 'Anomali magic bytes PDF: Header %PDF-1.x/%PDF-2.x tidak ditemukan (file lain yang diubah menjadi .pdf ditolak).'
+    };
+  }
+  const tailText = decoder.decode(bytes.subarray(Math.max(0, bytes.length - 2048)));
+  if (!tailText.includes('%%EOF')) {
+    return {
+      ok: false,
+      message: 'Anomali struktur PDF: Berkas rusak atau terpotong (penanda %%EOF tidak ditemukan).'
+    };
+  }
+  const fullLatin = decoder.decode(bytes);
+  if (/\/Encrypt\s+\d+\s+\d+\s+R\b/.test(fullLatin)) {
+    return {
+      ok: false,
+      message: 'Anomali keamanan PDF: Berkas terkunci kata sandi/terenkripsi. Buka kunci terlebih dahulu.'
+    };
+  }
+  if (/\/(JavaScript|Launch)\b/.test(fullLatin) || /\/JS\s*[(<]/.test(fullLatin)) {
+    return {
+      ok: false,
+      message: 'Anomali keamanan PDF: Berkas mengandung skrip aktif (/JavaScript atau /Launch) yang dilarang.'
+    };
+  }
+  if (/(?:CamScanner|TapScanner|ClearScanner|Image2PDF|Adobe\s*Scan|Microsoft\s*Lens)/i.test(fullLatin)) {
+    return {
+      ok: false,
+      message: 'Anomali dokumen: PDF hasil pindaian kamera/scanner (seperti CamScanner) ditolak. Unggah PDF asli berisi teks surat resmi.'
+    };
+  }
+  const pageCountMatch =
+    fullLatin.match(/<<[^<>]*\/Type\s*\/Pages\b[^<>]*\/Count\s+(\d+)[^<>]*>>/) ||
+    fullLatin.match(/<<[^<>]*\/Count\s+(\d+)[^<>]*\/Type\s*\/Pages\b[^<>]*>>/);
+  if (pageCountMatch) {
+    const pages = Number(pageCountMatch[1]);
+    if (pages < 1 || pages > 3) {
+      return {
+        ok: false,
+        message: pages < 1
+          ? 'Anomali halaman PDF: Berkas memiliki 0 halaman atau struktur rusak.'
+          : `Anomali halaman PDF: Surat resmi maksimal 3 halaman (berkas terdeteksi memiliki ${pages} halaman).`
+      };
+    }
+  }
+  return { ok: true };
+}
+
+function normalizeRegNumberKeyClient(val) {
+  return String(val || '')
+    .trim()
+    .replace(/\s*\/\s*/g, '/')
+    .replace(/\s+/g, ' ')
+    .toLowerCase();
+}
+
+function isDocumentExpiredClient(doc) {
+  if (!doc || doc.status !== 'disetujui') return false;
+  const endCode = parseIndonesianEventEndClient(doc.eventDate);
+  if (endCode === null) return false;
+  const now = new Date();
+  const todayCode = now.getFullYear() * 10000 + (now.getMonth() + 1) * 100 + now.getDate();
+  return endCode < todayCode;
+}
+
+function validateImageBinaryClient(arrayBuffer, fileName, fileType) {
+  const cleanName = String(fileName || '').trim().toLowerCase();
+  const hasPngExt = cleanName.endsWith('.png');
+  const hasJpgExt = cleanName.endsWith('.jpg') || cleanName.endsWith('.jpeg');
+  if (!hasPngExt && !hasJpgExt) {
+    return { ok: false, message: 'Format gambar ditolak: Hanya file .png atau .jpg/.jpeg yang diizinkan untuk TTD/Cap.' };
+  }
+  if (fileType && !['image/png', 'image/jpeg', 'image/jpg'].includes(String(fileType).toLowerCase())) {
+    return { ok: false, message: `Anomali tipe file (${fileType}): Gambar TTD/Cap harus bertipe PNG atau JPEG asli.` };
+  }
+  const bytes = new Uint8Array(arrayBuffer || new ArrayBuffer(0));
+  if (bytes.length === 0 || bytes.length < 128) {
+    return { ok: false, message: 'Anomali gambar: File gambar kosong (0 KB), terlalu kecil, atau rusak.' };
+  }
+  if (bytes.length > 2 * 1024 * 1024) {
+    return { ok: false, message: 'Ukuran file gambar melebihi batas maksimal 2 MB untuk TTD/Cap.' };
+  }
+  const isPngMagic =
+    bytes.length >= 16 &&
+    bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4E && bytes[3] === 0x47 &&
+    bytes[4] === 0x0D && bytes[5] === 0x0A && bytes[6] === 0x1A && bytes[7] === 0x0A &&
+    bytes[12] === 0x49 && bytes[13] === 0x48 && bytes[14] === 0x44 && bytes[15] === 0x52;
+  const isJpegMagic =
+    bytes.length >= 4 &&
+    bytes[0] === 0xFF && bytes[1] === 0xD8 && bytes[2] === 0xFF;
+
+  if (!isPngMagic && !isJpegMagic) {
+    return {
+      ok: false,
+      message: 'Anomali magic bytes: Isi file bukan gambar PNG/JPEG asli (kemungkinan file lain yang diubah ekstensinya).'
+    };
+  }
+  if (hasPngExt && !isPngMagic) {
+    return {
+      ok: false,
+      message: 'Anomali ekstensi: File berekstensi .png tetapi header binary bukan PNG asli.'
+    };
+  }
+  if (hasJpgExt && !isJpegMagic) {
+    return {
+      ok: false,
+      message: 'Anomali ekstensi: File berekstensi .jpg/.jpeg tetapi header binary bukan JPEG asli.'
+    };
+  }
+  const headSample = new TextDecoder('latin1').decode(bytes.subarray(0, Math.min(512, bytes.length)));
+  if (/<svg|<script|<\?php|<html/i.test(headSample)) {
+    return { ok: false, message: 'Anomali keamanan: Berkas gambar mengandung skrip/markup berbahaya.' };
+  }
+  return {
+    ok: true,
+    mime: isPngMagic ? 'image/png' : 'image/jpeg'
+  };
 }

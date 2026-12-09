@@ -10,6 +10,7 @@ import '../state/submission_controller.dart';
 import '../theme/app_theme.dart';
 import '../utils/pdf_validator.dart';
 import '../utils/phone_utils.dart';
+import '../utils/schedule_validator.dart';
 import 'review_screen.dart';
 
 class SubmitScreen extends StatefulWidget {
@@ -158,7 +159,7 @@ class _SubmitScreenState extends State<SubmitScreen> {
         _locationCtrl.text = 'Gedung FT 03 Ruang Kelas E.03.3.04 - E.03.3.06';
         _borrowedItemsCtrl.text =
             'Gedung FT 03 Ruang Kelas E.03.3.04 - E.03.3.06';
-        _eventDateCtrl.text = 'Sabtu, 14 November 2026';
+        _eventDateCtrl.text = ScheduleValidator.formatUpcomingDateID(14);
         _eventTimeCtrl.text = '08.00 - 15.00 WIB';
       } else if (type == 'sound') {
         _docType = 'Peminjaman Fasilitas / Alat';
@@ -173,7 +174,7 @@ class _SubmitScreenState extends State<SubmitScreen> {
         _locationCtrl.text = 'Gedung FT 03 Ruang Kelas E.03.3.04 - E.03.3.06';
         _borrowedItemsCtrl.text =
             'Sound system portable dan 2 buah mikrofon kabel FT';
-        _eventDateCtrl.text = 'Sabtu, 21 November 2026';
+        _eventDateCtrl.text = ScheduleValidator.formatUpcomingDateID(21);
         _eventTimeCtrl.text = '08.00 - 15.00 WIB';
       } else if (type == 'seminar') {
         _docType = 'Permohonan Izin Kegiatan';
@@ -187,7 +188,7 @@ class _SubmitScreenState extends State<SubmitScreen> {
         _locationCtrl.text = 'Auditorium Gedung FT 01 Lantai 3';
         _borrowedItemsCtrl.text =
             'Izin kegiatan, keamanan satpam, dan auditorium FT 01';
-        _eventDateCtrl.text = 'Sabtu, 7 November 2026';
+        _eventDateCtrl.text = ScheduleValidator.formatUpcomingDateID(7);
         _eventTimeCtrl.text = '08.00 - 15.00 WIB';
       }
     });
@@ -313,6 +314,20 @@ class _SubmitScreenState extends State<SubmitScreen> {
       return;
     }
 
+    final scheduleCheck = ScheduleValidator.validateEventSchedule(
+      _eventDateCtrl.text.trim(),
+      _eventTimeCtrl.text.trim(),
+    );
+    if (!scheduleCheck.ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(scheduleCheck.message),
+          backgroundColor: AppTheme.sealRed,
+        ),
+      );
+      return;
+    }
+
     final normalizedContact =
         PhoneUtils.normalizeWhatsAppNumber(_contactCtrl.text);
     _contactCtrl.text = normalizedContact;
@@ -320,7 +335,24 @@ class _SubmitScreenState extends State<SubmitScreen> {
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     final code = _docType.contains('Kegiatan') ? 'PH' : 'PM';
     final seqSuffix = (nowMs % 10000).toString().padLeft(4, '0');
-    final newReg = '$seqSuffix/E/$code/HIMATIF/UNTIDAR/${DateTime.now().year}';
+    final newReg = ScheduleValidator.formatCompactRegNumber(
+      '$seqSuffix/E/$code/HIMATIF/UNTIDAR/${DateTime.now().year}',
+    );
+    final existingDocs = context.read<DocumentsController>().currentDocs;
+    final dupLocal = existingDocs.any(
+      (d) =>
+          ScheduleValidator.normalizeRegNumberKey(d.regNumber) ==
+          ScheduleValidator.normalizeRegNumberKey(newReg),
+    );
+    if (dupLocal) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Nomor surat "$newReg" sudah terdaftar.'),
+          backgroundColor: AppTheme.sealRed,
+        ),
+      );
+      return;
+    }
 
     final draft = SubmissionDraft(
       clientRef: _draftClientRef,

@@ -34,7 +34,7 @@ PdfValidationResult validatePdfBytes(Uint8List bytes, String fileName) {
       .decode(bytes.sublist(0, headLen), allowInvalid: true)
       .replaceFirst(RegExp(r'^\uFEFF'), '')
       .trimLeft();
-  if (!headStr.startsWith('%PDF-')) {
+  if (!RegExp(r'^%PDF-[12]\.\d').hasMatch(headStr)) {
     return const PdfValidationResult(
       ok: false,
       message:
@@ -85,12 +85,13 @@ PdfValidationResult validatePdfBytes(Uint8List bytes, String fileName) {
         r'<<[^<>]*/Count\s+(\d+)[^<>]*/Type\s*/Pages\b[^<>]*>>',
       ).firstMatch(rawAscii);
   if (pageMatch != null) {
-    final pageCount = int.tryParse(pageMatch.group(1) ?? '') ?? 1;
-    if (pageCount > 3) {
+    final pageCount = int.tryParse(pageMatch.group(1) ?? '') ?? 0;
+    if (pageCount < 1 || pageCount > 3) {
       return PdfValidationResult(
         ok: false,
-        message:
-            'Anomali halaman PDF: Surat resmi maksimal 3 halaman (berkas memiliki $pageCount halaman).',
+        message: pageCount < 1
+            ? 'Anomali halaman PDF: Berkas memiliki 0 halaman atau struktur rusak.'
+            : 'Anomali halaman PDF: Surat resmi maksimal 3 halaman (berkas memiliki $pageCount halaman).',
       );
     }
   }

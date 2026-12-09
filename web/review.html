@@ -736,12 +736,18 @@
       const topEditBtn = document.getElementById('btnTopEditDoc');
       const calloutEditBtn = document.getElementById('btnCalloutEditDoc');
       const topDeleteBtn = document.getElementById('btnDeleteDoc');
-      const canEditStatus = doc.status === 'revisi' || doc.status === 'menunggu_sekretaris' || doc.status === 'menunggu_pelaksana';
+      const isExpiredDoc = isDocumentExpiredClient(doc);
+      const canEditStatus = !isExpiredDoc && (doc.status === 'revisi' || doc.status === 'menunggu_sekretaris' || doc.status === 'menunggu_pelaksana');
       const canSecEdit = role === 'sekretaris' && canEditStatus;
-      const canDeleteThis = (role === 'sekretaris' || role === 'ketua_pelaksana') && ['menunggu_sekretaris', 'menunggu_pelaksana', 'revisi', 'perlu_revisi'].includes(doc.status);
+      const canDeleteThis = !isExpiredDoc && (role === 'sekretaris' || role === 'ketua_pelaksana') && ['menunggu_sekretaris', 'menunggu_pelaksana', 'revisi', 'perlu_revisi'].includes(doc.status);
 
       if (topDeleteBtn) topDeleteBtn.style.display = canDeleteThis ? 'inline-flex' : 'none';
       if (calloutEditBtn) calloutEditBtn.style.display = canSecEdit ? 'inline-flex' : 'none';
+      if (topEditBtn) {
+        topEditBtn.textContent = doc.status === 'menunggu_pelaksana'
+          ? 'Edit & Reset TTD'
+          : 'Edit Data Surat';
+      }
 
       if (doc.status === 'revisi') {
         if (revCallout) revCallout.style.display = 'block';
@@ -963,7 +969,7 @@
       }
 
       // Side panel status
-      document.getElementById('sideStatusBadge').innerHTML = getStatusBadgeMarkup(doc.status);
+      document.getElementById('sideStatusBadge').innerHTML = getDocStatusBadgeMarkup(doc);
       document.getElementById('sideRegNumber').textContent = doc.regNumber;
       renderAuditTrail();
       renderActionButtons();
@@ -1250,10 +1256,27 @@
       }
     }
 
+    function requireDocActionGuard(action) {
+      const check = guardDocumentAction(activeDoc, action);
+      if (!check.ok) {
+        if (typeof showToast === 'function') {
+          showToast(check.message, 'error');
+        }
+        alert(check.message);
+        if (check.tampered) {
+          setTimeout(() => logoutAccount(), 500);
+        }
+        return null;
+      }
+      return check.session;
+    }
+
     function signAsSekretaris() {
       return runLockedAction(async () => {
-        const signerName = activeDoc.secretaryName || 'Hanif Abdillah Alatas';
-        const signerId = activeDoc.secretaryNim || '2420506041';
+        const session = requireDocActionGuard('approve:sekretaris');
+        if (!session) return;
+        const signerName = session.name || activeDoc.secretaryName || 'Hanif Abdillah Alatas';
+        const signerId = session.idNum || activeDoc.secretaryNim || '2420506041';
         const res = await syncApproveDoc(activeDoc.id, 'sekretaris', undefined, { signerName, signerId });
         if (!res.ok) {
           if (res.networkError) {
@@ -1275,8 +1298,10 @@
 
     function signAsPelaksana() {
       return runLockedAction(async () => {
-        const signerName = activeDoc.submitterName || 'Emannuel Henji Pratama Putra';
-        const signerId = activeDoc.submitterNim || '2505060012';
+        const session = requireDocActionGuard('approve:ketua_pelaksana');
+        if (!session) return;
+        const signerName = session.name || activeDoc.submitterName || 'Emannuel Henji Pratama Putra';
+        const signerId = session.idNum || activeDoc.submitterNim || '2505060012';
         const res = await syncApproveDoc(activeDoc.id, 'ketua_pelaksana', undefined, { signerName, signerId });
         if (!res.ok) {
           if (res.networkError) {
@@ -1302,14 +1327,16 @@
 
     function approveAsKetuaHimatif() {
       return runLockedAction(async () => {
+        const session = requireDocActionGuard('approve:ketua_himatif');
+        if (!session) return;
         const needsPembina = activeDoc.requiresPembina !== false;
         const res = await syncApproveDoc(activeDoc.id, 'ketua_himatif');
         if (!res.ok) {
           if (res.networkError) {
             activeDoc.status = needsPembina ? 'menunggu_pembina' : 'disetujui';
             activeDoc.ketuaApproval = {
-              by: activeDoc.ketuaName || 'Naufal Miftakhul Siddiq',
-              npm: activeDoc.ketuaNim || '2440506060',
+              by: session.name || activeDoc.ketuaName || 'Naufal Miftakhul Siddiq',
+              npm: session.idNum || activeDoc.ketuaNim || '2440506060',
               role: 'Ketua HIMATIF UNTIDAR',
               at: formatTodayID()
             };
@@ -1341,6 +1368,7 @@
     }
 
     function openDispositionModal() {
+      if (!requireDocActionGuard('approve:wadek')) return;
       __lastFocusedBeforeModal = document.activeElement;
       const modal = document.getElementById('dispositionModal');
       const input = document.getElementById('dispositionInput');
@@ -1359,6 +1387,8 @@
 
     function confirmWadekApproval() {
       return runLockedAction(async () => {
+        const session = requireDocActionGuard('approve:wadek');
+        if (!session) return;
         const note = document.getElementById('dispositionInput').value.trim();
         const finalNote = note || 'ACC: Disetujui peminjaman fasilitas sesuai permohonan.';
         const res = await syncApproveDoc(activeDoc.id, 'wadek', finalNote);
@@ -1367,8 +1397,8 @@
             activeDoc.status = 'disetujui';
             activeDoc.dispositionNote = finalNote;
             activeDoc.pembinaApproval = {
-              by: 'Dr. Sigit Iswahyudi, S.T., M.T.',
-              nip: '197510302021211005',
+              by: session.name || 'Dr. Sigit Iswahyudi, S.T., M.T.',
+              nip: session.idNum || '197510302021211005',
               role: 'Wakil Dekan Bidang Akademik dan Kemahasiswaan Fakultas Teknik',
               at: formatTodayID()
             };
@@ -1390,10 +1420,12 @@
 
     function rejectForRevision() {
       return runLockedAction(async () => {
+        const session = requireDocActionGuard('reject');
+        if (!session) return;
         const reason = prompt('Tuliskan catatan revisi/perbaikan untuk panitia pelaksana:', 'Mohon lengkapi surat pengantar dan rincian jam pinjam ruangan.');
         if (!reason || !reason.trim()) return;
         const cleanReason = reason.trim();
-        const res = await syncRejectDoc(activeDoc.id, getCurrentRole(), cleanReason);
+        const res = await syncRejectDoc(activeDoc.id, session.role, cleanReason);
         if (!res.ok) {
           if (res.networkError) {
             activeDoc.status = 'revisi';
@@ -1419,7 +1451,8 @@
 
     function revokeApprovedDoc() {
       return runLockedAction(async () => {
-        if (!activeDoc || activeDoc.status !== 'disetujui') return;
+        const session = requireDocActionGuard('revoke');
+        if (!session) return;
         const reason = prompt('Tuliskan alasan pembatalan acara / pencabutan izin QR Code:', 'Kegiatan dibatalkan atau dijadwal ulang.');
         if (!reason || reason.trim().length < 5) {
           if (reason !== null) alert('Alasan pencabutan wajib diisi minimal 5 karakter.');
@@ -1431,7 +1464,7 @@
             activeDoc.status = 'dicabut';
             activeDoc.revokedReason = reason.trim();
             activeDoc.revokedAt = formatTodayID();
-            activeDoc.revokedBy = getUserProfileByRole(getCurrentRole()).name;
+            activeDoc.revokedBy = session.name || getUserProfileByRole(session.role).name;
             saveDoc(activeDoc);
             showToast('Tersimpan lokal (mode offline): Izin & QR Code dicabut.', 'warning');
             renderReviewView();
@@ -1446,9 +1479,28 @@
       });
     }
 
+    let __pendingResetWorkflow = false;
+
     function openEditModal() {
-      if (!activeDoc) return;
-      document.getElementById('editRegNumber').value = activeDoc.regNumber || '';
+      const normalizedCur = activeDoc && activeDoc.status === 'perlu_revisi' ? 'revisi' : (activeDoc && activeDoc.status);
+      const hasPriorSig = Boolean(
+        activeDoc && (activeDoc.secretaryApproval || activeDoc.pelaksanaApproval || activeDoc.ketuaApproval || activeDoc.pembinaApproval)
+      );
+      if (activeDoc && normalizedCur !== 'revisi' && (hasPriorSig || normalizedCur === 'menunggu_pelaksana')) {
+        if (!requireDocActionGuard('edit:reset')) return;
+        const confirmedReset = confirm(
+          'Immutability Pasca-TTD:\n\nSurat ini sudah diparaf sehingga data inti dan berkas terkunci. Mengedit surat akan MERESET seluruh paraf/TTD dan mengulang alur dari awal (Menunggu Paraf Sekretaris).\n\nLanjutkan?'
+        );
+        if (!confirmedReset) return;
+        __pendingResetWorkflow = true;
+      } else {
+        if (!requireDocActionGuard('edit')) return;
+        __pendingResetWorkflow = false;
+      }
+      const regInput = document.getElementById('editRegNumber');
+      regInput.value = activeDoc.regNumber || '';
+      regInput.readOnly = false;
+      regInput.style.background = '#ffffff';
       document.getElementById('editDocType').value = activeDoc.type || 'Permohonan Izin Kegiatan';
       document.getElementById('editDocTitle').value = activeDoc.title || '';
       document.getElementById('editEventName').value = activeDoc.eventName || '';
@@ -1470,6 +1522,9 @@
       if (activeDoc.status === 'revisi') {
         modalRev.style.display = 'block';
         modalRevText.textContent = activeDoc.revisionNotes || 'Harap perbaiki rincian ruangan kelas dan jadwal pelaksanaan kegiatan.';
+      } else if (__pendingResetWorkflow) {
+        modalRev.style.display = 'block';
+        modalRevText.textContent = 'Perhatian Immutability Pasca-TTD: Menyimpan perubahan ini akan mereset seluruh paraf/TTD sebelumnya dan memulai ulang pengesahan dari tahap Sekretaris.';
       } else {
         modalRev.style.display = 'none';
       }
@@ -1515,6 +1570,29 @@
       if (e) e.preventDefault();
       if (!activeDoc) return;
       return runLockedAction(async () => {
+      const resetWorkflowFlag = __pendingResetWorkflow === true;
+      if (!requireDocActionGuard(resetWorkflowFlag ? 'edit:reset' : 'edit')) return;
+
+      const editRegInput = document.getElementById('editRegNumber');
+      const editRegVal = String(editRegInput ? editRegInput.value : '')
+        .trim()
+        .replace(/\s*\/\s*/g, '/')
+        .replace(/\s+/g, ' ');
+      if (!editRegVal) {
+        alert('Nomor registrasi surat wajib diisi.');
+        if (editRegInput) editRegInput.focus();
+        return;
+      }
+      const editRegKey = normalizeRegNumberKeyClient(editRegVal);
+      const dupRegEdit = getDocs().find(
+        (d) => d.id !== activeDoc.id && normalizeRegNumberKeyClient(d.regNumber) === editRegKey
+      );
+      if (dupRegEdit) {
+        alert(`Nomor surat "${editRegVal}" sudah digunakan oleh pengajuan lain.`);
+        if (editRegInput) editRegInput.focus();
+        return;
+      }
+      if (editRegInput) editRegInput.value = editRegVal;
 
       const editContactInput = document.getElementById('editContactPerson');
       const rawEditContact = sanitizePhoneDigits(editContactInput.value).slice(0, 15);
@@ -1539,6 +1617,9 @@
       }
 
       const payload = {
+        regNumber: editRegVal,
+        letterDate: activeDoc.createdAt || formatTodayID(),
+        resetWorkflow: resetWorkflowFlag,
         type: document.getElementById('editDocType').value,
         title: editTitleVal,
         eventName: document.getElementById('editEventName').value.trim(),
@@ -1579,7 +1660,16 @@
           return;
         }
         Object.assign(activeDoc, payload);
-        if (wasRevision) {
+        if (resetWorkflowFlag) {
+          activeDoc.status = 'menunggu_sekretaris';
+          activeDoc.revisionNotes = '';
+          activeDoc.secretaryApproval = null;
+          activeDoc.pelaksanaApproval = null;
+          activeDoc.ketuaApproval = null;
+          activeDoc.pembinaApproval = null;
+          activeDoc.dispositionNote = '';
+          activeDoc.hashSha256 = '';
+        } else if (wasRevision) {
           if (!activeDoc.revisionHistory) activeDoc.revisionHistory = [];
           activeDoc.revisionHistory.push({
             note: activeDoc.revisionNotes || 'Perbaikan data formulir surat',
@@ -1597,14 +1687,18 @@
           activeDoc.ketuaApproval = null;
           activeDoc.pembinaApproval = null;
           activeDoc.dispositionNote = '';
+          activeDoc.hashSha256 = '';
         }
         saveDoc(activeDoc);
       } else {
         activeDoc = res.doc;
       }
+      __pendingResetWorkflow = false;
       closeEditModal();
 
-      if (wasRevision) {
+      if (resetWorkflowFlag) {
+        showToast('✓ Data surat diperbarui & seluruh TTD/paraf sebelumnya di-reset ke tahap awal.');
+      } else if (wasRevision) {
         showToast('✓ Berkas berhasil diperbaiki! Draf telah diperbarui dan dialihkan ke Ketua Pelaksana untuk ditandatangani ulang.');
       } else {
         showToast('✓ Perubahan data surat berhasil disimpan!');
@@ -1617,6 +1711,7 @@
     function handleDeleteCurrentDoc() {
       if (!activeDoc) return;
       return runLockedAction(async () => {
+        if (!requireDocActionGuard('delete')) return;
         if (confirm(`Hapus Berkas Surat?\n\nApakah Anda yakin ingin menghapus berkas surat "${activeDoc.regNumber}" dari sistem ValidIn?\nTindakan ini permanen dan tidak dapat dipulihkan.`)) {
           const res = await syncDeleteDoc(activeDoc.id);
           if (!res.ok) {

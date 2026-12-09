@@ -360,7 +360,7 @@
           actionBtnMarkup = `<a href="review.html?id=${encodeURIComponent(doc.id)}" class="btn btn-outline btn-sm">Buka Surat</a>`;
         }
 
-        const isDraftOrRevision = ['menunggu_sekretaris', 'menunggu_pelaksana', 'revisi', 'perlu_revisi'].includes(doc.status);
+        const isDraftOrRevision = ['menunggu_sekretaris', 'menunggu_pelaksana', 'revisi', 'perlu_revisi'].includes(doc.status) && !isDocumentExpiredClient(doc);
         const canDeleteRow = (role === 'sekretaris' || role === 'ketua_pelaksana') && isDraftOrRevision;
 
         const tr = document.createElement('tr');
@@ -380,7 +380,7 @@
             <div style="font-weight: 600; font-size: 0.84rem;">Pelaksana: ${escapeHtml(doc.submitterName)}</div>
             <div style="font-size: 0.76rem; color: var(--text-secondary);">Sekretaris: ${escapeHtml(doc.secretaryName)}</div>
           </td>
-          <td>${getStatusBadgeMarkup(doc.status)}</td>
+          <td>${getDocStatusBadgeMarkup(doc)}</td>
           <td style="font-size: 0.8rem; color: var(--text-secondary); white-space: nowrap;">${escapeHtml(doc.createdAt)}</td>
           <td style="text-align: right; white-space: nowrap;">
             <div style="display: inline-flex; gap: 6px; align-items: center; justify-content: flex-end;">
@@ -411,6 +411,13 @@
     let isDeletingDoc = false;
     async function confirmDeleteDoc(id, regNumber) {
       if (isDeletingDoc) return;
+      const targetDoc = getDocById(id);
+      const guard = guardDocumentAction(targetDoc, 'delete');
+      if (!guard.ok) {
+        alert(guard.message);
+        if (guard.tampered) logoutAccount();
+        return;
+      }
       if (confirm(`Hapus Berkas Surat?\n\nApakah Anda yakin ingin menghapus berkas surat "${regNumber}" dari arsip ValidIn? Data yang dihapus tidak dapat dipulihkan.`)) {
         isDeletingDoc = true;
         try {
