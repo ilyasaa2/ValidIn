@@ -154,6 +154,64 @@
       color: var(--text-secondary);
       line-height: 1.5;
     }
+    .template-modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.55);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 1200;
+      padding: 16px;
+    }
+    .template-modal-backdrop.open {
+      display: flex;
+    }
+    .template-modal {
+      background: var(--bg-surface);
+      border-radius: var(--radius-md);
+      width: 100%;
+      max-width: 520px;
+      box-shadow: 0 20px 40px rgba(15, 23, 42, 0.25);
+      overflow: hidden;
+    }
+    .template-modal-header {
+      padding: 16px 20px;
+      background: var(--navy-900);
+      color: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .template-modal-header h2 {
+      margin: 0;
+      font-size: 1.05rem;
+      color: #ffffff;
+    }
+    .template-modal-close {
+      background: transparent;
+      border: none;
+      color: #cbd5e1;
+      font-size: 1.3rem;
+      cursor: pointer;
+      line-height: 1;
+    }
+    .template-modal-body {
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      max-height: 75vh;
+      overflow-y: auto;
+    }
+    .template-modal-footer {
+      padding: 14px 20px;
+      border-top: 1px solid var(--border-light);
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      background: var(--bg-subtle);
+    }
   </style>
 </head>
 <body>
@@ -165,8 +223,11 @@
         <h1>Template Surat Resmi FT UNTIDAR</h1>
         <p>Pilih format surat standar Fakultas Teknik untuk mempercepat pengisian formulir pengajuan surat baru, lengkap dengan alur tanda tangan berjenjang.</p>
       </div>
-      <div>
-        <a href="submit.html" class="btn btn-primary" style="background: #ffffff; color: var(--navy-900); border-color: #ffffff; font-weight: 700;">
+      <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+        <button type="button" id="btnOpenCreateTemplate" class="btn btn-primary" style="background: #ffffff; color: var(--navy-900); border-color: #ffffff; font-weight: 700;">
+          + Buat Template Sendiri
+        </button>
+        <a href="submit.html" class="btn btn-outline" style="color: #ffffff; border-color: rgba(255,255,255,0.45);">
           + Buat Surat Kosong
         </a>
       </div>
@@ -240,27 +301,190 @@
     </div>
   </main>
 
+  <div class="template-modal-backdrop" id="createTemplateModal" role="dialog" aria-modal="true" aria-labelledby="createTemplateTitle">
+    <div class="template-modal">
+      <div class="template-modal-header">
+        <h2 id="createTemplateTitle">Buat Template Surat Sendiri</h2>
+        <button type="button" class="template-modal-close" id="btnCloseCreateTemplate" aria-label="Tutup">&times;</button>
+      </div>
+      <form id="createTemplateForm">
+        <div class="template-modal-body">
+          <div class="form-group">
+            <label class="form-label" for="tplName">Nama Template *</label>
+            <input type="text" id="tplName" class="form-input" placeholder="Misal: Peminjaman Aula Dekanat" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="tplCategory">Kategori *</label>
+            <select id="tplCategory" class="form-select" required>
+              <option value="tempat">Peminjaman Tempat / Gedung</option>
+              <option value="alat">Peminjaman Fasilitas / Alat</option>
+              <option value="kegiatan">Izin Kegiatan Mahasiswa</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="tplDocTitle">Judul Surat Default *</label>
+            <input type="text" id="tplDocTitle" class="form-input" placeholder="Misal: Surat Permohonan Peminjaman Aula FT" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="tplEventName">Nama Kegiatan Default</label>
+            <input type="text" id="tplEventName" class="form-input" placeholder="Misal: Seminar Nasional Teknologi 2026">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="tplLocation">Lokasi / Fasilitas Default</label>
+            <input type="text" id="tplLocation" class="form-input" placeholder="Misal: Aula Dekanat Fakultas Teknik">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="tplDestination">Tujuan Surat</label>
+            <input type="text" id="tplDestination" class="form-input" value="Dekan Fakultas Teknik UNTIDAR">
+          </div>
+        </div>
+        <div class="template-modal-footer">
+          <button type="button" class="btn btn-outline btn-sm" id="btnCancelCreateTemplate">Batal</button>
+          <button type="submit" class="btn btn-primary btn-sm">Simpan Template</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <footer class="portal-footer" id="masterFooter"></footer>
   <div id="toastContainer" class="toast-container"></div>
 
   <script src="js/shared.js"></script>
   <script>
+    const CUSTOM_TEMPLATES_KEY = 'validin_custom_templates_v1';
+
+    function loadCustomTemplates() {
+      try {
+        const raw = localStorage.getItem(CUSTOM_TEMPLATES_KEY);
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? parsed : [];
+      } catch (_) {
+        return [];
+      }
+    }
+
+    function saveCustomTemplates(list) {
+      localStorage.setItem(CUSTOM_TEMPLATES_KEY, JSON.stringify(list));
+    }
+
+    function getCategoryMeta(cat) {
+      if (cat === 'alat') return { label: 'Peminjaman Alat', icon: '🎙️', docType: 'Peminjaman Fasilitas / Alat' };
+      if (cat === 'kegiatan') return { label: 'Izin Kegiatan', icon: '📋', docType: 'Izin Kegiatan Mahasiswa' };
+      return { label: 'Peminjaman Tempat', icon: '🏛️', docType: 'Peminjaman Tempat / Gedung' };
+    }
+
+    function applyCategoryFilter(activeCat) {
+      const cards = document.querySelectorAll('#templateGrid .template-card');
+      cards.forEach((card) => {
+        card.style.display = (activeCat === 'all' || card.getAttribute('data-category') === activeCat) ? 'flex' : 'none';
+      });
+    }
+
+    function renderCustomTemplates() {
+      const grid = document.getElementById('templateGrid');
+      grid.querySelectorAll('.custom-template-card').forEach((el) => el.remove());
+
+      const list = loadCustomTemplates();
+      const allPill = document.querySelector('.filter-pill[data-category="all"]');
+      if (allPill) {
+        allPill.textContent = `Semua Template (${3 + list.length})`;
+      }
+
+      list.forEach((tpl) => {
+        const meta = getCategoryMeta(tpl.category);
+        const article = document.createElement('article');
+        article.className = 'template-card custom-template-card';
+        article.setAttribute('data-category', tpl.category || 'tempat');
+        article.innerHTML = `
+          <div>
+            <div class="template-card-top">
+              <div class="template-card-icon">${meta.icon}</div>
+              <span class="template-card-badge">${escapeHtml(meta.label)} &bull; Kustom</span>
+            </div>
+            <h3>${escapeHtml(tpl.name)}</h3>
+            <p>${escapeHtml(tpl.docTitle)}</p>
+          </div>
+          <div class="template-meta">
+            <span><strong>Tujuan:</strong> ${escapeHtml(tpl.destination || 'Dekan Fakultas Teknik UNTIDAR')}</span>
+            <span><strong>Lokasi/Alat:</strong> ${escapeHtml(tpl.location || '-')}</span>
+          </div>
+          <div class="template-actions">
+            <a href="submit.html?customTemplate=${encodeURIComponent(tpl.id)}" class="btn btn-primary btn-sm">Gunakan Template</a>
+            <button type="button" class="btn btn-outline btn-sm js-delete-template" data-tpl-id="${escapeHtml(tpl.id)}" style="flex: 0 0 auto; color: #dc2626; border-color: #fca5a5;">Hapus</button>
+          </div>
+        `;
+        grid.appendChild(article);
+      });
+
+      grid.querySelectorAll('.js-delete-template').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const id = btn.getAttribute('data-tpl-id');
+          const updated = loadCustomTemplates().filter((t) => t.id !== id);
+          saveCustomTemplates(updated);
+          renderCustomTemplates();
+          if (typeof showToast === 'function') showToast('Template kustom berhasil dihapus.');
+        });
+      });
+
+      const activePill = document.querySelector('.filter-pill.active');
+      applyCategoryFilter(activePill ? activePill.getAttribute('data-category') : 'all');
+    }
+
     document.addEventListener('DOMContentLoaded', async () => {
       if (typeof requireAuthOrRedirect === 'function' && !requireAuthOrRedirect()) return;
       renderHeader('template');
       renderFooter();
+      renderCustomTemplates();
 
       const pills = document.querySelectorAll('.filter-pill');
-      const cards = document.querySelectorAll('.template-card');
       pills.forEach((pill) => {
         pill.addEventListener('click', () => {
           pills.forEach((p) => p.classList.remove('active'));
           pill.classList.add('active');
-          const cat = pill.getAttribute('data-category');
-          cards.forEach((card) => {
-            card.style.display = (cat === 'all' || card.getAttribute('data-category') === cat) ? 'flex' : 'none';
-          });
+          applyCategoryFilter(pill.getAttribute('data-category'));
         });
+      });
+
+      const modal = document.getElementById('createTemplateModal');
+      const openBtn = document.getElementById('btnOpenCreateTemplate');
+      const closeBtn = document.getElementById('btnCloseCreateTemplate');
+      const cancelBtn = document.getElementById('btnCancelCreateTemplate');
+      const form = document.getElementById('createTemplateForm');
+
+      const closeModal = () => modal.classList.remove('open');
+      openBtn.addEventListener('click', () => modal.classList.add('open'));
+      closeBtn.addEventListener('click', closeModal);
+      cancelBtn.addEventListener('click', closeModal);
+      modal.addEventListener('click', (e) => {
+        if (e.target === modal) closeModal();
+      });
+
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const name = document.getElementById('tplName').value.trim();
+        const category = document.getElementById('tplCategory').value;
+        const docTitle = document.getElementById('tplDocTitle').value.trim();
+        const eventName = document.getElementById('tplEventName').value.trim();
+        const location = document.getElementById('tplLocation').value.trim();
+        const destination = document.getElementById('tplDestination').value.trim();
+        if (!name || !docTitle) return;
+
+        const list = loadCustomTemplates();
+        list.unshift({
+          id: `tpl-${Date.now()}`,
+          name,
+          category,
+          docTitle,
+          eventName,
+          location,
+          destination
+        });
+        saveCustomTemplates(list);
+        form.reset();
+        document.getElementById('tplDestination').value = 'Dekan Fakultas Teknik UNTIDAR';
+        closeModal();
+        renderCustomTemplates();
+        if (typeof showToast === 'function') showToast('Template baru berhasil disimpan!');
       });
     });
   </script>
