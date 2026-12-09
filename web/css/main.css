@@ -399,35 +399,34 @@ body {
 .inline-metric-bar {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  border-bottom: 1px solid var(--border-light);
-  background-color: var(--bg-surface);
+  gap: 14px;
+  padding: 18px 24px;
+  background-color: var(--bg-canvas);
 }
 
 .inline-metric-item {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 16px 24px;
-  background: transparent;
-  border: none;
-  border-right: 1px solid var(--border-light);
+  gap: 6px;
+  padding: 16px 18px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
   text-align: left;
   cursor: pointer;
   font-family: inherit;
-  transition: background-color 0.15s ease;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
   position: relative;
 }
 
-.inline-metric-item:last-child {
-  border-right: none;
-}
-
 .inline-metric-item:hover {
-  background-color: var(--bg-canvas);
+  background-color: #f8fafc;
+  border-color: var(--border-strong);
 }
 
 .inline-metric-item.active-filter {
-  background-color: var(--bg-canvas);
+  background-color: #f8fafc;
+  border-color: var(--navy-900);
   box-shadow: inset 0 -2px 0 0 var(--navy-900);
 }
 
@@ -1013,7 +1012,7 @@ code,
 }
 
 .data-table td {
-  padding: 11px 20px;
+  padding: 14px 20px;
   border-bottom: 1px solid var(--border-light);
   color: var(--text-primary);
   vertical-align: middle;
@@ -1021,18 +1020,18 @@ code,
 }
 
 .data-table tbody tr:hover {
-  background-color: var(--bg-canvas);
+  background-color: #f8fafc;
 }
 
 /* Badges */
 .badge-status {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 3px 10px;
-  border-radius: var(--radius-xs);
-  font-size: 0.75rem;
-  font-weight: 700;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
   letter-spacing: 0.02em;
 }
 
