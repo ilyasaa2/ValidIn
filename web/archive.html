@@ -20,101 +20,107 @@
   <style>
     .archive-tabs-bar {
       display: flex;
-      gap: 8px;
-      margin-bottom: 20px;
+      gap: 6px;
+      padding: 10px 20px;
+      border-bottom: 1px solid var(--border-light);
+      background-color: var(--bg-surface);
       overflow-x: auto;
-      padding-bottom: 4px;
     }
     .archive-tab-btn {
-      padding: 8px 16px;
-      font-size: 0.84rem;
-      font-weight: 700;
+      padding: 6px 12px;
+      font-size: 0.82rem;
+      font-weight: 600;
       border-radius: var(--radius-sm);
-      border: 1px solid var(--border-strong);
-      background: white;
+      border: 1px solid var(--border-light);
+      background: var(--bg-surface);
       color: var(--text-secondary);
       cursor: pointer;
       display: inline-flex;
       align-items: center;
-      gap: 8px;
+      gap: 6px;
       white-space: nowrap;
-      transition: all 0.15s ease;
+      transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
     }
     .archive-tab-btn:hover {
-      border-color: var(--navy-900);
+      border-color: var(--border-strong);
       color: var(--text-primary);
+      background: var(--bg-canvas);
     }
     .archive-tab-btn.active {
       background: var(--navy-900);
-      color: white;
+      color: #ffffff;
       border-color: var(--navy-900);
     }
     .archive-tab-badge {
       font-size: 0.72rem;
-      padding: 2px 7px;
-      border-radius: 10px;
-      background: rgba(0, 0, 0, 0.08);
+      font-variant-numeric: tabular-nums;
+      padding: 1px 6px;
+      border-radius: var(--radius-xs);
+      background: rgba(17, 24, 39, 0.07);
     }
     .archive-tab-btn.active .archive-tab-badge {
-      background: rgba(255, 255, 255, 0.25);
+      background: rgba(255, 255, 255, 0.22);
     }
   </style>
 </head>
 <body>
-  <header class="site-header" id="siteHeader"></header>
+  <div class="app-shell">
+    <aside class="app-sidebar" id="siteHeader" aria-label="Navigasi Ruang Kerja"></aside>
 
-  <main class="page-wrapper">
-    <div class="breadcrumbs">
-      <a href="index.html">Portal ValidIn UNTIDAR</a> &gt; <span>Arsip & Registrasi Surat</span>
-    </div>
-
-    <div class="page-header-row">
-      <div class="page-intro">
-        <h1>Arsip & Riwayat Surat Resmi UNTIDAR</h1>
-        <p>Buku register digital seluruh surat permohonan peminjaman dan izin kegiatan HIMATIF Fakultas Teknik Universitas Tidar.</p>
-      </div>
-      <div>
-        <button class="btn btn-primary" onclick="exportArchiveCsv()">
-          <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
-          Unduh Rekap CSV
-        </button>
-      </div>
-    </div>
-
-    <!-- Filter Tabs -->
-    <div class="archive-tabs-bar" id="archiveTabsContainer">
-      <!-- Populated via JS -->
-    </div>
-
-    <div class="card-panel">
-      <div class="table-filter-bar">
-        <input type="text" id="archiveSearch" class="search-input" placeholder="Cari dalam arsip dokumen (nomor, perihal, pelaksana)...">
-        <div style="font-size: 0.84rem; font-weight: 600; color: var(--text-secondary);" id="archiveCountLabel">
-          Menampilkan berkas
+    <div class="app-main" id="appMain">
+      <header class="workspace-topbar">
+        <div class="workspace-topbar-left">
+          <button type="button" id="mobileSidebarToggle" class="mobile-menu-btn" aria-label="Buka menu navigasi" aria-expanded="false">
+            <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/></svg>
+          </button>
+          <div class="workspace-title-group">
+            <h1 class="workspace-title">Arsip Surat Resmi</h1>
+            <span class="workspace-sub">Buku register digital HIMATIF Fakultas Teknik UNTIDAR</span>
+          </div>
         </div>
-      </div>
+        <div class="workspace-topbar-actions">
+          <button class="btn btn-primary btn-sm" onclick="exportArchiveCsv()">
+            <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+            Unduh Rekap CSV
+          </button>
+        </div>
+      </header>
 
-      <div style="overflow-x: auto;">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>Nomor Registrasi</th>
-              <th>Judul Dokumen & Agenda</th>
-              <th>Kategori</th>
-              <th>Status Alur</th>
-              <th>Token QR Validasi</th>
-              <th style="text-align: right;">Aksi</th>
-            </tr>
-          </thead>
-          <tbody id="archiveTableBody">
-            <!-- Populated via JS -->
-          </tbody>
-        </table>
-      </div>
+      <main class="edge-workspace-section">
+        <!-- Filter Tabs -->
+        <div class="archive-tabs-bar" id="archiveTabsContainer">
+          <!-- Populated via JS -->
+        </div>
+
+        <div class="table-filter-bar" style="padding: 12px 20px;">
+          <input type="text" id="archiveSearch" class="search-input" placeholder="Cari dalam arsip dokumen (nomor, perihal, pelaksana)...">
+          <div class="tabular-nums" style="font-size: 0.82rem; font-weight: 500; color: var(--text-secondary);" id="archiveCountLabel">
+            Menampilkan berkas
+          </div>
+        </div>
+
+        <div style="overflow-x: auto; flex: 1;">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Nomor Registrasi</th>
+                <th>Judul Dokumen &amp; Agenda</th>
+                <th>Kategori</th>
+                <th>Status Alur</th>
+                <th>Token QR Validasi</th>
+                <th style="text-align: right;">Aksi</th>
+              </tr>
+            </thead>
+            <tbody id="archiveTableBody">
+              <!-- Populated via JS -->
+            </tbody>
+          </table>
+        </div>
+      </main>
+
+      <footer class="site-footer" id="siteFooter"></footer>
     </div>
-  </main>
-
-  <footer class="site-footer" id="siteFooter"></footer>
+  </div>
 
   <script src="js/shared.js"></script>
   <script>
@@ -275,7 +281,7 @@
               ` : `
                 <a href="review.html?id=${encodeURIComponent(doc.id)}" class="btn btn-outline btn-sm">Buka</a>
               `}
-              ${doc.status === 'disetujui' ? `<a href="verify.html?token=${encodeURIComponent(doc.qrToken || '')}" class="btn btn-outline btn-sm" style="color: var(--seal-green); border-color: var(--seal-green);">Cek QR</a>` : ''}
+              ${doc.status === 'disetujui' ? `<a href="verify.html?token=${encodeURIComponent(doc.qrToken || '')}" class="btn btn-outline btn-sm">Cek QR</a>` : ''}
               ${(role === 'sekretaris' || role === 'ketua_pelaksana') && ['menunggu_sekretaris', 'menunggu_pelaksana', 'revisi', 'perlu_revisi'].includes(doc.status) && !isDocumentExpiredClient(doc) ? `
                 <button type="button" class="btn btn-outline btn-sm js-delete-doc btn-delete-inline" data-doc-id="${escapeHtml(doc.id)}" data-doc-reg="${escapeHtml(doc.regNumber)}" title="Hapus Berkas Surat" aria-label="Hapus Berkas Surat">
                   ${ICON_SVG_TRASH}

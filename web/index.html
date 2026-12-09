@@ -18,119 +18,95 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="css/main.css">
   <style>
-    .metric-tile.clickable {
-      cursor: pointer;
-      transition: all 0.15s ease;
-      position: relative;
-      text-align: left;
-      font: inherit;
-      width: 100%;
-    }
-    .metric-tile.clickable:hover {
-      transform: translateY(-2px);
-      box-shadow: var(--shadow-elevated);
-      border-color: var(--navy-900);
-    }
-    .metric-tile.active-filter {
-      border: 2px solid var(--navy-900);
-      background-color: #f8fafc;
-    }
     .action-attention-badge {
       display: inline-flex;
       align-items: center;
-      gap: 4px;
-      font-size: 0.7rem;
-      font-weight: 800;
-      color: #b45309;
-      background: #fef3c7;
-      padding: 2px 6px;
-      border-radius: 4px;
-      margin-top: 4px;
-    }
-    .role-banner-box {
-      background: linear-gradient(135deg, #1e3a8a, #0f172a);
-      color: white;
-      padding: 20px 24px;
-      border-radius: var(--radius-md);
-      margin-bottom: 24px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 16px;
-      box-shadow: var(--shadow-elevated);
+      gap: 6px;
+      font-size: 0.72rem;
+      font-weight: 600;
+      color: var(--seal-amber);
+      background: var(--seal-amber-bg);
+      border: 1px solid var(--seal-amber-border);
+      padding: 2px 8px;
+      border-radius: var(--radius-xs);
+      margin-top: 5px;
     }
   </style>
 </head>
 <body>
-  <header class="site-header" id="siteHeader"></header>
+  <div class="app-shell">
+    <aside class="app-sidebar" id="siteHeader" aria-label="Navigasi Ruang Kerja"></aside>
 
-  <main class="page-wrapper">
-    <div class="breadcrumbs">
-      <a href="index.html">Portal ValidIn UNTIDAR</a> &gt; <span id="breadRoleTitle">Dashboard</span>
-    </div>
-
-    <!-- Dynamic Officer Welcome Banner -->
-    <div class="role-banner-box">
-      <div>
-        <div style="font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; opacity: 0.8; font-weight: 700;" id="bannerOfficerSubtitle">AKUN RESMI TERHUBUNG</div>
-        <h2 style="font-size: 1.35rem; font-weight: 800; margin: 4px 0;" id="bannerOfficerName">Nama Pejabat</h2>
-        <p style="font-size: 0.86rem; opacity: 0.9; max-width: 680px;" id="bannerOfficerDuty">Deskripsi wewenang dan tugas...</p>
-      </div>
-    </div>
-
-    <!-- Role-Adapted KPI Metrics Tiles (Clickable to Filter!) -->
-    <div class="metrics-row" id="metricsRowContainer">
-      <!-- Injected dynamically via JS based on current active user -->
-    </div>
-
-    <!-- Main Table Container -->
-    <div class="card-panel">
-      <div class="table-filter-bar">
-        <input type="text" id="searchInput" class="search-input" placeholder="Cari nomor surat, agenda, atau panitia...">
-        <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
-          <select id="typeFilter" class="select-filter" aria-label="Filter Kategori Surat">
-            <option value="all">Semua Kategori Surat</option>
-            <option value="Peminjaman Tempat / Gedung">Peminjaman Gedung FT 03 / Ruang Kelas</option>
-            <option value="Peminjaman Fasilitas / Alat">Peminjaman Sound & Mikrofon</option>
-            <option value="Permohonan Izin Kegiatan">Permohonan Izin Kegiatan Resmi</option>
-          </select>
-          <select id="statusFilter" class="select-filter" aria-label="Filter Status Alur">
-            <option value="all">Semua Status Alur (5 Tahap)</option>
-            <option value="needs_my_action">★ Perlu Tindakan Saya</option>
-            <option value="menunggu_sekretaris">1. Menunggu Paraf Sekretaris</option>
-            <option value="menunggu_pelaksana">2. Menunggu Tanda Tangan Pelaksana</option>
-            <option value="menunggu_ketua">3. Menunggu Cap Ketua HIMATIF</option>
-            <option value="menunggu_pembina">4. Menunggu Disposisi Wadek FT</option>
-            <option value="disetujui">5. Telah Disahkan (QR Terbit)</option>
-            <option value="revisi">Perlu Perbaikan / Revisi</option>
-            <option value="dicabut">Izin &amp; QR Dicabut</option>
-          </select>
-          <button class="btn btn-outline btn-sm" onclick="resetFilters()">Reset Filter</button>
+    <div class="app-main" id="appMain">
+      <header class="workspace-topbar">
+        <div class="workspace-topbar-left">
+          <button type="button" id="mobileSidebarToggle" class="mobile-menu-btn" aria-label="Buka menu navigasi" aria-expanded="false">
+            <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/></svg>
+          </button>
+          <div class="workspace-title-group">
+            <h1 class="workspace-title" id="breadRoleTitle">Meja Pengesahan</h1>
+            <span class="workspace-sub tabular-nums" id="bannerOfficerName">Memuat akun...</span>
+          </div>
         </div>
-      </div>
+        <div class="workspace-topbar-actions">
+          <span class="workspace-sub" id="bannerOfficerSubtitle"></span>
+          <span id="bannerOfficerDuty" style="display: none;"></span>
+        </div>
+      </header>
 
-      <div style="overflow-x: auto;">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>Nomor & Agenda Surat</th>
-              <th>Kategori Permohonan</th>
-              <th>Penyusun & Penanggung Jawab</th>
-              <th>Status Alur Berjenjang</th>
-              <th>Tanggal</th>
-              <th style="text-align: right;">Aksi</th>
-            </tr>
-          </thead>
-          <tbody id="documentsTableBody">
-            <!-- Populated via loadDashboardData -->
-          </tbody>
-        </table>
-      </div>
+      <main class="edge-workspace-section">
+        <!-- Inline Metric Bar (4 horizontal stats separated by 1px dividers) -->
+        <div class="inline-metric-bar" id="metricsRowContainer">
+          <!-- Populated dynamically via JS -->
+        </div>
+
+        <!-- Edge-to-Edge Filter Toolbar & High-Density Table -->
+        <div class="table-filter-bar" style="padding: 12px 20px;">
+          <input type="text" id="searchInput" class="search-input" placeholder="Cari nomor surat, agenda, atau panitia...">
+          <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+            <select id="typeFilter" class="select-filter" aria-label="Filter Kategori Surat">
+              <option value="all">Semua Kategori Surat</option>
+              <option value="Peminjaman Tempat / Gedung">Peminjaman Gedung FT 03 / Ruang Kelas</option>
+              <option value="Peminjaman Fasilitas / Alat">Peminjaman Sound & Mikrofon</option>
+              <option value="Permohonan Izin Kegiatan">Permohonan Izin Kegiatan Resmi</option>
+            </select>
+            <select id="statusFilter" class="select-filter" aria-label="Filter Status Alur">
+              <option value="all">Semua Status Alur (5 Tahap)</option>
+              <option value="needs_my_action">Perlu Tindakan Saya</option>
+              <option value="menunggu_sekretaris">1. Menunggu Paraf Sekretaris</option>
+              <option value="menunggu_pelaksana">2. Menunggu Tanda Tangan Pelaksana</option>
+              <option value="menunggu_ketua">3. Menunggu Cap Ketua HIMATIF</option>
+              <option value="menunggu_pembina">4. Menunggu Disposisi Wadek FT</option>
+              <option value="disetujui">5. Telah Disahkan (QR Terbit)</option>
+              <option value="revisi">Perlu Perbaikan / Revisi</option>
+              <option value="dicabut">Izin &amp; QR Dicabut</option>
+            </select>
+            <button class="btn btn-outline btn-sm" onclick="resetFilters()">Reset Filter</button>
+          </div>
+        </div>
+
+        <div style="overflow-x: auto; flex: 1;">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Nomor &amp; Agenda Surat</th>
+                <th>Kategori Permohonan</th>
+                <th>Penyusun &amp; Penanggung Jawab</th>
+                <th>Status Alur Berjenjang</th>
+                <th>Tanggal</th>
+                <th style="text-align: right;">Aksi</th>
+              </tr>
+            </thead>
+            <tbody id="documentsTableBody">
+              <!-- Populated via loadDashboardData -->
+            </tbody>
+          </table>
+        </div>
+      </main>
+
+      <footer class="site-footer" id="siteFooter"></footer>
     </div>
-  </main>
-
-  <footer class="site-footer" id="siteFooter"></footer>
+  </div>
 
   <script src="js/shared.js"></script>
   <script>
@@ -187,7 +163,7 @@
       const profile = getUserProfileByRole(role);
 
       document.getElementById('breadRoleTitle').textContent = profile.roleLabel;
-      document.getElementById('bannerOfficerSubtitle').textContent = `AKUN RESMI: ${profile.roleLabel.toUpperCase()} • ${profile.dept}`;
+      document.getElementById('bannerOfficerSubtitle').textContent = `${profile.roleLabel} · ${profile.dept}`;
       document.getElementById('bannerOfficerName').textContent = `${profile.name} (${profile.idNum})`;
       document.getElementById('bannerOfficerDuty').textContent = profile.dutyDesc;
     }
@@ -258,28 +234,28 @@
         __lastMetricsSig = metricsSig;
         const metricsRow = document.getElementById('metricsRowContainer');
         metricsRow.innerHTML = `
-        <button type="button" class="metric-tile clickable ${activeFilterStatus === myActionStatusKey ? 'active-filter' : ''}" aria-pressed="${activeFilterStatus === myActionStatusKey}" onclick="setStatusFilter('${myActionStatusKey}')" style="border-left: 4px solid #b45309;">
-          <span class="metric-label" style="color: #b45309;">⚡ ${myActionLabel}</span>
-          <div class="metric-value" style="color: #b45309;">${myActionCount}</div>
-          <div class="metric-sub">Menunggu tindakan akun Anda</div>
+        <button type="button" class="inline-metric-item ${activeFilterStatus === myActionStatusKey ? 'active-filter' : ''}" aria-pressed="${activeFilterStatus === myActionStatusKey}" onclick="setStatusFilter('${myActionStatusKey}')">
+          <span class="metric-label" style="margin-bottom: 4px;"><span class="status-dot status-dot-amber" aria-hidden="true"></span>${myActionLabel}</span>
+          <div class="metric-value" style="font-size: 1.5rem; margin-bottom: 2px;">${myActionCount}</div>
+          <div class="metric-sub">Menunggu tindakan Anda</div>
         </button>
 
-        <button type="button" class="metric-tile clickable ${activeFilterStatus === 'all' ? 'active-filter' : ''}" aria-pressed="${activeFilterStatus === 'all'}" onclick="setStatusFilter('all')">
-          <span class="metric-label">Total Surat Masuk</span>
-          <div class="metric-value">${docs.length}</div>
+        <button type="button" class="inline-metric-item ${activeFilterStatus === 'all' ? 'active-filter' : ''}" aria-pressed="${activeFilterStatus === 'all'}" onclick="setStatusFilter('all')">
+          <span class="metric-label" style="margin-bottom: 4px;"><span class="status-dot status-dot-neutral" aria-hidden="true"></span>Total Surat Masuk</span>
+          <div class="metric-value" style="font-size: 1.5rem; margin-bottom: 2px;">${docs.length}</div>
           <div class="metric-sub">Seluruh pengajuan terdaftar</div>
         </button>
 
-        <button type="button" class="metric-tile clickable ${activeFilterStatus === 'menunggu_pembina' ? 'active-filter' : ''}" aria-pressed="${activeFilterStatus === 'menunggu_pembina'}" onclick="setStatusFilter('menunggu_pembina')">
-          <span class="metric-label">Dalam Meja Wadek FT</span>
-          <div class="metric-value" style="color: #4338ca;">${pendingPembina}</div>
+        <button type="button" class="inline-metric-item ${activeFilterStatus === 'menunggu_pembina' ? 'active-filter' : ''}" aria-pressed="${activeFilterStatus === 'menunggu_pembina'}" onclick="setStatusFilter('menunggu_pembina')">
+          <span class="metric-label" style="margin-bottom: 4px;"><span class="status-dot status-dot-neutral" aria-hidden="true"></span>Dalam Meja Wadek FT</span>
+          <div class="metric-value" style="font-size: 1.5rem; margin-bottom: 2px;">${pendingPembina}</div>
           <div class="metric-sub">Menunggu persetujuan dekanat</div>
         </button>
 
-        <button type="button" class="metric-tile clickable ${activeFilterStatus === 'disetujui' ? 'active-filter' : ''}" aria-pressed="${activeFilterStatus === 'disetujui'}" onclick="setStatusFilter('disetujui')">
-          <span class="metric-label">Telah Disahkan (QR Sah)</span>
-          <div class="metric-value" style="color: var(--seal-green);">${approved}</div>
-          <div class="metric-sub">Izin resmi aktif untuk Satpam</div>
+        <button type="button" class="inline-metric-item ${activeFilterStatus === 'disetujui' ? 'active-filter' : ''}" aria-pressed="${activeFilterStatus === 'disetujui'}" onclick="setStatusFilter('disetujui')">
+          <span class="metric-label" style="margin-bottom: 4px;"><span class="status-dot status-dot-green" aria-hidden="true"></span>Telah Disahkan (QR Sah)</span>
+          <div class="metric-value" style="font-size: 1.5rem; margin-bottom: 2px;">${approved}</div>
+          <div class="metric-sub">Izin aktif untuk Satpam</div>
         </button>
       `;
       }
@@ -344,18 +320,18 @@
           actionBtnMarkup = `<a href="review.html?id=${encodeURIComponent(doc.id)}&action=edit" class="btn btn-warning btn-sm">${ICON_SVG_EDIT} Perbaiki Surat &rarr;</a>`;
         } else if (role === 'sekretaris' && doc.status === 'menunggu_sekretaris') {
           isNeedsMyAction = true;
-          actionBtnMarkup = `<a href="review.html?id=${encodeURIComponent(doc.id)}" class="btn btn-primary btn-sm" style="background: #0284c7; border-color: #0284c7;">Paraf Draf &rarr;</a>`;
+          actionBtnMarkup = `<a href="review.html?id=${encodeURIComponent(doc.id)}" class="btn btn-primary btn-sm">Paraf Draf &rarr;</a>`;
         } else if (role === 'ketua_pelaksana' && doc.status === 'menunggu_pelaksana') {
           isNeedsMyAction = true;
-          actionBtnMarkup = `<a href="review.html?id=${encodeURIComponent(doc.id)}" class="btn btn-primary btn-sm" style="background: #2563eb; border-color: #2563eb;">Tandatangani &rarr;</a>`;
+          actionBtnMarkup = `<a href="review.html?id=${encodeURIComponent(doc.id)}" class="btn btn-primary btn-sm">Tandatangani &rarr;</a>`;
         } else if (role === 'ketua_himatif' && doc.status === 'menunggu_ketua') {
           isNeedsMyAction = true;
-          actionBtnMarkup = `<a href="review.html?id=${encodeURIComponent(doc.id)}" class="btn btn-primary btn-sm" style="background: #1d4ed8; border-color: #1d4ed8;">Bubuhi Cap HIMATIF &rarr;</a>`;
+          actionBtnMarkup = `<a href="review.html?id=${encodeURIComponent(doc.id)}" class="btn btn-primary btn-sm">Bubuhi Cap HIMATIF &rarr;</a>`;
         } else if (role === 'wadek' && doc.status === 'menunggu_pembina') {
           isNeedsMyAction = true;
-          actionBtnMarkup = `<a href="review.html?id=${encodeURIComponent(doc.id)}" class="btn btn-success btn-sm">Beri Disposisi & QR &rarr;</a>`;
+          actionBtnMarkup = `<a href="review.html?id=${encodeURIComponent(doc.id)}" class="btn btn-primary btn-sm">Beri Disposisi &amp; QR &rarr;</a>`;
         } else if (doc.status === 'disetujui') {
-          actionBtnMarkup = `<a href="review.html?id=${encodeURIComponent(doc.id)}" class="btn btn-outline btn-sm" style="border-color: var(--seal-green); color: var(--seal-green);">Lihat Surat Sah & QR</a>`;
+          actionBtnMarkup = `<a href="review.html?id=${encodeURIComponent(doc.id)}" class="btn btn-outline btn-sm">Lihat Surat Sah &amp; QR</a>`;
         } else {
           actionBtnMarkup = `<a href="review.html?id=${encodeURIComponent(doc.id)}" class="btn btn-outline btn-sm">Buka Surat</a>`;
         }
@@ -365,15 +341,15 @@
 
         const tr = document.createElement('tr');
         if (isNeedsMyAction) {
-          tr.style.backgroundColor = doc.status === 'revisi' ? '#fffbeb' : '#f0f9ff';
+          tr.style.backgroundColor = '#fafafa';
         }
 
         tr.innerHTML = `
           <td>
-            <div style="font-family: var(--font-mono); font-size: 0.74rem; color: var(--text-secondary);">${escapeHtml(doc.regNumber)}</div>
-            <a href="review.html?id=${encodeURIComponent(doc.id)}" style="font-weight: 700; color: var(--text-primary); text-decoration: none; font-size: 0.92rem;">${escapeHtml(doc.title)}</a>
-            <div style="font-size: 0.78rem; color: var(--blue-600); font-weight: 600;">${escapeHtml(doc.eventName)}</div>
-            ${doc.status === 'revisi' ? `<div class="action-attention-badge" style="background: #fffbeb; color: #b45309; border: 1px solid #fde68a;">⚠️ Perlu Perbaikan: ${escapeHtml(doc.revisionNotes || 'Harap periksa rincian permohonan')}</div>` : (isNeedsMyAction ? `<div class="action-attention-badge">★ Menunggu Tindakan Akun Anda</div>` : '')}
+            <div class="tabular-nums" style="font-family: var(--font-mono); font-size: 0.74rem; color: var(--text-tertiary);">${escapeHtml(doc.regNumber)}</div>
+            <a href="review.html?id=${encodeURIComponent(doc.id)}" style="font-weight: 600; color: var(--text-primary); text-decoration: none; font-size: 0.92rem;">${escapeHtml(doc.title)}</a>
+            <div style="font-size: 0.78rem; color: var(--text-secondary); font-weight: 500;">${escapeHtml(doc.eventName)}</div>
+            ${doc.status === 'revisi' ? `<div class="action-attention-badge"><span class="status-dot status-dot-red" aria-hidden="true"></span>Perlu Perbaikan: ${escapeHtml(doc.revisionNotes || 'Harap periksa rincian permohonan')}</div>` : (isNeedsMyAction ? `<div class="action-attention-badge"><span class="status-dot status-dot-amber" aria-hidden="true"></span>Menunggu Tindakan Akun Anda</div>` : '')}
           </td>
           <td><span class="badge-status badge-type">${escapeHtml(doc.type)}</span></td>
           <td>

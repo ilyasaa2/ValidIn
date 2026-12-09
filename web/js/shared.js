@@ -1863,132 +1863,141 @@ function handleCrossTabDocsChange() {
     setCurrentRole(authUser.role);
   }
 
-  if (guestMode) {
+  if (guestMode || activePage === 'verify') {
+    const isAuthedVerify = !guestMode && Boolean(authUser);
+    const verifyRole = normalizeRoleKey((authUser && authUser.role) || getCurrentRole());
+    const homeHref = verifyRole === 'admin' ? 'admin.html' : 'index.html';
     headerElem.innerHTML = `
-      <div class="gov-ribbon">
-        <div>SISTEM PENGESAHAN SURAT KEGIATAN & PEMINJAMAN <strong>UNIVERSITAS TIDAR (UNTIDAR)</strong></div>
-        <div style="font-family: var(--font-mono); font-size: 0.7rem;">MODE VERIFIKASI PUBLIK (TANPA LOGIN)</div>
-      </div>
-      <div class="header-container">
-        <a href="verify.html" class="header-brand">
-          <img src="assets/img/logo_untidar.png" alt="Logo UNTIDAR" decoding="async" style="width: 34px; height: 34px; object-fit: contain;">
+      <div class="public-topbar-inner">
+        <a href="verify.html" class="sidebar-brand-link">
+          <img src="assets/img/logo_untidar.png" alt="Logo UNTIDAR" decoding="async" style="width: 30px; height: 30px; object-fit: contain;">
           <div class="brand-text">
-            <span class="brand-title">ValidIn UNTIDAR</span>
-            <span class="brand-subtitle">Verifikasi QR Surat Publik</span>
+            <span class="brand-title" style="font-size: 0.98rem; font-weight: 700;">ValidIn UNTIDAR</span>
+            <span class="brand-subtitle">Portal Verifikasi QR Publik · Fakultas Teknik</span>
           </div>
         </a>
-
-        <nav class="header-nav">
-          <a href="verify.html" class="nav-link active">Pindai / Cek QR Publik</a>
-        </nav>
-
         <div class="header-actions">
-          <a href="login.html" class="btn btn-primary btn-sm">Masuk ke Portal</a>
+          ${isAuthedVerify ? `
+            <a href="${homeHref}" class="btn btn-outline btn-sm">Kembali ke Ruang Kerja</a>
+            <button type="button" id="headerLogoutBtn" class="btn btn-outline btn-sm" onclick="logoutAccount()">Keluar</button>
+          ` : `
+            <a href="login.html" class="btn btn-primary btn-sm">Masuk ke Portal</a>
+          `}
         </div>
       </div>
     `;
     installImageFallbacks();
     installNetworkStatusListeners();
+    if (isAuthedVerify) installSessionIdleMonitor();
     return;
   }
 
   const currentRole = getCurrentRole();
   const profile = getUserProfileByRole(currentRole);
+  const canCreateLetter = currentRole === 'sekretaris' || currentRole === 'ketua_pelaksana';
 
-  // Nav items per role
-  let navItems = '';
-  if (currentRole === 'sekretaris') {
-    navItems = `
-      <a href="index.html" class="nav-link ${activePage === 'dashboard' ? 'active' : ''}">Draf & Surat Panitia</a>
-      <a href="submit.html" class="nav-link ${activePage === 'submit' ? 'active' : ''}">+ Buat Surat Baru</a>
-      <a href="archive.html" class="nav-link ${activePage === 'archive' ? 'active' : ''}">Arsip Surat</a>
-      <a href="profile.html" class="nav-link ${activePage === 'profile' ? 'active' : ''}">Profil & Paraf</a>
-      <a href="verify.html" class="nav-link ${activePage === 'verify' ? 'active' : ''}">Cek QR Validasi</a>
-    `;
-  } else if (currentRole === 'ketua_pelaksana') {
-    navItems = `
-      <a href="index.html" class="nav-link ${activePage === 'dashboard' ? 'active' : ''}">Persetujuan Pelaksana</a>
-      <a href="archive.html" class="nav-link ${activePage === 'archive' ? 'active' : ''}">Arsip Surat Panitia</a>
-      <a href="profile.html" class="nav-link ${activePage === 'profile' ? 'active' : ''}">Profil & Cap Panitia</a>
-      <a href="verify.html" class="nav-link ${activePage === 'verify' ? 'active' : ''}">Cek QR Validasi</a>
-    `;
-  } else if (currentRole === 'ketua_himatif') {
-    navItems = `
-      <a href="index.html" class="nav-link ${activePage === 'dashboard' ? 'active' : ''}">Antrean Surat HIMATIF</a>
-      <a href="archive.html" class="nav-link ${activePage === 'archive' ? 'active' : ''}">Arsip Surat Ormawa</a>
-      <a href="profile.html" class="nav-link ${activePage === 'profile' ? 'active' : ''}">Profil & Cap HIMATIF</a>
-      <a href="verify.html" class="nav-link ${activePage === 'verify' ? 'active' : ''}">Cek QR Validasi</a>
-    `;
-  } else if (currentRole === 'wadek') {
-    navItems = `
-      <a href="index.html" class="nav-link ${activePage === 'dashboard' ? 'active' : ''}">Meja Disposisi Wadek FT</a>
-      <a href="archive.html" class="nav-link ${activePage === 'archive' ? 'active' : ''}">Arsip Fakultas Teknik</a>
-      <a href="profile.html" class="nav-link ${activePage === 'profile' ? 'active' : ''}">Segel &amp; Otoritas Wadek FT</a>
-      <a href="verify.html" class="nav-link ${activePage === 'verify' ? 'active' : ''}">Cek QR Validasi</a>
-    `;
-  } else if (currentRole === 'satpam') {
-    navItems = `
-      <a href="verify.html" class="nav-link ${activePage === 'verify' ? 'active' : ''}">Pindai QR Satpam</a>
-      <a href="index.html" class="nav-link ${activePage === 'dashboard' ? 'active' : ''}">Daftar Izin Disahkan</a>
-      <a href="archive.html" class="nav-link ${activePage === 'archive' ? 'active' : ''}">Buku Tamu / Register</a>
-      <a href="profile.html" class="nav-link ${activePage === 'profile' ? 'active' : ''}">Profil Petugas</a>
-    `;
-  } else if (currentRole === 'admin') {
-    navItems = `
-      <a href="admin.html" class="nav-link ${activePage === 'admin' ? 'active' : ''}">Manajemen Akun</a>
-      <a href="index.html" class="nav-link ${activePage === 'dashboard' ? 'active' : ''}">Pantau Surat</a>
-      <a href="archive.html" class="nav-link ${activePage === 'archive' ? 'active' : ''}">Arsip Surat</a>
-      <a href="verify.html" class="nav-link ${activePage === 'verify' ? 'active' : ''}">Cek QR Validasi</a>
-      <a href="profile.html" class="nav-link ${activePage === 'profile' ? 'active' : ''}">Profil Admin</a>
-    `;
-  }
+  const iconInbox = '<svg fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3 12l2-7h14l2 7M3 12v6a2 2 0 002 2h14a2 2 0 002-2v-6M3 12h6l2 3h2l2-3h6"/></svg>';
+  const iconArchive = '<svg fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8m-9 4h4"/></svg>';
+  const iconProfile = '<svg fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>';
+  const iconQr = '<svg fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4h6v6H4V4zm10 0h6v6h-6V4zM4 14h6v6H4v-6zm10 3h3m3-3v6m-6-6h.01"/></svg>';
+  const iconUsers = '<svg fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/></svg>';
+
+  const navItems = `
+    <div class="sidebar-nav-label">Ruang Kerja</div>
+    ${currentRole === 'admin' ? `
+      <a href="admin.html" class="sidebar-nav-item ${activePage === 'admin' ? 'active' : ''}">${iconUsers}<span>Manajemen Akun</span></a>
+    ` : ''}
+    <a href="index.html" class="sidebar-nav-item ${activePage === 'dashboard' ? 'active' : ''}">${iconInbox}<span>Meja Pengesahan</span></a>
+    <a href="archive.html" class="sidebar-nav-item ${activePage === 'archive' ? 'active' : ''}">${iconArchive}<span>Arsip Surat</span></a>
+    <a href="profile.html" class="sidebar-nav-item ${activePage === 'profile' ? 'active' : ''}">${iconProfile}<span>Profil &amp; Otoritas TTD</span></a>
+    <a href="verify.html" class="sidebar-nav-item">${iconQr}<span>Portal Cek QR</span></a>
+  `;
 
   headerElem.innerHTML = `
-    <div class="gov-ribbon">
-      <div>SISTEM PENGESAHAN SURAT KEGIATAN & PEMINJAMAN <strong>UNIVERSITAS TIDAR (UNTIDAR)</strong></div>
-      <div style="font-family: var(--font-mono); font-size: 0.7rem;">HIMATIF &bull; FAKULTAS TEKNIK</div>
-    </div>
-    <div class="header-container">
-      <a href="${currentRole === 'admin' ? 'admin.html' : 'index.html'}" class="header-brand">
-        <img src="assets/img/logo_untidar.png" alt="Logo UNTIDAR" decoding="async" style="width: 34px; height: 34px; object-fit: contain;">
+    <div class="sidebar-brand-bar">
+      <a href="${currentRole === 'admin' ? 'admin.html' : 'index.html'}" class="sidebar-brand-link">
+        <img src="assets/img/logo_untidar.png" alt="Logo UNTIDAR" decoding="async">
         <div class="brand-text">
-          <span class="brand-title">ValidIn UNTIDAR</span>
-          <span class="brand-subtitle">${escapeHtml(profile.roleLabel)}</span>
+          <span class="brand-title" style="font-size: 0.94rem; font-weight: 700;">ValidIn UNTIDAR</span>
+          <span class="brand-subtitle" style="font-size: 0.68rem;">Fakultas Teknik · HIMATIF</span>
         </div>
       </a>
+      <button type="button" id="mobileSidebarClose" class="sidebar-close-btn" aria-label="Tutup menu navigasi">
+        <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+      </button>
+    </div>
 
-      <nav class="header-nav">
-        ${navItems}
-      </nav>
-
-      <div class="header-actions">
-        <div class="user-menu-wrap" id="headerAccountMenuWrap">
-          <button type="button" id="headerAccountToggle" class="user-account-chip" aria-haspopup="menu" aria-expanded="false" title="Menu Akun &amp; Keluar">
+    <div class="sidebar-switcher-section">
+      <div class="workspace-switcher-wrap" id="headerAccountMenuWrap">
+        <button type="button" id="headerAccountToggle" class="workspace-switcher-btn" aria-haspopup="menu" aria-expanded="false" title="Switcher Peran &amp; Akun">
+          <div class="workspace-switcher-left">
             <div class="user-chip-avatar">${escapeHtml(profile.initials)}</div>
             <div class="user-chip-meta">
-              <div class="user-chip-name">${escapeHtml(profile.name)}</div>
-              <div class="user-chip-role">${escapeHtml(profile.roleLabel)}</div>
+              <div class="user-chip-name" style="font-size: 0.8rem; font-weight: 600; max-width: 145px; overflow: hidden; text-overflow: ellipsis;">${escapeHtml(profile.name)}</div>
+              <div class="user-chip-role" style="font-size: 0.7rem; font-weight: 500;">${escapeHtml(profile.roleLabel)}</div>
             </div>
-            <span class="user-chip-caret" aria-hidden="true">
-              <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
-            </span>
-          </button>
-          <div id="headerAccountDropdown" class="user-dropdown-menu" role="menu" aria-labelledby="headerAccountToggle">
-            <div class="user-dropdown-header">
-              <div class="user-dropdown-name">${escapeHtml(profile.name)}</div>
-              <div class="user-dropdown-meta">${escapeHtml(profile.roleLabel)} &bull; ${escapeHtml(profile.idNum)}</div>
-            </div>
-            <a href="profile.html" class="user-dropdown-item" role="menuitem">Profil &amp; Otoritas Akun</a>
-            ${currentRole === 'admin' ? '<a href="admin.html" class="user-dropdown-item" role="menuitem">Panel Manajemen Akun</a>' : ''}
-            <div class="user-dropdown-divider"></div>
-            <button type="button" id="headerLogoutBtn" class="user-dropdown-item danger" role="menuitem">
-              Keluar / Ganti Akun
-            </button>
           </div>
+          <span class="user-chip-caret" aria-hidden="true">
+            <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+          </span>
+        </button>
+
+        <div id="headerAccountDropdown" class="workspace-switcher-menu" role="menu" aria-labelledby="headerAccountToggle">
+          <div class="user-dropdown-header">
+            <div class="user-dropdown-name">${escapeHtml(profile.name)}</div>
+            <div class="user-dropdown-meta tabular-nums">${escapeHtml(profile.roleLabel)} &middot; ${escapeHtml(profile.idNum)}</div>
+          </div>
+          <a href="profile.html" class="user-dropdown-item" role="menuitem">Profil &amp; Otoritas TTD</a>
+          ${currentRole === 'admin' ? '<a href="admin.html" class="user-dropdown-item" role="menuitem">Manajemen Akun</a>' : ''}
+          <div class="user-dropdown-divider"></div>
+          <button type="button" id="headerLogoutBtn" class="user-dropdown-item danger" role="menuitem">
+            Keluar / Ganti Akun
+          </button>
         </div>
       </div>
     </div>
+
+    ${canCreateLetter ? `
+      <div class="sidebar-cta-wrap">
+        <a href="submit.html" class="sidebar-cta-btn ${activePage === 'submit' ? 'active' : ''}">
+          <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+          <span>Buat Pengajuan Surat</span>
+        </a>
+      </div>
+    ` : ''}
+
+    <nav class="sidebar-nav" aria-label="Menu Sidebar Utama">
+      ${navItems}
+    </nav>
+
+    <div class="sidebar-footer-note">
+      Universitas Tidar · Magelang<br>
+      <span class="tabular-nums">Portal Dokumen Digital v0.4</span>
+    </div>
   `;
+
+  // Slide-over mobile drawer backdrop & controls
+  let backdrop = document.getElementById('sidebarBackdrop');
+  if (!backdrop && typeof document !== 'undefined' && document.body) {
+    backdrop = document.createElement('div');
+    backdrop.id = 'sidebarBackdrop';
+    backdrop.className = 'sidebar-backdrop';
+    document.body.appendChild(backdrop);
+  }
+  const setDrawerOpen = (open) => {
+    headerElem.classList.toggle('drawer-open', open);
+    if (backdrop) backdrop.classList.toggle('open', open);
+    const toggleBtn = document.getElementById('mobileSidebarToggle');
+    if (toggleBtn) toggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  };
+  const mobileToggle = document.getElementById('mobileSidebarToggle');
+  const mobileClose = document.getElementById('mobileSidebarClose');
+  if (mobileToggle) mobileToggle.onclick = () => setDrawerOpen(!headerElem.classList.contains('drawer-open'));
+  if (mobileClose) mobileClose.onclick = () => setDrawerOpen(false);
+  if (backdrop) backdrop.onclick = () => setDrawerOpen(false);
+  headerElem.querySelectorAll('.sidebar-nav-item, .sidebar-cta-btn').forEach((link) => {
+    link.addEventListener('click', () => setDrawerOpen(false));
+  });
 
   const menuWrap = document.getElementById('headerAccountMenuWrap');
   const menuToggle = document.getElementById('headerAccountToggle');
@@ -2017,6 +2026,12 @@ function handleCrossTabDocsChange() {
             activeWrap.classList.remove('open');
             activeToggle.setAttribute('aria-expanded', 'false');
           }
+          const sb = document.getElementById('siteHeader');
+          const bd = document.getElementById('sidebarBackdrop');
+          if (sb && sb.classList.contains('drawer-open')) {
+            sb.classList.remove('drawer-open');
+            if (bd) bd.classList.remove('open');
+          }
         }
       });
     }
@@ -2044,8 +2059,11 @@ function setNetworkBanner(visible, message, onRetry) {
     banner.className = 'network-status-banner';
     banner.setAttribute('role', 'status');
     banner.setAttribute('aria-live', 'polite');
+    const appMain = document.getElementById('appMain') || document.querySelector('.app-main');
     const headerElem = document.getElementById('siteHeader') || document.getElementById('mainHeader');
-    if (headerElem && headerElem.parentNode) {
+    if (appMain) {
+      appMain.insertBefore(banner, appMain.firstChild);
+    } else if (headerElem && headerElem.parentNode) {
       headerElem.insertAdjacentElement('afterend', banner);
     } else {
       document.body.insertBefore(banner, document.body.firstChild);
@@ -2062,8 +2080,11 @@ function setNetworkBanner(visible, message, onRetry) {
   }
   const msg = message || 'Koneksi internet terputus. Menampilkan data cache lokal.';
   banner.innerHTML = `
-    <span>⚠️ ${escapeHtml(msg)}</span>
-    ${__activeNetworkRetryFn ? '<button type="button" id="btnBannerRetrySync" class="btn-retry-banner">↻ Coba Lagi</button>' : ''}
+    <span style="display: inline-flex; align-items: center; gap: 6px;">
+      <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v4m0 4h.01M10.29 3.86l-7.4 12.82A1.5 1.5 0 004.19 19h15.62a1.5 1.5 0 001.3-2.32l-7.4-12.82a1.5 1.5 0 00-2.42 0z"/></svg>
+      <span>${escapeHtml(msg)}</span>
+    </span>
+    ${__activeNetworkRetryFn ? '<button type="button" id="btnBannerRetrySync" class="btn-retry-banner">Coba Lagi</button>' : ''}
   `;
   banner.classList.add('visible');
   const retryBtn = document.getElementById('btnBannerRetrySync');
@@ -2076,7 +2097,7 @@ function setNetworkBanner(visible, message, onRetry) {
       } finally {
         if (retryBtn && retryBtn.isConnected) {
           retryBtn.disabled = false;
-          retryBtn.textContent = '↻ Coba Lagi';
+          retryBtn.textContent = 'Coba Lagi';
         }
       }
     };
@@ -2187,27 +2208,27 @@ function showToast(message, variant = 'info') {
 function getStatusBadgeMarkup(status) {
   switch (status) {
     case 'menunggu_sekretaris':
-      return `<span class="badge-status badge-pending" style="color: #0284c7; background: #f0f9ff; border-color: #bae6fd;">Menunggu Paraf Sekretaris</span>`;
+      return `<span class="badge-status badge-pending"><span class="status-dot status-dot-amber" aria-hidden="true"></span>Menunggu Paraf Sekretaris</span>`;
     case 'menunggu_pelaksana':
-      return `<span class="badge-status badge-pending" style="color: #2563eb; background: #eff6ff; border-color: #bfdbfe;">Menunggu Tanda Tangan Pelaksana</span>`;
+      return `<span class="badge-status badge-pending"><span class="status-dot status-dot-amber" aria-hidden="true"></span>Menunggu Tanda Tangan Pelaksana</span>`;
     case 'menunggu_ketua':
-      return `<span class="badge-status badge-pending">Menunggu Ketua HIMATIF</span>`;
+      return `<span class="badge-status badge-pending"><span class="status-dot status-dot-amber" aria-hidden="true"></span>Menunggu Ketua HIMATIF</span>`;
     case 'menunggu_pembina':
-      return `<span class="badge-status badge-pending" style="color: #4338ca; background: #e0e7ff; border-color: #c7d2fe;">Menunggu Disposisi Wadek FT</span>`;
+      return `<span class="badge-status badge-pending"><span class="status-dot status-dot-amber" aria-hidden="true"></span>Menunggu Disposisi Wadek FT</span>`;
     case 'disetujui':
-      return `<span class="badge-status badge-approved">Telah Disahkan (QR Terbit)</span>`;
+      return `<span class="badge-status badge-approved"><span class="status-dot status-dot-green" aria-hidden="true"></span>Telah Disahkan (QR Terbit)</span>`;
     case 'dicabut':
-      return `<span class="badge-status badge-revision" style="background: #fef2f2; color: #991b1b; border-color: #fecaca;">Izin &amp; QR Dicabut</span>`;
+      return `<span class="badge-status badge-revision"><span class="status-dot status-dot-red" aria-hidden="true"></span>Izin &amp; QR Dicabut</span>`;
     case 'revisi':
-      return `<span class="badge-status badge-revision">Perlu Perbaikan / Revisi</span>`;
+      return `<span class="badge-status badge-revision"><span class="status-dot status-dot-red" aria-hidden="true"></span>Perlu Perbaikan / Revisi</span>`;
     default:
-      return `<span class="badge-status badge-type">${escapeHtml(status)}</span>`;
+      return `<span class="badge-status badge-type"><span class="status-dot status-dot-neutral" aria-hidden="true"></span>${escapeHtml(status)}</span>`;
   }
 }
 
 function getDocStatusBadgeMarkup(doc) {
   if (isDocumentExpiredClient(doc)) {
-    return `<span class="badge-status badge-revision" style="background: #fffbeb; color: #b45309; border-color: #fde68a;">Kedaluwarsa (Acara Berlalu)</span>`;
+    return `<span class="badge-status badge-pending"><span class="status-dot status-dot-amber" aria-hidden="true"></span>Kedaluwarsa (Acara Berlalu)</span>`;
   }
   return getStatusBadgeMarkup(doc && doc.status);
 }
