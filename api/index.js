@@ -250,8 +250,13 @@ function createDefaultStore() {
 async function kvGet(key) {
   const kv = getKvConfig();
   if (!kv) return null;
-  const res = await fetch(`${kv.url}/get/${encodeURIComponent(key)}`, {
-    headers: { Authorization: `Bearer ${kv.token}` }
+  const res = await fetch(kv.url, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${kv.token}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify(['GET', key])
   });
   if (!res.ok) return null;
   const body = await res.json();
@@ -262,13 +267,13 @@ async function kvGet(key) {
 async function kvSet(key, value) {
   const kv = getKvConfig();
   if (!kv) return false;
-  const res = await fetch(`${kv.url}/set/${encodeURIComponent(key)}`, {
+  const res = await fetch(kv.url, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${kv.token}`,
       'Content-Type': 'application/json'
     },
-    body: JSON.stringify(JSON.stringify(value))
+    body: JSON.stringify(['SET', key, JSON.stringify(value)])
   });
   return res.ok;
 }
@@ -276,9 +281,13 @@ async function kvSet(key, value) {
 async function kvDelete(key) {
   const kv = getKvConfig();
   if (!kv) return false;
-  const res = await fetch(`${kv.url}/del/${encodeURIComponent(key)}`, {
+  const res = await fetch(kv.url, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${kv.token}` }
+    headers: {
+      Authorization: `Bearer ${kv.token}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify(['DEL', key])
   });
   return res.ok;
 }
@@ -351,8 +360,6 @@ function pruneExpiredLoginFailures(now = Date.now()) {
 }
 
 async function loadStore() {
-  if (memoryStore) return memoryStore;
-
   const kv = getKvConfig();
   if (kv) {
     try {
@@ -369,7 +376,16 @@ async function loadStore() {
         };
         return memoryStore;
       }
-    } catch (_) {}
+      // Boot pertama kali pada KV/Redis kosong: seed & simpan supaya semua instance berbagi data yang sama
+      const seeded = createDefaultStore();
+      await kvSet('validin:store:v2', seeded);
+      memoryStore = seeded;
+      return memoryStore;
+    } catch (_) {
+      if (memoryStore) return memoryStore;
+    }
+  } else if (memoryStore) {
+    return memoryStore;
   }
 
   try {

@@ -971,7 +971,16 @@
       btn.disabled = false;
       btn.textContent = 'Simpan & Daftarkan Surat Resmi →';
 
-      showToast('Surat permohonan dan berkas PDF berhasil didaftarkan!');
+      if (syncedDoc && syncedDoc._syncError) {
+        alert(syncedDoc.message || 'Gagal mendaftarkan surat ke server.');
+        return;
+      }
+
+      if (syncedDoc && syncedDoc._localOnly) {
+        showToast('Tersimpan di perangkat lokal saja (server belum terjangkau — perangkat lain belum dapat melihat).');
+      } else {
+        showToast('Surat permohonan dan berkas PDF berhasil didaftarkan ke server!');
+      }
       setTimeout(() => {
         window.location.href = `review.html?id=${encodeURIComponent(syncedDoc.id)}`;
       }, 450);

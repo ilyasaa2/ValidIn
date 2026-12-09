@@ -484,9 +484,9 @@ async function apiRequestDetailed(path, options = {}, timeoutMs = 4000) {
   }
 }
 
-async function apiRequest(path, options = {}) {
+async function apiRequest(path, options = {}, timeoutMs = 10000) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 2500);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   const token = getAuthToken();
   try {
     const res = await fetch(`${API_BASE_URL}${path}`, {
@@ -739,20 +739,31 @@ async function syncDocsFromApi(onUpdated) {
 }
 
 async function syncSubmitDoc(newDoc) {
-  const json = await apiRequest('/documents', {
-    method: 'POST',
-    body: JSON.stringify(newDoc)
-  });
+  const res = await apiRequestDetailed(
+    '/documents',
+    {
+      method: 'POST',
+      body: JSON.stringify(newDoc)
+    },
+    30000
+  );
   const localClean = { ...newDoc };
   delete localClean.attachmentBase64;
-  if (json && json.data) {
-    const merged = { ...localClean, ...json.data };
-    delete merged.attachmentBase64;
-    saveDocOrPrepend(merged, localClean.id);
-    return merged;
+  if (!res.networkError) {
+    if (res.ok && res.data && res.data.data) {
+      const merged = { ...localClean, ...res.data.data };
+      delete merged.attachmentBase64;
+      saveDocOrPrepend(merged, localClean.id);
+      return merged;
+    }
+    return {
+      _syncError: true,
+      status: res.status,
+      message: (res.data && res.data.message) || 'Pengajuan ditolak oleh server.'
+    };
   }
   saveDocOrPrepend(localClean, localClean.id);
-  return localClean;
+  return { ...localClean, _localOnly: true };
 }
 
 function saveDocOrPrepend(serverDoc, tempId) {
@@ -788,10 +799,14 @@ async function syncRejectDoc(docId, role, reason) {
 }
 
 async function syncUpdateDoc(docId, payload) {
-  const json = await apiRequest(`/documents/${encodeURIComponent(docId)}`, {
-    method: 'PUT',
-    body: JSON.stringify(payload)
-  });
+  const json = await apiRequest(
+    `/documents/${encodeURIComponent(docId)}`,
+    {
+      method: 'PUT',
+      body: JSON.stringify(payload)
+    },
+    30000
+  );
   if (json && json.data) {
     saveDoc(json.data);
     return json.data;
