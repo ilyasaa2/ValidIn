@@ -10,6 +10,7 @@
     "build": "echo Static web and Vercel serverless API ready"
   },
   "dependencies": {
-    "express": "^4.19.2"
+    "express": "^4.19.2",
+    "ioredis": "^6.1.1"
   }
 }

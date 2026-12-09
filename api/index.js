@@ -46,6 +46,34 @@ function getKvConfig() {
   return null;
 }
 
+function getRedisUrl() {
+  return String(
+    process.env.REDIS_URL ||
+    process.env.STORAGE_REDIS_URL ||
+    process.env.KV_URL ||
+    ''
+  ).trim();
+}
+
+function hasRemoteKv() {
+  return Boolean(getKvConfig() || getRedisUrl());
+}
+
+let redisClient = null;
+function getRedisClient() {
+  const url = getRedisUrl();
+  if (!url) return null;
+  if (redisClient) return redisClient;
+  const Redis = require('ioredis');
+  redisClient = new Redis(url, {
+    maxRetriesPerRequest: 2,
+    connectTimeout: 5000,
+    enableReadyCheck: false
+  });
+  redisClient.on('error', () => {});
+  return redisClient;
+}
+
 function hashPassword(password, salt = 'validin_ft_2026') {
   return crypto.scryptSync(String(password), salt, 32).toString('hex');
 }
@@ -249,47 +277,63 @@ function createDefaultStore() {
 
 async function kvGet(key) {
   const kv = getKvConfig();
-  if (!kv) return null;
-  const res = await fetch(kv.url, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${kv.token}`,
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify(['GET', key])
-  });
-  if (!res.ok) return null;
-  const body = await res.json();
-  if (!body || body.result == null) return null;
-  return typeof body.result === 'string' ? JSON.parse(body.result) : body.result;
+  if (kv) {
+    const res = await fetch(kv.url, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${kv.token}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(['GET', key])
+    });
+    if (!res.ok) return null;
+    const body = await res.json();
+    if (!body || body.result == null) return null;
+    return typeof body.result === 'string' ? JSON.parse(body.result) : body.result;
+  }
+  const client = getRedisClient();
+  if (!client) return null;
+  const raw = await client.get(key);
+  if (raw == null) return null;
+  return JSON.parse(raw);
 }
 
 async function kvSet(key, value) {
   const kv = getKvConfig();
-  if (!kv) return false;
-  const res = await fetch(kv.url, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${kv.token}`,
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify(['SET', key, JSON.stringify(value)])
-  });
-  return res.ok;
+  if (kv) {
+    const res = await fetch(kv.url, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${kv.token}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(['SET', key, JSON.stringify(value)])
+    });
+    return res.ok;
+  }
+  const client = getRedisClient();
+  if (!client) return false;
+  await client.set(key, JSON.stringify(value));
+  return true;
 }
 
 async function kvDelete(key) {
   const kv = getKvConfig();
-  if (!kv) return false;
-  const res = await fetch(kv.url, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${kv.token}`,
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify(['DEL', key])
-  });
-  return res.ok;
+  if (kv) {
+    const res = await fetch(kv.url, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${kv.token}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(['DEL', key])
+    });
+    return res.ok;
+  }
+  const client = getRedisClient();
+  if (!client) return false;
+  await client.del(key);
+  return true;
 }
 
 const memoryAttachments = new Map();
@@ -305,8 +349,7 @@ async function loadAttachment(docId, store = null) {
   if (store && store.attachments && store.attachments[docId]) {
     return store.attachments[docId];
   }
-  const kv = getKvConfig();
-  if (kv) {
+  if (hasRemoteKv()) {
     try {
       const remoteB64 = await kvGet(`validin:att:${docId}`);
       if (typeof remoteB64 === 'string' && remoteB64.length > 0) {
@@ -360,8 +403,7 @@ function pruneExpiredLoginFailures(now = Date.now()) {
 }
 
 async function loadStore() {
-  const kv = getKvConfig();
-  if (kv) {
+  if (hasRemoteKv()) {
     try {
       const remote = await kvGet('validin:store:v2');
       if (remote && Array.isArray(remote.docs)) {
@@ -624,7 +666,7 @@ app.get(['/health', '/api/v1/health'], async (req, res) => {
     status: 'healthy',
     system: 'ValidIn Vercel Serverless API',
     version: '0.4.0',
-    storageMode: getKvConfig() ? 'vercel-kv' : 'ephemeral-tmp',
+    storageMode: getKvConfig() ? 'vercel-kv' : (getRedisUrl() ? 'redis-url' : 'ephemeral-tmp'),
     documentsCount: store.docs.length
   });
 });
