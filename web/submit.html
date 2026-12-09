@@ -52,6 +52,15 @@
       line-height: 1.45;
       text-align: left;
     }
+    .file-upload-dropzone.is-dragover {
+      background-color: #eff6ff;
+      border-color: var(--navy-900);
+      box-shadow: 0 0 0 3px rgba(30, 58, 138, 0.14);
+    }
+    .file-upload-dropzone:focus-visible {
+      outline: 2px solid var(--navy-900);
+      outline-offset: 2px;
+    }
   </style>
 </head>
 <body>
@@ -116,10 +125,10 @@
         <div class="form-group">
           <label class="form-label" for="pdfFileInput">1. Unggah Berkas PDF Surat (Maks. 5 MB) *</label>
           <input type="file" id="pdfFileInput" accept="application/pdf,.pdf" style="display: none;" onchange="handleRealFilePick(event)">
-          <div class="file-upload-dropzone" id="dropzoneContainer">
+          <div class="file-upload-dropzone" id="dropzoneContainer" role="button" tabindex="0" aria-label="Area seret dan lepas atau pilih berkas PDF surat">
             <svg class="dropzone-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/></svg>
-            <div id="fileUploadTitle" style="font-weight: 700; color: var(--text-primary); margin-bottom: 4px;">Pilih Dokumen PDF Surat Permohonan</div>
-            <div id="fileUploadSubtitle" style="font-size: 0.8rem; color: var(--text-secondary);">Pilih file .pdf dari komputer Anda. Data surat berbasis teks akan dibaca otomatis ke formulir.</div>
+            <div id="fileUploadTitle" style="font-weight: 700; color: var(--text-primary); margin-bottom: 4px;">Pilih atau Seret &amp; Lepas Dokumen PDF Surat</div>
+            <div id="fileUploadSubtitle" style="font-size: 0.8rem; color: var(--text-secondary);">Tarik file .pdf ke kotak ini, atau pilih dari komputer. Data surat berbasis teks akan dibaca otomatis ke formulir.</div>
             <div id="fileAttachedInfo" style="margin-top: 8px; font-weight: 700; color: #d97706; font-family: var(--font-mono); font-size: 0.84rem;">Belum ada berkas PDF yang dipilih</div>
             <div style="margin-top: 10px; display: flex; justify-content: center; gap: 8px; flex-wrap: wrap;">
               <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('pdfFileInput').click()" style="font-size: 0.78rem;">
@@ -306,6 +315,7 @@
       renderAttachmentUi();
 
       bindWhatsAppNumericInput(document.getElementById('contactPerson'));
+      initPdfDropzone();
 
       const form = document.getElementById('submitUntidarForm');
       form.addEventListener('submit', handleFormSubmit);
@@ -405,8 +415,8 @@
         info.style.color = 'var(--blue-600)';
         btn.style.display = 'inline-flex';
       } else {
-        title.textContent = 'Pilih Dokumen PDF Surat Permohonan';
-        sub.textContent = 'Pilih file .pdf dari komputer Anda. Data surat berbasis teks akan dibaca otomatis ke formulir.';
+        title.textContent = 'Pilih atau Seret & Lepas Dokumen PDF Surat';
+        sub.textContent = 'Tarik file .pdf ke kotak ini, atau pilih dari komputer. Data surat berbasis teks akan dibaca otomatis ke formulir.';
         info.innerHTML = 'Belum ada berkas PDF yang dipilih';
         info.style.color = '#d97706';
         btn.style.display = 'none';
@@ -678,8 +688,82 @@
       showToast(reason);
     }
 
+    function initPdfDropzone() {
+      const dropzone = document.getElementById('dropzoneContainer');
+      const fileInput = document.getElementById('pdfFileInput');
+      if (!dropzone || !fileInput) return;
+
+      let dragDepth = 0;
+      const stop = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      };
+
+      // Mencegah browser membuka tab baru saat file dilepas di luar dropzone
+      window.addEventListener('dragover', (e) => e.preventDefault());
+      window.addEventListener('drop', (e) => {
+        if (!dropzone.contains(e.target)) {
+          e.preventDefault();
+        }
+      });
+
+      dropzone.addEventListener('dragenter', (e) => {
+        stop(e);
+        dragDepth += 1;
+        dropzone.classList.add('is-dragover');
+      });
+
+      dropzone.addEventListener('dragover', (e) => {
+        stop(e);
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+        dropzone.classList.add('is-dragover');
+      });
+
+      dropzone.addEventListener('dragleave', (e) => {
+        stop(e);
+        dragDepth = Math.max(0, dragDepth - 1);
+        if (dragDepth === 0) {
+          dropzone.classList.remove('is-dragover');
+        }
+      });
+
+      dropzone.addEventListener('drop', (e) => {
+        stop(e);
+        dragDepth = 0;
+        dropzone.classList.remove('is-dragover');
+        const files = e.dataTransfer && e.dataTransfer.files;
+        if (!files || files.length === 0) {
+          showToast('Tidak ada berkas yang dilepaskan ke area unggah.');
+          return;
+        }
+        if (files.length > 1) {
+          rejectPdfAttachment('Anomali unggahan: Harap seret hanya satu berkas PDF surat dalam satu waktu.');
+          return;
+        }
+        processSelectedPdfFile(files[0]);
+      });
+
+      dropzone.addEventListener('click', (e) => {
+        if (e.target.closest('button')) return;
+        fileInput.click();
+      });
+
+      dropzone.addEventListener('keydown', (e) => {
+        if (e.target.closest('button')) return;
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          fileInput.click();
+        }
+      });
+    }
+
     async function handleRealFilePick(event) {
       const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      await processSelectedPdfFile(file);
+    }
+
+    async function processSelectedPdfFile(file) {
       if (!file) return;
 
       showParseBanner('Memeriksa keabsahan dan struktur berkas PDF...', 'info');
