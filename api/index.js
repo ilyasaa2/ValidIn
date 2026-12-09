@@ -538,6 +538,17 @@ async function authenticateIfPresent(req, res, next) {
   next();
 }
 
+function requireAuth(req, res) {
+  if (!req.authUser) {
+    res.status(401).json({
+      status: 'error',
+      message: 'Sesi login diperlukan untuk melakukan tindakan ini.'
+    });
+    return false;
+  }
+  return true;
+}
+
 function parseTimeRangeMinutes(str) {
   const m = String(str || '').match(/(\d{1,2})[:.](\d{2})\s*[-–—s/d]+\s*(\d{1,2})[:.](\d{2})/i);
   if (!m) return null;
@@ -1015,11 +1026,12 @@ app.get('/api/v1/documents/:id/attachment', async (req, res) => {
 });
 
 app.post('/api/v1/documents', authenticateIfPresent, async (req, res) => {
+  if (!requireAuth(req, res)) return;
   const store = await loadStore();
   const dateStr = formatDateID();
   const body = req.body || {};
 
-  if (req.authUser && !['sekretaris', 'ketua_pelaksana'].includes(req.authUser.role)) {
+  if (!['sekretaris', 'ketua_pelaksana'].includes(req.authUser.role)) {
     return res.status(403).json({
       status: 'error',
       message: 'Hanya Sekretaris atau Ketua Pelaksana Panitia yang dapat mengajukan surat baru.'
@@ -1044,53 +1056,37 @@ app.post('/api/v1/documents', authenticateIfPresent, async (req, res) => {
     }
   }
 
-  const enforceFieldValidation =
-    req.headers['x-client-type'] === 'mobile' ||
-    Boolean(clientRef) ||
-    body.strictValidation === true ||
-    body.title === '' ||
-    body.location === '' ||
-    body.eventDate === '' ||
-    body.eventTime === '';
-
   const errors = {};
-  if (enforceFieldValidation) {
-    if (!String(body.title || '').trim() || String(body.title || '').trim().length < 5) {
-      errors.title = ['Perihal atau judul surat wajib diisi minimal 5 karakter.'];
+  if (!String(body.title || '').trim() || String(body.title || '').trim().length < 5) {
+    errors.title = ['Perihal atau judul surat wajib diisi minimal 5 karakter.'];
+  }
+  if (!String(body.eventName || '').trim() || String(body.eventName || '').trim().length < 3) {
+    errors.eventName = ['Nama kegiatan wajib diisi minimal 3 karakter.'];
+  }
+  if (!String(body.location || '').trim() || String(body.location || '').trim().length < 3) {
+    errors.location = ['Tempat atau ruangan yang dipinjam wajib diisi.'];
+  }
+  if (!String(body.eventDate || '').trim()) {
+    errors.eventDate = ['Hari dan tanggal kegiatan wajib diisi.'];
+  }
+  if (!String(body.eventTime || '').trim()) {
+    errors.eventTime = ['Waktu pelaksanaan kegiatan wajib diisi.'];
+  } else {
+    const range = parseTimeRangeMinutes(body.eventTime);
+    if (range && range.end <= range.start) {
+      errors.eventTime = ['Jam selesai kegiatan harus setelah jam mulai.'];
     }
-    if (!String(body.eventName || '').trim() || String(body.eventName || '').trim().length < 3) {
-      errors.eventName = ['Nama kegiatan wajib diisi minimal 3 karakter.'];
-    }
-    if (!String(body.location || '').trim() || String(body.location || '').trim().length < 3) {
-      errors.location = ['Tempat atau ruangan yang dipinjam wajib diisi.'];
-    }
-    if (!String(body.eventDate || '').trim()) {
-      errors.eventDate = ['Hari dan tanggal kegiatan wajib diisi.'];
-    }
-    if (!String(body.eventTime || '').trim()) {
-      errors.eventTime = ['Waktu pelaksanaan kegiatan wajib diisi.'];
-    } else {
-      const range = parseTimeRangeMinutes(body.eventTime);
-      if (range && range.end <= range.start) {
-        errors.eventTime = ['Jam selesai kegiatan harus setelah jam mulai.'];
-      }
-    }
-    if (!String(body.submitterName || '').trim()) {
-      errors.submitterName = ['Nama Ketua Pelaksana wajib diisi.'];
-    }
-    if (!String(body.contactPerson || '').trim() || !isValidWhatsAppE164(body.contactPerson)) {
-      errors.contactPerson = ['Nomor WhatsApp wajib 10 sampai 15 digit angka sesuai standar E.164.'];
-    }
+  }
+  if (!String(body.submitterName || '').trim()) {
+    errors.submitterName = ['Nama Ketua Pelaksana wajib diisi.'];
+  }
+  if (!String(body.contactPerson || '').trim() || !isValidWhatsAppE164(body.contactPerson)) {
+    errors.contactPerson = ['Nomor WhatsApp wajib 10 sampai 15 digit angka sesuai standar E.164.'];
   }
 
-  let contactPerson = '6285184709553';
-  if (body.contactPerson !== undefined && String(body.contactPerson).trim() !== '') {
-    if (!isValidWhatsAppE164(body.contactPerson)) {
-      errors.contactPerson = ['Nomor WhatsApp harus 10 sampai 15 digit angka sesuai standar E.164.'];
-    } else {
-      contactPerson = normalizeWhatsAppNumber(body.contactPerson);
-    }
-  }
+  const contactPerson = isValidWhatsAppE164(body.contactPerson)
+    ? normalizeWhatsAppNumber(body.contactPerson)
+    : '';
 
   const pdfCheck = validatePdfAttachment(body.attachmentBase64, body.attachmentName);
   if (!pdfCheck.ok) {
@@ -1190,17 +1186,24 @@ app.post('/api/v1/documents', authenticateIfPresent, async (req, res) => {
 });
 
 app.put('/api/v1/documents/:id', authenticateIfPresent, async (req, res) => {
+  if (!requireAuth(req, res)) return;
   const store = await loadStore();
   const doc = store.docs.find((d) => d.id === req.params.id);
   if (!doc) return res.status(404).json({ status: 'error', message: 'Dokumen tidak ditemukan' });
 
-  if (req.authUser && req.authUser.role !== 'sekretaris') {
+  if (req.authUser.role !== 'sekretaris') {
     return res.status(403).json({
       status: 'error',
       message: 'Hanya Sekretaris Panitia yang berhak merevisi draf surat.'
     });
   }
-  if (req.authUser && doc.ownerId && doc.ownerId !== req.authUser.sub) {
+  if (doc.ownerId && doc.ownerId !== req.authUser.sub) {
+    return res.status(403).json({
+      status: 'error',
+      message: 'Anda tidak memiliki akses untuk mengubah berkas surat milik panitia lain.'
+    });
+  }
+  if (!doc.ownerId && doc.secretaryNim && String(req.authUser.idNum).trim() !== String(doc.secretaryNim).trim()) {
     return res.status(403).json({
       status: 'error',
       message: 'Anda tidak memiliki akses untuk mengubah berkas surat milik panitia lain.'
@@ -1214,6 +1217,23 @@ app.put('/api/v1/documents/:id', authenticateIfPresent, async (req, res) => {
   }
 
   const body = req.body || {};
+  if (body.title !== undefined && String(body.title).trim().length < 5) {
+    return res.status(422).json({
+      status: 'error',
+      message: 'Perihal atau judul surat wajib diisi minimal 5 karakter.',
+      errors: { title: ['Perihal atau judul surat wajib diisi minimal 5 karakter.'] }
+    });
+  }
+  if (body.eventTime !== undefined) {
+    const range = parseTimeRangeMinutes(body.eventTime);
+    if (range && range.end <= range.start) {
+      return res.status(422).json({
+        status: 'error',
+        message: 'Jam selesai kegiatan harus setelah jam mulai.',
+        errors: { eventTime: ['Jam selesai kegiatan harus setelah jam mulai.'] }
+      });
+    }
+  }
   if (body.contactPerson !== undefined && String(body.contactPerson).trim() !== '') {
     if (!isValidWhatsAppE164(body.contactPerson)) {
       return res.status(422).json({
@@ -1225,6 +1245,28 @@ app.put('/api/v1/documents/:id', authenticateIfPresent, async (req, res) => {
       });
     }
     doc.contactPerson = normalizeWhatsAppNumber(body.contactPerson);
+  }
+
+  const candidateType = body.type !== undefined ? body.type : doc.type;
+  const candidateLoc = body.location !== undefined ? body.location : doc.location;
+  const candidateDate = body.eventDate !== undefined ? body.eventDate : doc.eventDate;
+  const candidateTime = body.eventTime !== undefined ? body.eventTime : doc.eventTime;
+  const conflictDoc = findRoomScheduleConflict(store.docs, {
+    id: doc.id,
+    type: candidateType,
+    location: candidateLoc,
+    eventDate: candidateDate,
+    eventTime: candidateTime
+  });
+  if (conflictDoc) {
+    return res.status(409).json({
+      status: 'error',
+      message: `Jadwal ruangan bentrok dengan pengajuan ${conflictDoc.regNumber} (${conflictDoc.eventTime}).`,
+      errors: {
+        eventTime: [`Slot waktu bentrok dengan surat ${conflictDoc.regNumber} (${conflictDoc.eventTime}).`],
+        location: [`Ruangan "${conflictDoc.location}" sudah diajukan pada tanggal tersebut.`]
+      }
+    });
   }
 
   if (body.attachmentBase64) {
@@ -1285,17 +1327,43 @@ app.put('/api/v1/documents/:id', authenticateIfPresent, async (req, res) => {
 });
 
 app.post('/api/v1/documents/:id/approve', authenticateIfPresent, async (req, res) => {
+  if (!requireAuth(req, res)) return;
   const store = await loadStore();
   const doc = store.docs.find((d) => d.id === req.params.id);
   if (!doc) return res.status(404).json({ status: 'error', message: 'Dokumen tidak ditemukan' });
 
-  const { role: bodyRole, dispositionNote, signerName: bodySignerName, signerId: bodySignerId } = req.body || {};
-  const effectiveRole = req.authUser ? req.authUser.role : bodyRole;
+  if (doc.status === 'disetujui') {
+    return res.status(409).json({
+      status: 'error',
+      message: 'Surat yang telah disahkan tidak dapat diproses ulang.'
+    });
+  }
+  if (doc.status === 'revisi' || doc.status === 'perlu_revisi') {
+    return res.status(409).json({
+      status: 'error',
+      message: 'Surat sedang menunggu perbaikan revisi dari Sekretaris sebelum dapat disetujui.'
+    });
+  }
+
+  const { dispositionNote } = req.body || {};
+  const effectiveRole = req.authUser.role;
   const dateStr = formatDateID();
-  const signerName = req.authUser?.name || bodySignerName;
-  const signerId = req.authUser?.idNum || bodySignerId;
+  const signerName = req.authUser.name;
+  const signerId = req.authUser.idNum;
 
   if (effectiveRole === 'sekretaris') {
+    if (doc.ownerId && doc.ownerId !== req.authUser.sub) {
+      return res.status(403).json({
+        status: 'error',
+        message: 'Anda tidak berhak memaraf draf surat milik panitia lain.'
+      });
+    }
+    if (!doc.ownerId && doc.secretaryNim && String(signerId).trim() !== String(doc.secretaryNim).trim()) {
+      return res.status(403).json({
+        status: 'error',
+        message: 'Akun Anda bukan Sekretaris yang tercantum pada surat ini.'
+      });
+    }
     doc.secretaryApproval = {
       by: signerName || doc.secretaryName || 'Hanif Abdillah Alatas',
       npm: signerId || doc.secretaryNim || '2420506041',
@@ -1303,8 +1371,14 @@ app.post('/api/v1/documents/:id/approve', authenticateIfPresent, async (req, res
     };
     doc.status = 'menunggu_pelaksana';
   } else if (effectiveRole === 'ketua_pelaksana') {
-    if (req.authUser && !doc.secretaryApproval) {
+    if (!doc.secretaryApproval) {
       return res.status(409).json({ status: 'error', message: 'Surat belum diparaf Sekretaris Panitia.' });
+    }
+    if (doc.submitterNim && String(signerId).trim() !== String(doc.submitterNim).trim()) {
+      return res.status(403).json({
+        status: 'error',
+        message: 'Akun Anda bukan Ketua Pelaksana yang tercantum pada surat ini.'
+      });
     }
     const pelId = signerId || doc.submitterNim || '2505060012';
     doc.pelaksanaApproval = {
@@ -1331,8 +1405,14 @@ app.post('/api/v1/documents/:id/approve', authenticateIfPresent, async (req, res
         message: 'Surat ini tidak menggunakan penandatangan Ketua HIMATIF.'
       });
     }
-    if (req.authUser && !doc.pelaksanaApproval) {
+    if (!doc.pelaksanaApproval) {
       return res.status(409).json({ status: 'error', message: 'Surat belum ditandatangani Ketua Pelaksana.' });
+    }
+    if (doc.ketuaNim && String(signerId).trim() !== String(doc.ketuaNim).trim()) {
+      return res.status(403).json({
+        status: 'error',
+        message: 'Akun Anda bukan Ketua HIMATIF yang berwenang pada surat ini.'
+      });
     }
     const ketuaId = signerId || doc.ketuaNim || '2440506060';
     doc.ketuaApproval = {
@@ -1358,10 +1438,10 @@ app.post('/api/v1/documents/:id/approve', authenticateIfPresent, async (req, res
         message: 'Surat ini tidak menggunakan penandatangan Wakil Dekan I FT.'
       });
     }
-    if (req.authUser && doc.requiresKetua !== false && !doc.ketuaApproval) {
+    if (doc.requiresKetua !== false && !doc.ketuaApproval) {
       return res.status(409).json({ status: 'error', message: 'Surat belum disetujui Ketua HIMATIF.' });
     }
-    if (req.authUser && doc.requiresKetua === false && !doc.pelaksanaApproval) {
+    if (doc.requiresKetua === false && !doc.pelaksanaApproval) {
       return res.status(409).json({ status: 'error', message: 'Surat belum ditandatangani Ketua Pelaksana.' });
     }
     const nip = signerId || '197510302021211005';
@@ -1393,17 +1473,30 @@ app.post('/api/v1/documents/:id/approve', authenticateIfPresent, async (req, res
 });
 
 app.post('/api/v1/documents/:id/reject', authenticateIfPresent, async (req, res) => {
+  if (!requireAuth(req, res)) return;
   const store = await loadStore();
   const doc = store.docs.find((d) => d.id === req.params.id);
   if (!doc) return res.status(404).json({ status: 'error', message: 'Dokumen tidak ditemukan' });
 
-  const { role: bodyRole, reason } = req.body || {};
-  const effectiveRole = req.authUser ? req.authUser.role : bodyRole;
+  const { reason } = req.body || {};
+  const effectiveRole = req.authUser.role;
 
-  if (req.authUser && !['ketua_pelaksana', 'ketua_himatif', 'wadek'].includes(effectiveRole)) {
+  if (!['ketua_pelaksana', 'ketua_himatif', 'wadek'].includes(effectiveRole)) {
     return res.status(403).json({
       status: 'error',
       message: 'Hanya peninjau (Ketua Pelaksana, Ketua HIMATIF, atau Wadek FT) yang dapat mengembalikan revisi.'
+    });
+  }
+  if (effectiveRole === 'ketua_pelaksana' && doc.submitterNim && String(req.authUser.idNum).trim() !== String(doc.submitterNim).trim()) {
+    return res.status(403).json({
+      status: 'error',
+      message: 'Akun Anda bukan Ketua Pelaksana yang tercantum pada surat ini.'
+    });
+  }
+  if (effectiveRole === 'ketua_himatif' && doc.ketuaNim && String(req.authUser.idNum).trim() !== String(doc.ketuaNim).trim()) {
+    return res.status(403).json({
+      status: 'error',
+      message: 'Akun Anda bukan Ketua HIMATIF yang berwenang pada surat ini.'
     });
   }
   if (doc.status === 'disetujui') {
@@ -1420,27 +1513,32 @@ app.post('/api/v1/documents/:id/reject', authenticateIfPresent, async (req, res)
 });
 
 app.delete('/api/v1/documents/:id', authenticateIfPresent, async (req, res) => {
+  if (!requireAuth(req, res)) return;
   const store = await loadStore();
   const idx = store.docs.findIndex((d) => d.id === req.params.id);
   if (idx === -1) return res.status(404).json({ status: 'error', message: 'Dokumen tidak ditemukan' });
 
   const doc = store.docs[idx];
-  if (req.authUser) {
-    if (!['sekretaris', 'ketua_pelaksana'].includes(req.authUser.role)) {
-      return res.status(403).json({ status: 'error', message: 'Anda tidak memiliki izin menghapus berkas surat.' });
-    }
-    if (doc.ownerId && doc.ownerId !== req.authUser.sub) {
-      return res.status(403).json({
-        status: 'error',
-        message: 'Anda tidak memiliki akses untuk menghapus berkas surat milik panitia lain.'
-      });
-    }
-    if (doc.status === 'disetujui') {
-      return res.status(403).json({
-        status: 'error',
-        message: 'Berkas yang telah disahkan Wakil Dekan bersifat arsip resmi dan tidak boleh dihapus.'
-      });
-    }
+  if (!['sekretaris', 'ketua_pelaksana'].includes(req.authUser.role)) {
+    return res.status(403).json({ status: 'error', message: 'Anda tidak memiliki izin menghapus berkas surat.' });
+  }
+  if (doc.ownerId && doc.ownerId !== req.authUser.sub) {
+    return res.status(403).json({
+      status: 'error',
+      message: 'Anda tidak memiliki akses untuk menghapus berkas surat milik panitia lain.'
+    });
+  }
+  if (!doc.ownerId && req.authUser.role === 'sekretaris' && doc.secretaryNim && String(req.authUser.idNum).trim() !== String(doc.secretaryNim).trim()) {
+    return res.status(403).json({
+      status: 'error',
+      message: 'Anda tidak memiliki akses untuk menghapus berkas surat milik panitia lain.'
+    });
+  }
+  if (doc.status === 'disetujui') {
+    return res.status(403).json({
+      status: 'error',
+      message: 'Berkas yang telah disahkan Wakil Dekan bersifat arsip resmi dan tidak boleh dihapus.'
+    });
   }
 
   const [deleted] = store.docs.splice(idx, 1);
@@ -1456,8 +1554,9 @@ app.get('/api/v1/security-logs', async (req, res) => {
 });
 
 app.post('/api/v1/security-logs', authenticateIfPresent, async (req, res) => {
+  if (!requireAuth(req, res)) return;
   const store = await loadStore();
-  if (req.authUser && req.authUser.role !== 'satpam') {
+  if (req.authUser.role !== 'satpam') {
     return res.status(403).json({
       status: 'error',
       message: 'Hanya Petugas Keamanan (Satpam) yang dapat mencatat log penyerahan kunci.'
@@ -1475,7 +1574,7 @@ app.post('/api/v1/security-logs', authenticateIfPresent, async (req, res) => {
     room: String(body.room || '-'),
     scannedAt: new Date().toISOString(),
     isApproved: Boolean(body.isApproved),
-    officerName: req.authUser ? `${req.authUser.name} (Satpam FT)` : String(body.officerName || 'Petugas Satpam FT'),
+    officerName: `${req.authUser.name} (Satpam FT)`,
     actionTaken: String(body.actionTaken || 'Kunci Ruang Diserahkan & Izin Diverifikasi')
   };
 
@@ -1489,6 +1588,7 @@ app.post('/api/v1/security-logs', authenticateIfPresent, async (req, res) => {
 
 // Notary & Verification endpoints
 app.post('/api/v1/notary/sign', authenticateIfPresent, (req, res) => {
+  if (!requireAuth(req, res)) return;
   const { documentId, signerRole, payloadText } = req.body || {};
   if (!documentId || !signerRole) {
     return res.status(422).json({

@@ -171,6 +171,18 @@
             Periksa Antrean Cap HIMATIF &rarr;
           </button>
         `;
+      } else if (role === 'satpam') {
+        bannerAction.innerHTML = `
+          <a href="verify.html" class="btn btn-outline btn-lg" style="background: rgba(255,255,255,0.15); border-color: rgba(255,255,255,0.3); color: white; white-space: nowrap;">
+            ★ Pindai QR Pos Satpam &rarr;
+          </a>
+        `;
+      } else if (role === 'admin') {
+        bannerAction.innerHTML = `
+          <a href="admin.html" class="btn btn-outline btn-lg" style="background: rgba(255,255,255,0.15); border-color: rgba(255,255,255,0.3); color: white; white-space: nowrap;">
+            Kelola Akun Pengguna &rarr;
+          </a>
+        `;
       } else {
         bannerAction.innerHTML = `
           <button onclick="setStatusFilter('menunggu_pembina')" class="btn btn-outline btn-lg" style="background: rgba(255,255,255,0.15); border-color: rgba(255,255,255,0.3); color: white; white-space: nowrap;">
@@ -231,6 +243,10 @@
         myActionCount = approved;
         myActionStatusKey = 'disetujui';
         myActionLabel = 'Izin Aktif Siap Buka Gedung';
+      } else if (role === 'admin') {
+        myActionCount = docs.length;
+        myActionStatusKey = 'all';
+        myActionLabel = 'Total Surat Terpantau';
       }
 
       // Render KPI Tiles
@@ -320,13 +336,13 @@
         } else if (role === 'wadek' && doc.status === 'menunggu_pembina') {
           isNeedsMyAction = true;
           actionBtnMarkup = `<a href="review.html?id=${doc.id}" class="btn btn-success btn-sm">Beri Disposisi & QR &rarr;</a>`;
-        } else if (doc.status === 'revisi') {
-          actionBtnMarkup = `<a href="review.html?id=${doc.id}&action=edit" class="btn btn-warning btn-sm" style="background: #d97706; border-color: #d97706; color: white;">✏️ Perbaiki Surat &rarr;</a>`;
         } else if (doc.status === 'disetujui') {
-          actionBtnMarkup = `<a href="review.html?id=${doc.id}" class="btn btn-outline btn-sm" style="border-color: var(--seal-green); color: var(--seal-green);">Lihat Surat Sah & QR</a>`;
+          actionBtnMarkup = `<a href="review.html?id=${encodeURIComponent(doc.id)}" class="btn btn-outline btn-sm" style="border-color: var(--seal-green); color: var(--seal-green);">Lihat Surat Sah & QR</a>`;
         } else {
-          actionBtnMarkup = `<a href="review.html?id=${doc.id}" class="btn btn-outline btn-sm">Buka Surat</a>`;
+          actionBtnMarkup = `<a href="review.html?id=${encodeURIComponent(doc.id)}" class="btn btn-outline btn-sm">Buka Surat</a>`;
         }
+
+        const canDeleteRow = (role === 'sekretaris' || role === 'ketua_pelaksana') && doc.status !== 'disetujui';
 
         const tr = document.createElement('tr');
         if (isNeedsMyAction) {
@@ -350,9 +366,11 @@
           <td style="text-align: right; white-space: nowrap;">
             <div style="display: inline-flex; gap: 6px; align-items: center; justify-content: flex-end;">
               ${actionBtnMarkup}
-              <button type="button" class="btn btn-outline btn-sm js-delete-doc" data-doc-id="${escapeHtml(doc.id)}" data-doc-reg="${escapeHtml(doc.regNumber)}" title="Hapus Berkas Surat" style="color: #dc2626; border-color: #fca5a5; padding: 4px 8px; font-size: 0.82rem;" onmouseover="this.style.background='#fee2e2'" onmouseout="this.style.background='transparent'">
-                🗑️
-              </button>
+              ${canDeleteRow ? `
+                <button type="button" class="btn btn-outline btn-sm js-delete-doc" data-doc-id="${escapeHtml(doc.id)}" data-doc-reg="${escapeHtml(doc.regNumber)}" title="Hapus Berkas Surat" style="color: #dc2626; border-color: #fca5a5; padding: 4px 8px; font-size: 0.82rem;" onmouseover="this.style.background='#fee2e2'" onmouseout="this.style.background='transparent'">
+                  🗑️
+                </button>
+              ` : ''}
             </div>
           </td>
         `;
@@ -372,7 +390,11 @@
 
     async function confirmDeleteDoc(id, regNumber) {
       if (confirm(`Hapus Berkas Surat?\n\nApakah Anda yakin ingin menghapus berkas surat "${regNumber}" dari arsip ValidIn? Data yang dihapus tidak dapat dipulihkan.`)) {
-        await syncDeleteDoc(id);
+        const res = await syncDeleteDoc(id);
+        if (!res.ok) {
+          alert(res.message || 'Penghapusan berkas ditolak oleh server.');
+          return;
+        }
         showToast(`Berkas surat ${regNumber} berhasil dihapus.`);
         loadDashboardData();
       }

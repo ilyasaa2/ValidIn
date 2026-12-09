@@ -775,31 +775,53 @@ function saveDocOrPrepend(serverDoc, tempId) {
 }
 
 async function syncApproveDoc(docId, role, dispositionNote, signerInfo = {}) {
-  const json = await apiRequest(`/documents/${encodeURIComponent(docId)}/approve`, {
-    method: 'POST',
-    body: JSON.stringify({ role, dispositionNote, ...signerInfo })
-  });
-  if (json && json.data) {
-    saveDoc(json.data);
-    return json.data;
+  const res = await apiRequestDetailed(
+    `/documents/${encodeURIComponent(docId)}/approve`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ role, dispositionNote, ...signerInfo })
+    },
+    12000
+  );
+  if (!res.networkError) {
+    if (res.ok && res.data && res.data.data) {
+      saveDoc(res.data.data);
+      return { ok: true, localOnly: false, doc: res.data.data };
+    }
+    return {
+      ok: false,
+      status: res.status,
+      message: (res.data && res.data.message) || 'Persetujuan surat ditolak oleh server.'
+    };
   }
-  return null;
+  return { ok: false, networkError: true, message: 'Server tidak terjangkau.' };
 }
 
 async function syncRejectDoc(docId, role, reason) {
-  const json = await apiRequest(`/documents/${encodeURIComponent(docId)}/reject`, {
-    method: 'POST',
-    body: JSON.stringify({ role, reason })
-  });
-  if (json && json.data) {
-    saveDoc(json.data);
-    return json.data;
+  const res = await apiRequestDetailed(
+    `/documents/${encodeURIComponent(docId)}/reject`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ role, reason })
+    },
+    12000
+  );
+  if (!res.networkError) {
+    if (res.ok && res.data && res.data.data) {
+      saveDoc(res.data.data);
+      return { ok: true, localOnly: false, doc: res.data.data };
+    }
+    return {
+      ok: false,
+      status: res.status,
+      message: (res.data && res.data.message) || 'Pengembalian revisi ditolak oleh server.'
+    };
   }
-  return null;
+  return { ok: false, networkError: true, message: 'Server tidak terjangkau.' };
 }
 
 async function syncUpdateDoc(docId, payload) {
-  const json = await apiRequest(
+  const res = await apiRequestDetailed(
     `/documents/${encodeURIComponent(docId)}`,
     {
       method: 'PUT',
@@ -807,16 +829,39 @@ async function syncUpdateDoc(docId, payload) {
     },
     30000
   );
-  if (json && json.data) {
-    saveDoc(json.data);
-    return json.data;
+  if (!res.networkError) {
+    if (res.ok && res.data && res.data.data) {
+      saveDoc(res.data.data);
+      return { ok: true, localOnly: false, doc: res.data.data };
+    }
+    return {
+      ok: false,
+      status: res.status,
+      message: (res.data && res.data.message) || 'Perubahan surat ditolak oleh server.'
+    };
   }
-  return null;
+  return { ok: false, networkError: true, message: 'Server tidak terjangkau.' };
 }
 
 async function syncDeleteDoc(docId) {
+  const res = await apiRequestDetailed(
+    `/documents/${encodeURIComponent(docId)}`,
+    { method: 'DELETE' },
+    10000
+  );
+  if (!res.networkError) {
+    if (res.ok) {
+      deleteDoc(docId);
+      return { ok: true, localOnly: false };
+    }
+    return {
+      ok: false,
+      status: res.status,
+      message: (res.data && res.data.message) || 'Penghapusan surat ditolak oleh server.'
+    };
+  }
   deleteDoc(docId);
-  await apiRequest(`/documents/${encodeURIComponent(docId)}`, { method: 'DELETE' });
+  return { ok: true, localOnly: true };
 }
 
 async function syncVerifyQrToken(token) {
@@ -1209,7 +1254,7 @@ function showToast(message) {
   toast.className = 'toast-box';
   toast.innerHTML = `
     <svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-    <span>${message}</span>
+    <span>${escapeHtml(message)}</span>
   `;
   toastContainer.appendChild(toast);
 

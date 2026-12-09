@@ -542,3 +542,113 @@ test('18. Admin dapat melihat daftar akun, mendaftarkan akun baru, dan akun baru
   });
   assert.equal(delRes.status, 200);
 });
+
+test('19. Regresi keamanan: tolak akses tanpa token, cross-sign pelaksana, edit bentrok jadwal, & status regression', async () => {
+  // 1. Tanpa token ditolak 401 untuk approve & delete
+  const anonApprove = await apiRequest('/api/v1/documents/DOC-UNTIDAR-026B/approve', {
+    method: 'POST',
+    headers: { 'X-Client-Type': 'web' },
+    body: { role: 'wadek' }
+  });
+  assert.equal(anonApprove.status, 401);
+
+  const anonDelete = await apiRequest('/api/v1/documents/DOC-UNTIDAR-026A', {
+    method: 'DELETE',
+    headers: { 'X-Client-Type': 'web' }
+  });
+  assert.equal(anonDelete.status, 401);
+
+  // 2. Validasi field berlaku sama untuk request Web (tanpa X-Client-Type mobile)
+  const sec = await loginAs('2420506041', '123456');
+  const badWebDoc = await apiRequest('/api/v1/documents', {
+    method: 'POST',
+    token: sec.token,
+    headers: { 'X-Client-Type': 'web' },
+    body: { eventTime: '18.00 - 07.00 WIB' }
+  });
+  assert.equal(badWebDoc.status, 422);
+  assert.ok(badWebDoc.json.errors.title);
+  assert.ok(badWebDoc.json.errors.eventTime);
+
+  // 3. Cross-sign Ketua Pelaksana lain ditolak 403
+  const admin = await loginAs('ADMIN01', '123456');
+  const pelBNpm = `2599${String(Date.now()).slice(-6)}`;
+  const regPelB = await apiRequest('/api/v1/admin/users', {
+    method: 'POST',
+    token: admin.token,
+    body: { name: 'Ketua Pelaksana Lain', idNum: pelBNpm, password: 'password123', role: 'ketua_pelaksana' }
+  });
+  assert.equal(regPelB.status, 201);
+  const pelB = await loginAs(pelBNpm, 'password123');
+
+  const slotRoom = `Ruang Uji Keamanan ${runTag}`;
+  const docTarget = await apiRequest('/api/v1/documents', {
+    method: 'POST',
+    token: sec.token,
+    body: {
+      client_ref: crypto.randomUUID(),
+      title: `Surat Khusus Henji ${runTag}`,
+      type: 'Peminjaman Tempat / Gedung',
+      eventName: 'Uji Cross Sign',
+      location: slotRoom,
+      eventDate: testDate,
+      eventTime: '08.00 - 10.00 WIB',
+      submitterName: 'Emannuel Henji Pratama Putra',
+      submitterNim: '2505060012',
+      contactPerson: '6285184709553',
+      requiresKetua: false,
+      requiresPembina: false
+    }
+  });
+  assert.equal(docTarget.status, 201);
+
+  const wrongPelApprove = await apiRequest(`/api/v1/documents/${docTarget.json.data.id}/approve`, {
+    method: 'POST',
+    token: pelB.token,
+    body: {}
+  });
+  assert.equal(wrongPelApprove.status, 403);
+
+  // 4. PUT edit ke jadwal bentrok ditolak 409 Conflict
+  const docSecond = await apiRequest('/api/v1/documents', {
+    method: 'POST',
+    token: sec.token,
+    body: {
+      client_ref: crypto.randomUUID(),
+      title: `Surat Edit Bentrok ${runTag}`,
+      type: 'Peminjaman Tempat / Gedung',
+      eventName: 'Uji Edit Bentrok',
+      location: slotRoom,
+      eventDate: testDate,
+      eventTime: '11.00 - 13.00 WIB',
+      submitterName: 'Emannuel Henji Pratama Putra',
+      submitterNim: '2505060012',
+      contactPerson: '6285184709553'
+    }
+  });
+  assert.equal(docSecond.status, 201);
+
+  const editConflict = await apiRequest(`/api/v1/documents/${docSecond.json.data.id}`, {
+    method: 'PUT',
+    token: sec.token,
+    body: { eventTime: '08.30 - 10.30 WIB' }
+  });
+  assert.equal(editConflict.status, 409);
+
+  // 5. Surat yang sudah disetujui tidak bisa di-approve ulang / diturunkan statusnya
+  const henji = await loginAs('2505060012', '123456');
+  const okPelApprove = await apiRequest(`/api/v1/documents/${docTarget.json.data.id}/approve`, {
+    method: 'POST',
+    token: henji.token,
+    body: {}
+  });
+  assert.equal(okPelApprove.status, 200);
+  assert.equal(okPelApprove.json.data.status, 'disetujui');
+
+  const revertApproved = await apiRequest(`/api/v1/documents/${docTarget.json.data.id}/approve`, {
+    method: 'POST',
+    token: sec.token,
+    body: {}
+  });
+  assert.equal(revertApproved.status, 409);
+});
