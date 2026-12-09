@@ -18,60 +18,302 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="css/main.css">
   <style>
-    .template-selector-box {
-      background: var(--bg-subtle);
-      border: 1px solid var(--border-light);
-      border-radius: var(--radius-sm);
-      padding: 16px;
-      margin-bottom: 24px;
+    .submit-workspace-grid {
+      display: grid;
+      grid-template-columns: minmax(310px, 37%) minmax(0, 1fr);
+      gap: 24px;
+      align-items: start;
     }
-    .template-pill {
-      display: inline-flex;
+
+    .submit-sidebar-col {
+      position: sticky;
+      top: 84px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      min-width: 0;
+    }
+
+    .submit-main-col {
+      min-width: 0;
+    }
+
+    .submit-panel {
+      background-color: var(--bg-surface);
+      border: 1px solid #e2e8f0;
+      border-radius: var(--radius-md);
+      padding: 22px;
+      box-shadow: var(--shadow-card);
+    }
+
+    .submit-form-card {
+      max-width: none;
+      margin: 0;
+      padding: 28px;
+      border-color: #e2e8f0;
+    }
+
+    .panel-step-title {
+      display: flex;
       align-items: center;
-      gap: 6px;
-      padding: 6px 12px;
-      font-size: 0.8rem;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 0.92rem;
+      font-weight: 700;
+      color: #0f172a;
+      margin: 0 0 12px 0;
+    }
+
+    .panel-step-badge {
+      font-size: 0.72rem;
       font-weight: 600;
-      background: white;
-      border: 1px solid var(--border-strong);
-      border-radius: 20px;
-      cursor: pointer;
-      transition: all 0.15s ease;
-      color: var(--text-primary);
-    }
-    .template-pill:hover {
-      border-color: var(--navy-900);
-      background: #eff6ff;
-      color: #1e3a8a;
-    }
-    .reg-preview-badge {
-      display: inline-block;
-      font-family: var(--font-mono);
-      font-size: 0.78rem;
-      background: #e0f2fe;
-      color: #0369a1;
-      padding: 4px 10px;
+      color: #64748b;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      padding: 2px 8px;
       border-radius: var(--radius-xs);
-      border: 1px solid #bae6fd;
-      margin-top: 4px;
     }
+
+    /* Proportional institutional PDF dropzone */
+    .submit-dropzone {
+      border: 1.5px dashed #cbd5e1;
+      background: #f8fafc;
+      border-radius: var(--radius-sm);
+      padding: 20px 16px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .submit-dropzone:hover {
+      background: #f1f5f9;
+      border-color: #64748b;
+    }
+
+    .submit-dropzone.is-dragover {
+      background-color: #f1f5f9;
+      border-color: #0f172a;
+      box-shadow: 0 0 0 3px rgba(15, 23, 42, 0.08);
+    }
+
+    .submit-dropzone:focus-visible {
+      outline: 2px solid #0f172a;
+      outline-offset: 2px;
+    }
+
+    .submit-dropzone .dropzone-icon {
+      width: 28px;
+      height: 28px;
+      margin: 0 auto 8px;
+      color: #475569;
+      display: block;
+    }
+
+    .file-status-text {
+      margin-top: 10px;
+      font-size: 0.8125rem;
+      font-weight: 500;
+      color: #64748b;
+      line-height: 1.4;
+      word-break: break-word;
+    }
+
+    .file-status-text.is-attached {
+      color: #047857;
+      font-weight: 600;
+    }
+
+    .file-status-text.is-error {
+      color: #b91c1c;
+      font-weight: 600;
+    }
+
     .pdf-parse-banner {
       display: none;
-      margin-top: 10px;
-      padding: 10px 14px;
+      margin-top: 12px;
+      padding: 10px 12px;
       border-radius: var(--radius-xs);
-      font-size: 0.8rem;
+      font-size: 0.78rem;
       line-height: 1.45;
       text-align: left;
     }
-    .file-upload-dropzone.is-dragover {
-      background-color: #eff6ff;
-      border-color: var(--navy-900);
-      box-shadow: 0 0 0 3px rgba(30, 58, 138, 0.14);
+
+    /* Quick template panel (clean & subtle) */
+    .template-selector-box {
+      background: var(--bg-surface);
+      border: 1px solid #e2e8f0;
+      border-radius: var(--radius-md);
+      padding: 18px 20px;
+      box-shadow: var(--shadow-card);
     }
-    .file-upload-dropzone:focus-visible {
-      outline: 2px solid var(--navy-900);
+
+    .template-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-top: 10px;
+    }
+
+    .template-pill {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      width: 100%;
+      padding: 8px 12px;
+      font-size: 0.8125rem;
+      font-weight: 500;
+      text-align: left;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: var(--radius-xs);
+      cursor: pointer;
+      transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+      color: #334155;
+    }
+
+    .template-pill svg {
+      width: 15px;
+      height: 15px;
+      color: #64748b;
+      flex-shrink: 0;
+    }
+
+    .template-pill:hover {
+      background: #ffffff;
+      border-color: #94a3b8;
+      color: #0f172a;
+    }
+
+    .template-pill:focus-visible {
+      outline: 2px solid #0f172a;
       outline-offset: 2px;
+    }
+
+    .ghost-reset-btn {
+      background: transparent;
+      border: 1px solid transparent;
+      color: #64748b;
+      font-size: 0.75rem;
+      font-weight: 600;
+      padding: 4px 8px;
+      border-radius: var(--radius-xs);
+      cursor: pointer;
+      transition: color 0.15s ease, background-color 0.15s ease;
+    }
+
+    .ghost-reset-btn:hover {
+      color: #0f172a;
+      background: #f1f5f9;
+    }
+
+    /* Form sections & institutional input polish */
+    .form-section {
+      padding-top: 20px;
+      margin-top: 20px;
+      border-top: 1px solid #e2e8f0;
+    }
+
+    .form-section:first-of-type {
+      padding-top: 0;
+      margin-top: 0;
+      border-top: none;
+    }
+
+    .form-section-title {
+      font-size: 0.75rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: #475569;
+      margin: 0 0 14px 0;
+    }
+
+    .reg-helper-text {
+      display: block;
+      font-size: 12px;
+      color: #64748b;
+      margin-top: 2px;
+      line-height: 1.4;
+    }
+
+    .submit-form-card .form-input,
+    .submit-form-card .form-textarea,
+    .submit-form-card .form-select {
+      background-color: #ffffff;
+      border-color: #cbd5e1;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .submit-form-card .form-input:focus,
+    .submit-form-card .form-textarea:focus,
+    .submit-form-card .form-select:focus {
+      outline: none;
+      border-color: #0f172a;
+      box-shadow: 0 0 0 3px rgba(15, 23, 42, 0.08);
+    }
+
+    .signer-options-box {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      padding: 14px 16px;
+      border-radius: var(--radius-sm);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .flow-note-box {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-left: 3px solid #1e293b;
+      padding: 12px 16px;
+      border-radius: var(--radius-sm);
+      margin-top: 18px;
+    }
+
+    .form-actions-bar {
+      display: flex;
+      justify-content: flex-end;
+      align-items: center;
+      gap: 12px;
+      margin-top: 22px;
+      padding-top: 18px;
+      border-top: 1px solid #e2e8f0;
+      flex-wrap: wrap;
+    }
+
+    @media (max-width: 959px) {
+      .submit-workspace-grid {
+        grid-template-columns: 1fr;
+        gap: 18px;
+      }
+      .submit-sidebar-col {
+        position: static;
+      }
+      .template-list {
+        flex-direction: row;
+        flex-wrap: wrap;
+      }
+      .template-pill {
+        width: auto;
+        flex: 1 1 200px;
+      }
+    }
+
+    @media (max-width: 600px) {
+      .submit-panel,
+      .submit-form-card {
+        padding: 18px;
+      }
+      .form-actions-bar {
+        flex-direction: column-reverse;
+        align-items: stretch;
+      }
+      .form-actions-bar .btn {
+        width: 100%;
+        justify-content: center;
+        min-height: 44px;
+      }
     }
   </style>
 </head>
@@ -93,206 +335,237 @@
       </div>
     </div>
 
-    <div class="form-card">
-      <!-- Non-Secretary Role Alert -->
-      <div id="roleAccessNotice" style="display: none; background: #fffbeb; border: 1.5px solid #fde047; padding: 14px 18px; border-radius: var(--radius-sm); margin-bottom: 20px;">
-        <div style="font-weight: 800; color: #b45309; font-size: 0.88rem;">
-          ⚠️ Perhatian Hak Akses: Anda sedang aktif sebagai <span id="currentRoleAlertName">-</span>
-        </div>
-        <div style="font-size: 0.82rem; color: #92400e; margin-top: 4px; line-height: 1.4;">
-          Penyusunan dan pengunggahan berkas permohonan baru umumnya dilakukan oleh <strong>Sekretaris Panitia</strong>.
-          <div style="margin-top: 8px;">
-            <button type="button" class="btn btn-outline btn-sm" style="border-color: #b45309; color: #b45309; background: white;" onclick="switchToSekretaris()">
-              Keluar &amp; Masuk Sebagai Sekretaris Panitia &rarr;
-            </button>
-          </div>
-        </div>
+    <!-- Non-Secretary Role Alert -->
+    <div id="roleAccessNotice" style="display: none; background: #fffbeb; border: 1px solid #fcd34d; padding: 14px 18px; border-radius: var(--radius-sm); margin-bottom: 20px;">
+      <div style="display: flex; align-items: center; gap: 8px; font-weight: 700; color: #92400e; font-size: 0.88rem;">
+        <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01M10.29 3.86l-7.4 12.82A1.5 1.5 0 004.19 19h15.62a1.5 1.5 0 001.3-2.32l-7.4-12.82a1.5 1.5 0 00-2.42 0z"/></svg>
+        <span>Perhatian Hak Akses: Anda sedang aktif sebagai <span id="currentRoleAlertName">-</span></span>
       </div>
-
-      <!-- Quick Template Autofill Buttons -->
-      <div class="template-selector-box">
-        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px;">
-          <div style="font-size: 0.76rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-secondary);">
-            ⚡ Contoh Isian Cepat (Opsional):
-          </div>
-          <button type="button" class="btn btn-outline btn-sm" onclick="clearFormFields()" style="font-size: 0.75rem;">
-            Kosongkan Semua Kolom
-          </button>
-        </div>
-        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-          <button type="button" class="template-pill" onclick="applyFormTemplate('gedung')">
-            🏢 Contoh Pinjam Gedung FT 03
-          </button>
-          <button type="button" class="template-pill" onclick="applyFormTemplate('sound')">
-            🎤 Contoh Pinjam Sound & Mikrofon
-          </button>
-          <button type="button" class="template-pill" onclick="applyFormTemplate('seminar')">
-            📋 Contoh Izin Kegiatan Ormawa
+      <div style="font-size: 0.82rem; color: #78350f; margin-top: 4px; line-height: 1.45;">
+        Penyusunan dan pengunggahan berkas permohonan baru umumnya dilakukan oleh <strong>Sekretaris Panitia</strong>.
+        <div style="margin-top: 8px;">
+          <button type="button" class="btn btn-outline btn-sm" style="border-color: #b45309; color: #92400e; background: #ffffff;" onclick="switchToSekretaris()">
+            Keluar &amp; Masuk Sebagai Sekretaris Panitia &rarr;
           </button>
         </div>
       </div>
+    </div>
 
-      <form id="submitUntidarForm">
-        <!-- File Upload Area FIRST so PDF autofills fields immediately -->
-        <div class="form-group">
-          <label class="form-label" for="pdfFileInput">1. Unggah Berkas PDF Surat (Maks. 5 MB) *</label>
+    <form id="submitUntidarForm" class="submit-workspace-grid">
+      <!-- Kolom Kiri (Sticky): Upload PDF Auto-Fill & Contoh Isian -->
+      <aside class="submit-sidebar-col">
+        <section class="submit-panel" aria-labelledby="uploadStepHeading">
+          <div class="panel-step-title">
+            <label for="pdfFileInput" id="uploadStepHeading" style="cursor: pointer;">1. Unggah Berkas PDF Surat</label>
+            <span class="panel-step-badge">Maks. 5 MB</span>
+          </div>
           <input type="file" id="pdfFileInput" accept="application/pdf,.pdf" style="display: none;" onchange="handleRealFilePick(event)">
-          <div class="file-upload-dropzone" id="dropzoneContainer" role="button" tabindex="0" aria-label="Area seret dan lepas atau pilih berkas PDF surat">
-            <svg class="dropzone-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/></svg>
-            <div id="fileUploadTitle" style="font-weight: 700; color: var(--text-primary); margin-bottom: 4px;">Pilih atau Seret &amp; Lepas Dokumen PDF Surat</div>
-            <div id="fileUploadSubtitle" style="font-size: 0.8rem; color: var(--text-secondary);">Tarik file .pdf ke kotak ini, atau pilih dari komputer. Data surat berbasis teks akan dibaca otomatis ke formulir.</div>
-            <div id="fileAttachedInfo" style="margin-top: 8px; font-weight: 700; color: #d97706; font-family: var(--font-mono); font-size: 0.84rem;">Belum ada berkas PDF yang dipilih</div>
-            <div style="margin-top: 10px; display: flex; justify-content: center; gap: 8px; flex-wrap: wrap;">
-              <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('pdfFileInput').click()" style="font-size: 0.78rem;">
-                <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13"/></svg>
-                Pilih / Ganti PDF dari Komputer
+          <div class="file-upload-dropzone submit-dropzone" id="dropzoneContainer" role="button" tabindex="0" aria-label="Area seret dan lepas atau pilih berkas PDF surat">
+            <svg class="dropzone-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 16V4m0 0l-4 4m4-4l4 4M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2"/>
+            </svg>
+            <div id="fileUploadTitle" style="font-size: 0.88rem; font-weight: 700; color: #0f172a; margin-bottom: 4px;">Seret &amp; Lepas Dokumen PDF Surat</div>
+            <div id="fileUploadSubtitle" style="font-size: 0.77rem; color: #64748b; line-height: 1.45;">Tarik berkas .pdf ke sini atau pilih manual. Data surat otomatis terisi ke formulir.</div>
+            <div id="fileAttachedInfo" class="file-status-text">Belum ada berkas PDF yang dipilih</div>
+            <div style="margin-top: 12px; display: flex; justify-content: center; gap: 8px; flex-wrap: wrap;">
+              <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('pdfFileInput').click()" style="font-size: 0.78rem; background: #ffffff;">
+                Pilih Berkas PDF
               </button>
               <button type="button" id="btnToggleFile" class="btn btn-outline btn-sm btn-delete-inline" onclick="removeAttachment()" style="display: none; font-size: 0.78rem;">
-                <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
-                Hapus Berkas Lampiran
+                Hapus Berkas
               </button>
             </div>
             <div id="pdfParseBanner" class="pdf-parse-banner"></div>
           </div>
-        </div>
+        </section>
 
-        <div class="form-row-2col">
-          <div class="form-group">
-            <label class="form-label" for="docType">Kategori Surat Permohonan *</label>
-            <select id="docType" class="form-select" required onchange="updateRegPreview()">
-              <option value="Permohonan Izin Kegiatan">Permohonan Izin Kegiatan Resmi</option>
-              <option value="Peminjaman Tempat / Gedung">Peminjaman Gedung FT 03 / Ruang Kelas</option>
-              <option value="Peminjaman Fasilitas / Alat">Peminjaman Fasilitas / Sound & Mikrofon</option>
-            </select>
-            <div>
-              <span class="reg-preview-badge" id="previewRegNumber">Format: XXX/E/PH/HIMATIF/UNTIDAR/2026</span>
+        <section class="template-selector-box" aria-label="Contoh isian cepat">
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+            <span style="font-size: 0.74rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #475569;">
+              Contoh Isian Cepat
+            </span>
+            <button type="button" class="ghost-reset-btn" onclick="clearFormFields()">
+              Kosongkan Kolom
+            </button>
+          </div>
+          <div class="template-list">
+            <button type="button" class="template-pill" onclick="applyFormTemplate('gedung')">
+              <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6"/></svg>
+              <span>Pinjam Gedung FT 03</span>
+            </button>
+            <button type="button" class="template-pill" onclick="applyFormTemplate('sound')">
+              <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3zM19 10v2a7 7 0 01-14 0v-2M12 19v4m-4 0h8"/></svg>
+              <span>Pinjam Sound &amp; Mikrofon</span>
+            </button>
+            <button type="button" class="template-pill" onclick="applyFormTemplate('seminar')">
+              <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>
+              <span>Izin Kegiatan Ormawa</span>
+            </button>
+          </div>
+        </section>
+      </aside>
+
+      <!-- Kolom Kanan: Detail & Informasi Surat -->
+      <div class="submit-main-col">
+        <div class="form-card submit-form-card">
+          <div class="panel-step-title" style="margin-bottom: 18px; padding-bottom: 14px; border-bottom: 1px solid #e2e8f0;">
+            <span>2. Detail &amp; Informasi Surat</span>
+            <span class="panel-step-badge">Wajib diisi (*)</span>
+          </div>
+
+          <!-- Seksi 1: Identitas Surat -->
+          <div class="form-section">
+            <h2 class="form-section-title">Identitas Surat</h2>
+            <div class="form-row-2col">
+              <div class="form-group">
+                <label class="form-label" for="docType">Kategori Surat Permohonan *</label>
+                <select id="docType" class="form-select" required onchange="updateRegPreview()">
+                  <option value="Permohonan Izin Kegiatan">Permohonan Izin Kegiatan Resmi</option>
+                  <option value="Peminjaman Tempat / Gedung">Peminjaman Gedung FT 03 / Ruang Kelas</option>
+                  <option value="Peminjaman Fasilitas / Alat">Peminjaman Fasilitas / Sound &amp; Mikrofon</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="regNumberInput">Nomor Surat (Opsional)</label>
+                <input type="text" id="regNumberInput" class="form-input" placeholder="Mis. 024/C/PH/HIMATIF/UNTIDAR/IX/2026">
+                <span class="reg-helper-text" id="previewRegNumber">Format: XXX/E/PH/HIMATIF/UNTIDAR/2026 (otomatis jika kosong)</span>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="destination">Tujuan Surat (Kepada Yth.) *</label>
+              <input type="text" id="destination" class="form-input" placeholder="Mis. Yth. Dekan Fakultas Teknik Universitas Tidar" required>
+            </div>
+
+            <div class="form-row-2col">
+              <div class="form-group">
+                <label class="form-label" for="docTitle">Perihal / Judul Surat *</label>
+                <input type="text" id="docTitle" class="form-input" placeholder="Mis. Permohonan Izin LKMM-PD 2026" required>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="eventName">Nama Program Kerja / Kegiatan *</label>
+                <input type="text" id="eventName" class="form-input" placeholder="Mis. LKMM-PD 2026" required>
+              </div>
             </div>
           </div>
-          <div class="form-group">
-            <label class="form-label" for="regNumberInput">Nomor Surat (Opsional, otomatis jika kosong)</label>
-            <input type="text" id="regNumberInput" class="form-input" placeholder="Mis. 024/C/PH/HIMATIF/UNTIDAR/IX/2026">
+
+          <!-- Seksi 2: Penanggung Jawab & Penanda Tangan -->
+          <div class="form-section">
+            <h2 class="form-section-title">Penanggung Jawab &amp; Penanda Tangan</h2>
+            <div class="form-row-2col">
+              <div class="form-group">
+                <label class="form-label" for="secretaryName">Sekretaris Panitia (Penyusun Surat) *</label>
+                <input type="text" id="secretaryName" class="form-input" placeholder="Mis. Hanif Abdillah Alatas" required>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="secretaryNim">NPM Sekretaris (10 Digit) *</label>
+                <input type="text" id="secretaryNim" class="form-input" maxlength="10" pattern="[0-9]{10}" placeholder="Contoh: 2420506041" required>
+              </div>
+            </div>
+
+            <div class="form-row-2col">
+              <div class="form-group">
+                <label class="form-label" for="submitterName">Ketua Pelaksana *</label>
+                <input type="text" id="submitterName" class="form-input" placeholder="Mis. Emannuel Henji Pratama Putra" required>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="submitterNim">NPM Ketua Pelaksana (10 Digit) *</label>
+                <input type="text" id="submitterNim" class="form-input" maxlength="10" pattern="[0-9]{10}" placeholder="Contoh: 2505060012" required>
+              </div>
+            </div>
+
+            <div class="signer-options-box">
+              <label style="display: flex; align-items: flex-start; gap: 10px; cursor: pointer; font-size: 0.84rem; font-weight: 600; color: #0f172a;">
+                <input type="checkbox" id="requiresKetuaInput" style="margin-top: 3px; width: 16px; height: 16px;">
+                <span>
+                  Sertakan penandatangan <strong>Ketua HIMATIF UNTIDAR (Naufal Miftakhul Siddiq)</strong>
+                  <span style="display: block; font-size: 0.76rem; font-weight: 400; color: #64748b; margin-top: 2px;">
+                    Biarkan kosong jika surat tidak mencantumkan Ketua HIMATIF.
+                  </span>
+                </span>
+              </label>
+              <label style="display: flex; align-items: flex-start; gap: 10px; cursor: pointer; font-size: 0.84rem; font-weight: 600; color: #0f172a;">
+                <input type="checkbox" id="requiresPembinaInput" style="margin-top: 3px; width: 16px; height: 16px;">
+                <span>
+                  Sertakan penandatangan <strong>Wakil Dekan FT (Dr. Sigit Iswahyudi, S.T., M.T.)</strong>
+                  <span style="display: block; font-size: 0.76rem; font-weight: 400; color: #64748b; margin-top: 2px;">
+                    Biarkan kosong jika tidak mencantumkan Wakil Dekan. Kedua opsi terdeteksi otomatis dari PDF.
+                  </span>
+                </span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Seksi 3: Rincian Kegiatan & Peminjaman -->
+          <div class="form-section">
+            <h2 class="form-section-title">Rincian Kegiatan &amp; Peminjaman</h2>
+            <div class="form-row-2col">
+              <div class="form-group">
+                <label class="form-label" for="eventDate">Hari &amp; Tanggal Pelaksanaan *</label>
+                <input type="text" id="eventDate" class="form-input" placeholder="Mis. Sabtu, 19 Desember 2026" required>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="eventTime">Waktu Pelaksanaan / Peminjaman *</label>
+                <input type="text" id="eventTime" class="form-input" placeholder="Mis. 08.00 - 15.00 WIB" required>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="location">Tempat / Lokasi Kegiatan *</label>
+              <input type="text" id="location" class="form-input" placeholder="Mis. Gedung FT 03 Ruang Kelas E.03.3.04" required>
+            </div>
+
+            <div class="form-row-2col">
+              <div class="form-group">
+                <label class="form-label" for="borrowedItems">Keterangan / Rincian Permohonan *</label>
+                <input type="text" id="borrowedItems" class="form-input" placeholder="Mis. Peminjaman ruang kelas &amp; izin kegiatan" required>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="contactPerson">Contact Person Panitia (WhatsApp) *</label>
+                <input type="tel" id="contactPerson" class="form-input" inputmode="numeric" pattern="[0-9]{10,15}" minlength="10" maxlength="15" placeholder="Contoh: 085727961464" required>
+                <span class="form-hint">10–15 digit angka (E.164). Awalan 08 otomatis dikonversi ke 628.</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Seksi 4: Data Tambahan & Lampiran (Opsional) -->
+          <div class="form-section">
+            <h2 class="form-section-title">Data Tambahan (Opsional)</h2>
+            <div class="form-row-2col">
+              <div class="form-group">
+                <label class="form-label" for="participantName">Nama Mahasiswa yang Diizinkan</label>
+                <input type="text" id="participantName" class="form-input" placeholder="Mis. Ahmad Izzuddin (surat izin mahasiswa)">
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="participantNim">NPM Mahasiswa</label>
+                <input type="text" id="participantNim" class="form-input" placeholder="Mis. 2605060008">
+              </div>
+            </div>
+
+            <div class="form-group" style="margin-bottom: 0;">
+              <label class="form-label" for="contactName">Nama Narahubung CP</label>
+              <input type="text" id="contactName" class="form-input" placeholder="Mis. Erny Kurniawati">
+            </div>
+          </div>
+
+          <div class="flow-note-box">
+            <div style="font-weight: 700; color: #0f172a; font-size: 0.84rem; margin-bottom: 3px;">
+              Alur Pengesahan Berjenjang (Tahap 1)
+            </div>
+            <div id="flowSummaryText" style="font-size: 0.8rem; color: #475569; line-height: 1.45;">
+              Setelah dikirim oleh <strong>Sekretaris Panitia</strong> yang tercatat pada formulir, berkas otomatis mendapat paraf kesekretariatan dan diteruskan sesuai susunan penandatangan surat.
+            </div>
+          </div>
+
+          <div class="form-actions-bar">
+            <a href="index.html" class="btn btn-outline">Batal</a>
+            <button type="submit" id="btnSubmitForm" class="btn btn-primary btn-lg" style="background: var(--navy-900);">
+              Simpan &amp; Daftarkan Surat Resmi &rarr;
+            </button>
           </div>
         </div>
-
-        <div class="form-group">
-          <label class="form-label" for="destination">Tujuan Surat (Kepada Yth.) *</label>
-          <input type="text" id="destination" class="form-input" placeholder="Mis. Yth. Dekan Fakultas Teknik di Universitas Tidar / Yth. Owner-Muhammad Miftahul Huda di Tempat" required>
-        </div>
-
-        <div class="form-group">
-          <label class="form-label" for="eventName">Nama Program Kerja / Kegiatan *</label>
-          <input type="text" id="eventName" class="form-input" placeholder="Mis. LKMM-PD 2026" required>
-        </div>
-
-        <div class="form-group">
-          <label class="form-label" for="docTitle">Perihal / Judul Surat *</label>
-          <input type="text" id="docTitle" class="form-input" placeholder="Mis. Permohonan Izin Mengikuti LKMM-PD 2026" required>
-        </div>
-
-        <div class="form-row-2col">
-          <div class="form-group">
-            <label class="form-label" for="secretaryName">Sekretaris Panitia (Penyusun Surat) *</label>
-            <input type="text" id="secretaryName" class="form-input" placeholder="Mis. Muhammad Syafiq Azizi" required>
-          </div>
-          <div class="form-group">
-            <label class="form-label" for="secretaryNim">NPM Sekretaris (10 Digit) *</label>
-            <input type="text" id="secretaryNim" class="form-input" maxlength="10" pattern="[0-9]{10}" placeholder="Contoh: 2505060045" required>
-          </div>
-        </div>
-
-        <div class="form-row-2col">
-          <div class="form-group">
-            <label class="form-label" for="submitterName">Ketua Pelaksana *</label>
-            <input type="text" id="submitterName" class="form-input" placeholder="Mis. Vandra Noprianus Sembiring" required>
-          </div>
-          <div class="form-group">
-            <label class="form-label" for="submitterNim">NPM Ketua Pelaksana (10 Digit) *</label>
-            <input type="text" id="submitterNim" class="form-input" maxlength="10" pattern="[0-9]{10}" placeholder="Contoh: 2505060045" required>
-          </div>
-        </div>
-
-        <div class="form-row-2col">
-          <div class="form-group">
-            <label class="form-label" for="eventDate">Hari & Tanggal Pelaksanaan *</label>
-            <input type="text" id="eventDate" class="form-input" placeholder="Mis. Sabtu & Minggu, 12 & 13 September 2026" required>
-          </div>
-          <div class="form-group">
-            <label class="form-label" for="eventTime">Waktu Pelaksanaan / Peminjaman *</label>
-            <input type="text" id="eventTime" class="form-input" placeholder="Mis. 07.00 WIB - Selesai" required>
-          </div>
-        </div>
-
-        <div class="form-group">
-          <label class="form-label" for="location">Tempat / Lokasi Kegiatan *</label>
-          <input type="text" id="location" class="form-input" placeholder="Mis. Balai Desa Trasan / Gedung FT 03" required>
-        </div>
-
-        <div class="form-row-2col">
-          <div class="form-group">
-            <label class="form-label" for="borrowedItems">Keterangan / Rincian Permohonan *</label>
-            <input type="text" id="borrowedItems" class="form-input" placeholder="Mis. Izin mahasiswa mengikuti LKMM-PD 2026 / Peminjaman ruang" required>
-          </div>
-          <div class="form-group">
-            <label class="form-label" for="contactPerson">Contact Person Panitia (WhatsApp) *</label>
-            <input type="tel" id="contactPerson" class="form-input" inputmode="numeric" pattern="[0-9]{10,15}" minlength="10" maxlength="15" placeholder="Contoh: 6285727961464 atau 085727961464" required>
-            <span class="form-hint">Hanya angka 10–15 digit (standar E.164). Awalan 08 otomatis diubah menjadi 628 saat disimpan.</span>
-          </div>
-        </div>
-
-        <div class="form-row-2col" style="margin-bottom: 6px;">
-          <div class="form-group">
-            <label class="form-label" for="participantName">Nama Mahasiswa yang Diizinkan (Opsional)</label>
-            <input type="text" id="participantName" class="form-input" placeholder="Mis. Ahmad Izzuddin (khusus surat izin mahasiswa)">
-          </div>
-          <div class="form-group">
-            <label class="form-label" for="participantNim">NPM Mahasiswa (Opsional)</label>
-            <input type="text" id="participantNim" class="form-input" placeholder="Mis. 2605060008">
-          </div>
-        </div>
-
-        <div class="form-group">
-          <label class="form-label" for="contactName">Nama Narahubung CP (Opsional)</label>
-          <input type="text" id="contactName" class="form-input" placeholder="Mis. Erny Kurniawati">
-        </div>
-
-        <div class="form-group" style="background: #f8fafc; border: 1px solid var(--border-light); padding: 12px 16px; border-radius: var(--radius-sm); display: flex; flex-direction: column; gap: 10px;">
-          <label style="display: flex; align-items: flex-start; gap: 10px; cursor: pointer; font-size: 0.84rem; font-weight: 600; color: var(--text-primary);">
-            <input type="checkbox" id="requiresKetuaInput" style="margin-top: 3px; width: 16px; height: 16px;">
-            <span>
-              Surat ini menyertakan penandatangan <strong>Ketua HIMATIF UNTIDAR (Naufal Miftakhul Siddiq)</strong>
-              <span style="display: block; font-size: 0.76rem; font-weight: 400; color: var(--text-secondary); margin-top: 2px;">
-                Biarkan tidak tercentang jika surat tidak mencantumkan Ketua HIMATIF / Naufal.
-              </span>
-            </span>
-          </label>
-          <label style="display: flex; align-items: flex-start; gap: 10px; cursor: pointer; font-size: 0.84rem; font-weight: 600; color: var(--text-primary);">
-            <input type="checkbox" id="requiresPembinaInput" style="margin-top: 3px; width: 16px; height: 16px;">
-            <span>
-              Surat ini menyertakan penandatangan <strong>Wakil Dekan FT (Dr. Sigit Iswahyudi, S.T., M.T.)</strong>
-              <span style="display: block; font-size: 0.76rem; font-weight: 400; color: var(--text-secondary); margin-top: 2px;">
-                Biarkan tidak tercentang jika surat tidak mencantumkan Wakil Dekan / Dr. Sigit. Kedua pilihan ini otomatis dideteksi dari PDF yang diunggah.
-              </span>
-            </span>
-          </label>
-        </div>
-
-        <div class="form-group" style="background: #eff6ff; border: 1.5px solid #bfdbfe; padding: 14px 18px; border-radius: var(--radius-sm);">
-          <div style="font-weight: 800; color: #1e3a8a; font-size: 0.86rem; margin-bottom: 4px;">
-            Alur Pengesahan Berjenjang (Tahap 1):
-          </div>
-          <div id="flowSummaryText" style="font-size: 0.82rem; color: #1e40af; line-height: 1.45;">
-            Setelah dikirim oleh <strong>Sekretaris Panitia</strong> yang tercatat pada formulir, berkas otomatis mendapat paraf kesekretariatan dan diteruskan sesuai susunan penandatangan surat.
-          </div>
-        </div>
-
-        <div style="display: flex; justify-content: flex-end; gap: 12px; margin-top: 24px;">
-          <a href="index.html" class="btn btn-outline">Batal</a>
-          <button type="submit" id="btnSubmitForm" class="btn btn-primary btn-lg" style="background: var(--navy-900);">
-            Simpan & Daftarkan Surat Resmi &rarr;
-          </button>
-        </div>
-      </form>
-    </div>
+      </div>
+    </form>
   </main>
 
   <footer class="site-footer" id="siteFooter"></footer>
@@ -458,25 +731,27 @@
       const type = document.getElementById('docType').value;
       const code = type.includes('Kegiatan') ? 'PH' : 'PM';
       document.getElementById('previewRegNumber').textContent =
-        `Format: XXX/E/${code}/HIMATIF/UNTIDAR/${new Date().getFullYear()}`;
+        `Format: XXX/E/${code}/HIMATIF/UNTIDAR/${new Date().getFullYear()} (otomatis jika kosong)`;
     }
 
-    function renderAttachmentUi() {
+    function renderAttachmentUi(hasError = false) {
       const title = document.getElementById('fileUploadTitle');
       const sub = document.getElementById('fileUploadSubtitle');
       const info = document.getElementById('fileAttachedInfo');
       const btn = document.getElementById('btnToggleFile');
       if (hasAttachment) {
         title.textContent = 'Berkas PDF Siap Diunggah';
-        sub.textContent = 'Berkas asli akan disimpan bersama pengajuan surat';
-        info.innerHTML = `${escapeHtml(attachedFileName)} (${escapeHtml(attachedFileSizeLabel)}) &bull; ✓ Terlampir`;
-        info.style.color = 'var(--blue-600)';
+        sub.textContent = 'Berkas asli akan disimpan bersama pengajuan surat.';
+        info.className = 'file-status-text is-attached';
+        info.innerHTML = `Terlampir: ${escapeHtml(attachedFileName)} (${escapeHtml(attachedFileSizeLabel)})`;
         btn.style.display = 'inline-flex';
       } else {
-        title.textContent = 'Pilih atau Seret & Lepas Dokumen PDF Surat';
-        sub.textContent = 'Tarik file .pdf ke kotak ini, atau pilih dari komputer. Data surat berbasis teks akan dibaca otomatis ke formulir.';
-        info.innerHTML = 'Belum ada berkas PDF yang dipilih';
-        info.style.color = '#d97706';
+        title.textContent = 'Seret & Lepas Dokumen PDF Surat';
+        sub.textContent = 'Tarik berkas .pdf ke sini atau pilih manual. Data surat otomatis terisi ke formulir.';
+        info.className = hasError ? 'file-status-text is-error' : 'file-status-text';
+        info.textContent = hasError
+          ? 'Berkas PDF ditolak validasi — pilih berkas surat lain'
+          : 'Belum ada berkas PDF yang dipilih';
         btn.style.display = 'none';
       }
     }
@@ -743,7 +1018,7 @@
       extractedLetterDate = '';
       const input = document.getElementById('pdfFileInput');
       if (input) input.value = '';
-      renderAttachmentUi();
+      renderAttachmentUi(true);
       showParseBanner(reason, 'error');
       showToast(reason, 'error');
     }
