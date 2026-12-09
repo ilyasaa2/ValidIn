@@ -656,6 +656,21 @@ function validatePdfAttachment(base64Str, fileName) {
       message: 'Anomali keamanan PDF: Berkas mengandung skrip aktif (/JavaScript atau /Launch) yang tidak diizinkan.'
     };
   }
+  if (/(?:CamScanner|TapScanner|ClearScanner|Image2PDF|Adobe\s*Scan|Microsoft\s*Lens)/i.test(rawAscii)) {
+    return {
+      ok: false,
+      message: 'Anomali dokumen: PDF hasil scan kamera/scanner (seperti CamScanner) ditolak. Gunakan PDF asli surat resmi.'
+    };
+  }
+  const pageCountMatch =
+    rawAscii.match(/<<[^<>]*\/Type\s*\/Pages\b[^<>]*\/Count\s+(\d+)[^<>]*>>/) ||
+    rawAscii.match(/<<[^<>]*\/Count\s+(\d+)[^<>]*\/Type\s*\/Pages\b[^<>]*>>/);
+  if (pageCountMatch && Number(pageCountMatch[1]) > 3) {
+    return {
+      ok: false,
+      message: `Anomali halaman PDF: Surat resmi maksimal 3 halaman (berkas terdeteksi memiliki ${pageCountMatch[1]} halaman).`
+    };
+  }
   return { ok: true, buffer, base64: cleanB64 };
 }
 

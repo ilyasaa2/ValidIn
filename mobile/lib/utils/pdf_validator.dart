@@ -68,6 +68,32 @@ PdfValidationResult validatePdfBytes(Uint8List bytes, String fileName) {
           'Anomali keamanan PDF: Berkas mengandung skrip aktif (/JavaScript atau /Launch) yang dilarang.',
     );
   }
+  if (RegExp(
+    r'(?:CamScanner|TapScanner|ClearScanner|Image2PDF|Adobe\s*Scan|Microsoft\s*Lens)',
+    caseSensitive: false,
+  ).hasMatch(rawAscii)) {
+    return const PdfValidationResult(
+      ok: false,
+      message:
+          'Anomali dokumen: PDF hasil scan kamera/scanner (seperti CamScanner) ditolak. Gunakan PDF asli surat resmi.',
+    );
+  }
+  final pageMatch = RegExp(
+        r'<<[^<>]*/Type\s*/Pages\b[^<>]*/Count\s+(\d+)[^<>]*>>',
+      ).firstMatch(rawAscii) ??
+      RegExp(
+        r'<<[^<>]*/Count\s+(\d+)[^<>]*/Type\s*/Pages\b[^<>]*>>',
+      ).firstMatch(rawAscii);
+  if (pageMatch != null) {
+    final pageCount = int.tryParse(pageMatch.group(1) ?? '') ?? 1;
+    if (pageCount > 3) {
+      return PdfValidationResult(
+        ok: false,
+        message:
+            'Anomali halaman PDF: Surat resmi maksimal 3 halaman (berkas memiliki $pageCount halaman).',
+      );
+    }
+  }
 
   return const PdfValidationResult(ok: true);
 }

@@ -43,6 +43,20 @@ void main() {
     );
     expect(jsPdf.ok, isFalse);
     expect(jsPdf.message, contains('JavaScript'));
+
+    final camScanner = validatePdfBytes(
+      bytesOf('%PDF-1.4\n1 0 obj\n<< /Producer (CamScanner) /Type /Catalog >>\nendobj\n%%EOF'),
+      'scan.pdf',
+    );
+    expect(camScanner.ok, isFalse);
+    expect(camScanner.message, contains('CamScanner'));
+
+    final sevenPages = validatePdfBytes(
+      bytesOf('%PDF-1.4\n1 0 obj\n<< /Type /Pages /Count 7 /Kids [2 0 R] >>\nendobj\n%%EOF'),
+      'jurnal.pdf',
+    );
+    expect(sevenPages.ok, isFalse);
+    expect(sevenPages.message, contains('3 halaman'));
   });
 
   test('accepts valid pdf structure', () {

@@ -487,27 +487,65 @@
           message: 'Anomali keamanan PDF: Berkas mengandung skrip aktif (/JavaScript atau /Launch) yang dilarang.'
         };
       }
+      if (/(?:CamScanner|TapScanner|ClearScanner|Image2PDF|Adobe\s*Scan|Microsoft\s*Lens)/i.test(fullLatin)) {
+        return {
+          ok: false,
+          message: 'Anomali dokumen: PDF hasil pindaian kamera/scanner (seperti CamScanner) ditolak. Unggah PDF asli berisi teks surat resmi (ekspor Word/Google Docs).'
+        };
+      }
       return { ok: true };
     }
 
-    function validateOfficialLetterText(text) {
-      const clean = String(text || '').trim();
-      if (clean.length < 30) {
-        return { status: 'scan_warning' };
-      }
-      const letterSignals = [
-        /nomor\s*:/i,
-        /(?:^|\n)\s*(?:perihal|hal)\s*:/i,
-        /\byth\.?\b|kepada\s+yth/i,
-        /dengan\s+hormat|hormat\s+kami|demikian\s+surat|atas\s+perhatian/i,
-        /ketua\s+pelaksana|sekretaris|ketua\s+himatif|wakil\s+dekan|\bdekan\b|mengetahui/i,
-        /permohonan|peminjaman|undangan|izin\s+kegiatan|lampiran\s*:/i
-      ];
-      const matchCount = letterSignals.filter((re) => re.test(clean)).length;
-      if (matchCount < 2) {
+    function validateOfficialLetterText(text, numPages = 1) {
+      if (numPages > 3) {
         return {
           status: 'invalid_letter',
-          message: 'Anomali dokumen: PDF terbaca bukan berkas surat resmi (tidak ditemukan struktur surat seperti Nomor, Perihal, Yth., salam penutup, atau penanda tangan). Unggah file surat yang valid.'
+          message: `Anomali halaman dokumen: Surat resmi maksimal 3 halaman (berkas ini memiliki ${numPages} halaman — terindikasi jurnal, laporan, atau buku, bukan surat permohonan).`
+        };
+      }
+      const clean = String(text || '').trim();
+      if (clean.length < 80) {
+        return {
+          status: 'invalid_letter',
+          message: 'Anomali dokumen: PDF tidak memiliki teks surat resmi yang dapat diverifikasi (kemungkinan hasil scan gambar/foto). Ekspor berkas surat langsung ke PDF dari Word/Google Docs.'
+        };
+      }
+
+      const nonLetterSignals = [
+        /\babstract\b/i,
+        /\bkeywords\b/i,
+        /\bpendahuluan\b/i,
+        /landasan\s+teori/i,
+        /daftar\s+pustaka/i,
+        /metode\s+penelitian/i,
+        /\be-?issn\b|\bissn\b|\bisbn\b/i,
+        /jurnal\s+riset/i,
+        /laporan\s+optimasi/i,
+        /dipindai\s+dengan\s+camscanner/i
+      ];
+      const nonLetterCount = nonLetterSignals.filter((re) => re.test(clean)).length;
+      if (nonLetterCount >= 2) {
+        return {
+          status: 'invalid_letter',
+          message: 'Anomali dokumen: Berkas terdeteksi sebagai artikel jurnal, laporan akademik, atau dokumen non-surat — bukan surat permohonan resmi.'
+        };
+      }
+
+      const hasNomor = /nomor\s*:/i.test(clean);
+      const hasPerihalOrYth = /(?:^|\n)\s*(?:perihal|hal)\s*:/im.test(clean) || /\byth\.?\b|kepada\s+yth/i.test(clean);
+      const bodySignals = [
+        /dengan\s+hormat|hormat\s+kami|demikian\s+surat|atas\s+perhatian/i,
+        /permohonan|peminjaman|undangan|izin\s+kegiatan|memohon\s+izin/i,
+        /ketua\s+pelaksana|sekretaris|ketua\s+himatif|wakil\s+dekan|\bdekan\b|mengetahui/i,
+        /universitas\s+tidar|\buntidar\b|\bhimatif\b|fakultas\s+teknik/i,
+        /hari\s*,\s*tanggal|waktu\s*:|tempat\s*:|lampiran\s*:/i
+      ];
+      const bodyMatches = bodySignals.filter((re) => re.test(clean)).length;
+
+      if (!hasNomor || !hasPerihalOrYth || bodyMatches < 3) {
+        return {
+          status: 'invalid_letter',
+          message: 'Anomali dokumen: Isi PDF tidak memenuhi struktur surat resmi (wajib memuat Nomor, Perihal/Yth., instansi, salam resmi, serta rincian/penanda tangan surat).'
         };
       }
       return { status: 'valid' };
@@ -777,7 +815,7 @@
 
         const parsed = await extractPdfLines(buf);
         const extractedText = parsed.text || '';
-        const letterCheck = validateOfficialLetterText(extractedText);
+        const letterCheck = validateOfficialLetterText(extractedText, parsed.numPages);
         if (letterCheck.status === 'invalid_letter') {
           rejectPdfAttachment(letterCheck.message);
           return;
@@ -797,14 +835,6 @@
           ? `${(file.size / (1024 * 1024)).toFixed(1)} MB`
           : `${Math.max(1, Math.round(file.size / 1024))} KB`;
         renderAttachmentUi();
-
-        if (letterCheck.status === 'scan_warning') {
-          showParseBanner(
-            `Peringatan Anomali PDF Scan: Berkas "${file.name}" (${parsed.numPages} hlm) tidak memiliki teks terbaca (kemungkinan hasil scan/gambar). Pastikan berkas benar-benar surat resmi sebelum melengkapi formulir manual.`,
-            'info'
-          );
-          return;
-        }
 
         const count = autofillFromPdfText(extractedText, file.name);
         if (count > 0) {
@@ -846,8 +876,8 @@
     async function handleFormSubmit(e) {
       e.preventDefault();
 
-      if (!hasAttachment || !attachedFileName) {
-        alert('Harap unggah berkas PDF surat resmi terlebih dahulu.');
+      if (!hasAttachment || !attachedFileName || !attachedBase64) {
+        alert('Harap unggah berkas PDF surat resmi yang valid terlebih dahulu.');
         return;
       }
 

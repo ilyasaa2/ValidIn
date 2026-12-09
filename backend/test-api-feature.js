@@ -462,10 +462,26 @@ test('16. Validasi anomali PDF menolak header palsu, PDF terpotong, terenkripsi,
   assert.equal(maliciousJs.status, 422);
   assert.match(maliciousJs.json.message, /JavaScript|skrip/i);
 
-  // 5. PDF valid lolos
+  // 5. Hasil scan CamScanner ditolak
+  const camScanner = await submitPdf(
+    'jurnal_scan.pdf',
+    '%PDF-1.4\n1 0 obj\n<< /Producer (CamScanner) /Type /Catalog >>\nendobj\n%%EOF'
+  );
+  assert.equal(camScanner.status, 422);
+  assert.match(camScanner.json.message, /CamScanner|scan/i);
+
+  // 6. Dokumen lebih dari 3 halaman ditolak
+  const tooManyPages = await submitPdf(
+    'jurnal_7_halaman.pdf',
+    '%PDF-1.4\n1 0 obj\n<< /Type /Pages /Count 7 /Kids [2 0 R] >>\nendobj\n%%EOF'
+  );
+  assert.equal(tooManyPages.status, 422);
+  assert.match(tooManyPages.json.message, /3 halaman/i);
+
+  // 7. PDF valid (<= 3 halaman) lolos
   const validPdf = await submitPdf(
     'surat_sah.pdf',
-    '%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF'
+    '%PDF-1.4\n1 0 obj\n<< /Type /Pages /Count 1 /Kids [2 0 R] >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF'
   );
   assert.equal(validPdf.status, 201);
 });
