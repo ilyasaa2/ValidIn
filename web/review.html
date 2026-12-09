@@ -655,6 +655,8 @@
         (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
       );
       const expectedDocId = doc.id;
+      if (window.__loadingPdfDocId === expectedDocId) return;
+      window.__loadingPdfDocId = expectedDocId;
       const pdfController = typeof AbortController !== 'undefined' ? new AbortController() : null;
       const pdfTimer = pdfController ? setTimeout(() => pdfController.abort(), 15000) : null;
       try {
@@ -722,6 +724,10 @@
           notice.textContent = isTimeoutOrNet
             ? 'Gagal mengunduh berkas PDF asli karena koneksi lemah atau batas waktu habis. Klik "Muat Ulang PDF" jika jaringan sudah stabil. Lembar surat sistem tetap ditampilkan di bawah ini.'
             : 'Berkas biner PDF asli tidak tersedia di server (penyimpanan sementara sudah kedaluwarsa atau belum tersinkron). Lembar surat resmi sistem ditampilkan di bawah ini.';
+        }
+      } finally {
+        if (window.__loadingPdfDocId === expectedDocId) {
+          window.__loadingPdfDocId = null;
         }
       }
     }
