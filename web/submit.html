@@ -803,6 +803,19 @@
     async function processSelectedPdfFile(file) {
       if (!file) return;
 
+      if (!String(file.name || '').trim().toLowerCase().endsWith('.pdf')) {
+        rejectPdfAttachment('Anomali ekstensi file: Lampiran wajib berformat .pdf.');
+        return;
+      }
+      if (file.size === 0 || file.size < 64) {
+        rejectPdfAttachment('Anomali berkas: File PDF kosong, terlalu kecil, atau rusak.');
+        return;
+      }
+      if (file.size > 5 * 1024 * 1024) {
+        rejectPdfAttachment('Ukuran berkas PDF melebihi batas maksimal 5 MB.');
+        return;
+      }
+
       showParseBanner('Memeriksa keabsahan dan struktur berkas PDF...', 'info');
 
       try {
@@ -898,8 +911,8 @@
       const rawContact = sanitizePhoneDigits(contactInput.value).slice(0, 15);
       contactInput.value = rawContact;
 
-      if (!eventName || !docTitle || !location || !borrowedItems || !destination) {
-        alert('Harap lengkapi semua kolom bertanda bintang (*) dengan benar.');
+      if (!eventName || eventName.length < 3 || !docTitle || docTitle.length < 5 || !location || location.length < 3 || !borrowedItems || !destination || !eventDate || !eventTime || !secretaryName || !submitterName) {
+        alert('Harap lengkapi semua kolom wajib (Perihal min. 5 karakter, Kegiatan min. 3 karakter, Tanggal/Waktu/Lokasi/Penanda tangan).');
         return;
       }
 

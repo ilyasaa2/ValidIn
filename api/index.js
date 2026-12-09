@@ -1134,11 +1134,23 @@ app.post('/api/v1/documents', authenticateIfPresent, async (req, res) => {
   const secName = body.secretaryName || req.authUser?.name || 'Hanif Abdillah Alatas';
   const secNim = body.secretaryNim || req.authUser?.idNum || '2420506041';
 
+  const regNumber = String(body.regNumber || '').trim() || `${seq}.${suffix}/E/${code}/HIMATIF/UNTIDAR/${new Date().getFullYear()}`;
+  const duplicateReg = store.docs.find(
+    (d) => String(d.regNumber || '').trim().toLowerCase() === regNumber.toLowerCase()
+  );
+  if (duplicateReg) {
+    return res.status(409).json({
+      status: 'error',
+      message: `Nomor surat "${regNumber}" sudah terdaftar pada pengajuan lain.`,
+      errors: { regNumber: [`Nomor surat "${regNumber}" sudah digunakan.`] }
+    });
+  }
+
   const newDoc = {
     id: docId,
     clientRef: clientRef || null,
     client_ref: clientRef || null,
-    regNumber: body.regNumber || `${seq}.${suffix}/E/${code}/HIMATIF/UNTIDAR/${new Date().getFullYear()}`,
+    regNumber,
     title: body.title || `Surat Permohonan Izin ${cleanLocation}`,
     type: docType,
     eventName: body.eventName || 'Agenda Kegiatan Mahasiswa FT UNTIDAR',
@@ -1209,10 +1221,10 @@ app.put('/api/v1/documents/:id', authenticateIfPresent, async (req, res) => {
       message: 'Anda tidak memiliki akses untuk mengubah berkas surat milik panitia lain.'
     });
   }
-  if (doc.status === 'disetujui') {
+  if (doc.status === 'disetujui' || doc.status === 'menunggu_ketua' || doc.status === 'menunggu_pembina') {
     return res.status(403).json({
       status: 'error',
-      message: 'Surat yang sudah disahkan Wakil Dekan tidak dapat diubah lagi.'
+      message: 'Surat yang sudah ditandatangani atau menunggu pengesahan pejabat tidak dapat diubah sebelum dikembalikan untuk revisi.'
     });
   }
 
@@ -1326,6 +1338,22 @@ app.put('/api/v1/documents/:id', authenticateIfPresent, async (req, res) => {
   res.json({ status: 'success', message: 'Dokumen berhasil diperbarui', data: doc });
 });
 
+function computeDocumentCanonicalHash(doc, signerId) {
+  const canonicalPayload = [
+    doc.id,
+    doc.regNumber,
+    doc.title,
+    doc.eventName,
+    doc.location,
+    doc.eventDate,
+    doc.eventTime,
+    doc.submitterNim || '',
+    doc.dispositionNote || '',
+    signerId || ''
+  ].join('|');
+  return crypto.createHash('sha256').update(canonicalPayload).digest('hex');
+}
+
 app.post('/api/v1/documents/:id/approve', authenticateIfPresent, async (req, res) => {
   if (!requireAuth(req, res)) return;
   const store = await loadStore();
@@ -1388,10 +1416,7 @@ app.post('/api/v1/documents/:id/approve', authenticateIfPresent, async (req, res
     };
     if (doc.requiresKetua === false && doc.requiresPembina === false) {
       doc.qrToken = doc.qrToken || crypto.randomUUID();
-      doc.hashSha256 = crypto
-        .createHash('sha256')
-        .update(`${doc.id}-${doc.regNumber}-${pelId}-${Date.now()}`)
-        .digest('hex');
+      doc.hashSha256 = computeDocumentCanonicalHash(doc, pelId);
       doc.status = 'disetujui';
     } else if (doc.requiresKetua === false) {
       doc.status = 'menunggu_pembina';
@@ -1423,10 +1448,7 @@ app.post('/api/v1/documents/:id/approve', authenticateIfPresent, async (req, res
     };
     if (doc.requiresPembina === false) {
       doc.qrToken = doc.qrToken || crypto.randomUUID();
-      doc.hashSha256 = crypto
-        .createHash('sha256')
-        .update(`${doc.id}-${doc.regNumber}-${ketuaId}-${Date.now()}`)
-        .digest('hex');
+      doc.hashSha256 = computeDocumentCanonicalHash(doc, ketuaId);
       doc.status = 'disetujui';
     } else {
       doc.status = 'menunggu_pembina';
@@ -1456,10 +1478,7 @@ app.post('/api/v1/documents/:id/approve', authenticateIfPresent, async (req, res
         ? String(dispositionNote).trim()
         : 'ACC: Satpam mhn bantuan u/ buka gd & kls sesuai jam pinjam. Mhn pastikan ketertiban & kebersihan dr mhs. Tks.';
     doc.qrToken = doc.qrToken || crypto.randomUUID();
-    doc.hashSha256 = crypto
-      .createHash('sha256')
-      .update(`${doc.id}-${doc.regNumber}-${nip}-${Date.now()}`)
-      .digest('hex');
+    doc.hashSha256 = computeDocumentCanonicalHash(doc, nip);
     doc.status = 'disetujui';
   } else {
     return res.status(403).json({
@@ -1640,10 +1659,12 @@ app.get('/api/v1/verification/:token', async (req, res) => {
       token: doc.qrToken,
       regNumber: doc.regNumber,
       title: doc.title,
+      eventName: doc.eventName,
       location: doc.location,
       eventDate: doc.eventDate,
       eventTime: doc.eventTime,
       submitterName: `${doc.submitterName} (Ketua Pelaksana)`,
+      submitterNim: doc.submitterNim || '-',
       contactPerson: doc.contactPerson,
       verifiedBy: doc.requiresPembina !== false
         ? `${doc.pembinaApproval?.by || 'Dr. Sigit Iswahyudi, S.T., M.T.'} (Wakil Dekan I FT UNTIDAR)`

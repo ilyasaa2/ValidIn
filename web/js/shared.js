@@ -573,7 +573,7 @@ async function loginWithCredentials(identifier, password) {
     };
   }
 
-  const safeUser = { ...matched };
+  const safeUser = { ...matched, _localFallback: true };
   delete safeUser.pin;
   setAuthSession('', safeUser);
   return { ok: true, mode: 'local', user: safeUser };
@@ -1093,16 +1093,38 @@ function getUserProfileByRole(role) {
   return base;
 }
 
-// Master Header Generator with Strict Auth Session Guard
+// Master Header Generator with Strict Auth Session Guard & Multi-Tab Sync
 function renderHeader(activePage = 'dashboard') {
   const headerElem = document.getElementById('siteHeader');
   if (!headerElem) return;
 
   const authUser = getAuthUser();
+  const token = getAuthToken();
   const guestMode = activePage === 'verify' && (isGuestVerifyMode() || !authUser);
-  if (!guestMode && !authUser) {
+  if (!guestMode && (!authUser || (!token && !authUser._localFallback))) {
+    clearAuthSession();
     window.location.replace('login.html');
     return;
+  }
+
+  if (typeof window !== 'undefined' && !window.__validinStorageSyncBound) {
+    window.__validinStorageSyncBound = true;
+    window.addEventListener('storage', (e) => {
+      if (e.key === TOKEN_KEY || e.key === AUTH_USER_KEY || e.key === ROLE_KEY) {
+        const latestUser = getAuthUser();
+        const latestToken = getAuthToken();
+        const isPublicVerify = activePage === 'verify' && (isGuestVerifyMode() || !latestUser);
+        if (!isPublicVerify && (!latestUser || (!latestToken && !latestUser._localFallback))) {
+          window.location.replace('login.html');
+        } else {
+          window.location.reload();
+        }
+      }
+    });
+  }
+
+  if (authUser && authUser.role && getCurrentRole() !== authUser.role) {
+    setCurrentRole(authUser.role);
   }
 
   if (guestMode) {

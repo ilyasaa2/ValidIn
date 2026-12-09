@@ -82,7 +82,7 @@
                 💡 <strong>Fitur Edit Langsung:</strong> Anda dapat langsung memperbaiki data surat ini di web tanpa perlu menghapus berkas atau mengulang proses unggah dari awal.
               </div>
             </div>
-            <button type="button" class="btn btn-warning" onclick="openEditModal()" style="background: #d97706; border-color: #d97706; color: white; font-weight: 700; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; margin-top: 2px; padding: 9px 16px;">
+            <button type="button" id="btnCalloutEditDoc" class="btn btn-warning" onclick="openEditModal()" style="background: #d97706; border-color: #d97706; color: white; font-weight: 700; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; margin-top: 2px; padding: 9px 16px;">
               <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
               Edit & Perbaiki Surat Sekarang
             </button>
@@ -500,18 +500,22 @@
       const revCallout = document.getElementById('revisionAlertCallout');
       const revText = document.getElementById('revisionNotesText');
       const topEditBtn = document.getElementById('btnTopEditDoc');
+      const calloutEditBtn = document.getElementById('btnCalloutEditDoc');
+      const topDeleteBtn = document.getElementById('btnDeleteDoc');
+      const canEditStatus = doc.status === 'revisi' || doc.status === 'menunggu_sekretaris' || doc.status === 'menunggu_pelaksana';
+      const canSecEdit = role === 'sekretaris' && canEditStatus;
+      const canDeleteThis = (role === 'sekretaris' || role === 'ketua_pelaksana') && doc.status !== 'disetujui';
+
+      if (topDeleteBtn) topDeleteBtn.style.display = canDeleteThis ? 'inline-flex' : 'none';
+      if (calloutEditBtn) calloutEditBtn.style.display = canSecEdit ? 'inline-flex' : 'none';
 
       if (doc.status === 'revisi') {
         if (revCallout) revCallout.style.display = 'block';
         if (revText) revText.textContent = doc.revisionNotes || 'Harap perbaiki rincian ruangan kelas dan jadwal pelaksanaan kegiatan.';
-        if (topEditBtn) topEditBtn.style.display = 'inline-flex';
+        if (topEditBtn) topEditBtn.style.display = canSecEdit ? 'inline-flex' : 'none';
       } else {
         if (revCallout) revCallout.style.display = 'none';
-        if (role === 'sekretaris' && doc.status !== 'disetujui') {
-          if (topEditBtn) topEditBtn.style.display = 'inline-flex';
-        } else {
-          if (topEditBtn) topEditBtn.style.display = 'none';
-        }
+        if (topEditBtn) topEditBtn.style.display = canSecEdit ? 'inline-flex' : 'none';
       }
 
       const secName = (doc.secretaryApproval && doc.secretaryApproval.by) || doc.secretaryName || 'Sekretaris Panitia';
@@ -945,79 +949,96 @@
       }
     }
 
-    async function signAsSekretaris() {
-      const signerName = activeDoc.secretaryName || 'Hanif Abdillah Alatas';
-      const signerId = activeDoc.secretaryNim || '2420506041';
-      const res = await syncApproveDoc(activeDoc.id, 'sekretaris', undefined, { signerName, signerId });
-      if (!res.ok) {
-        if (res.networkError) {
-          activeDoc.secretaryApproval = { by: signerName, npm: signerId, at: formatTodayID() };
-          if (activeDoc.status === 'menunggu_sekretaris') activeDoc.status = 'menunggu_pelaksana';
-          saveDoc(activeDoc);
-          showToast('Tersimpan lokal (mode offline): Paraf Sekretaris dibubuhkan.');
-          renderReviewView();
-          return;
-        }
-        alert(res.message || 'Gagal membubuhkan paraf Sekretaris.');
-        return;
+    let isActionBusy = false;
+    async function runLockedAction(fn) {
+      if (isActionBusy) return;
+      isActionBusy = true;
+      try {
+        await fn();
+      } finally {
+        isActionBusy = false;
       }
-      activeDoc = res.doc;
-      showToast('Paraf Sekretaris berhasil dibubuhkan pada draf!');
-      renderReviewView();
     }
 
-    async function signAsPelaksana() {
-      const signerName = activeDoc.submitterName || 'Emannuel Henji Pratama Putra';
-      const signerId = activeDoc.submitterNim || '2505060012';
-      const res = await syncApproveDoc(activeDoc.id, 'ketua_pelaksana', undefined, { signerName, signerId });
-      if (!res.ok) {
-        if (res.networkError) {
-          const needsKetua = activeDoc.requiresKetua !== false;
-          const needsPembina = activeDoc.requiresPembina !== false;
-          activeDoc.pelaksanaApproval = { by: signerName, npm: signerId, at: formatTodayID() };
-          activeDoc.status = (!needsKetua && !needsPembina)
-            ? 'disetujui'
-            : (!needsKetua ? 'menunggu_pembina' : 'menunggu_ketua');
-          saveDoc(activeDoc);
-          showToast('Tersimpan lokal (mode offline): Tanda tangan Ketua Pelaksana berhasil.');
-          renderReviewView();
+    function signAsSekretaris() {
+      return runLockedAction(async () => {
+        const signerName = activeDoc.secretaryName || 'Hanif Abdillah Alatas';
+        const signerId = activeDoc.secretaryNim || '2420506041';
+        const res = await syncApproveDoc(activeDoc.id, 'sekretaris', undefined, { signerName, signerId });
+        if (!res.ok) {
+          if (res.networkError) {
+            activeDoc.secretaryApproval = { by: signerName, npm: signerId, at: formatTodayID() };
+            if (activeDoc.status === 'menunggu_sekretaris') activeDoc.status = 'menunggu_pelaksana';
+            saveDoc(activeDoc);
+            showToast('Tersimpan lokal (mode offline): Paraf Sekretaris dibubuhkan.');
+            renderReviewView();
+            return;
+          }
+          alert(res.message || 'Gagal membubuhkan paraf Sekretaris.');
           return;
         }
-        alert(res.message || 'Tanda tangan Ketua Pelaksana ditolak oleh server.');
-        return;
-      }
-      activeDoc = res.doc;
-      showToast('Tanda tangan Ketua Pelaksana & Cap Panitia berhasil dibubuhkan!');
-      renderReviewView();
+        activeDoc = res.doc;
+        showToast('Paraf Sekretaris berhasil dibubuhkan pada draf!');
+        renderReviewView();
+      });
     }
 
-    async function approveAsKetuaHimatif() {
-      const needsPembina = activeDoc.requiresPembina !== false;
-      const res = await syncApproveDoc(activeDoc.id, 'ketua_himatif');
-      if (!res.ok) {
-        if (res.networkError) {
-          activeDoc.status = needsPembina ? 'menunggu_pembina' : 'disetujui';
-          activeDoc.ketuaApproval = {
-            by: activeDoc.ketuaName || 'Naufal Miftakhul Siddiq',
-            npm: activeDoc.ketuaNim || '2440506060',
-            role: 'Ketua HIMATIF UNTIDAR',
-            at: formatTodayID()
-          };
-          saveDoc(activeDoc);
-          showToast('Tersimpan lokal (mode offline): Paraf Ketua HIMATIF berhasil.');
-          renderReviewView();
+    function signAsPelaksana() {
+      return runLockedAction(async () => {
+        const signerName = activeDoc.submitterName || 'Emannuel Henji Pratama Putra';
+        const signerId = activeDoc.submitterNim || '2505060012';
+        const res = await syncApproveDoc(activeDoc.id, 'ketua_pelaksana', undefined, { signerName, signerId });
+        if (!res.ok) {
+          if (res.networkError) {
+            const needsKetua = activeDoc.requiresKetua !== false;
+            const needsPembina = activeDoc.requiresPembina !== false;
+            activeDoc.pelaksanaApproval = { by: signerName, npm: signerId, at: formatTodayID() };
+            activeDoc.status = (!needsKetua && !needsPembina)
+              ? 'disetujui'
+              : (!needsKetua ? 'menunggu_pembina' : 'menunggu_ketua');
+            saveDoc(activeDoc);
+            showToast('Tersimpan lokal (mode offline): Tanda tangan Ketua Pelaksana berhasil.');
+            renderReviewView();
+            return;
+          }
+          alert(res.message || 'Tanda tangan Ketua Pelaksana ditolak oleh server.');
           return;
         }
-        alert(res.message || 'Persetujuan Ketua HIMATIF ditolak oleh server.');
-        return;
-      }
-      activeDoc = res.doc;
-      showToast(
-        needsPembina
-          ? 'Surat berhasil diparaf dan diteruskan ke Dekanat FT UNTIDAR!'
-          : 'Surat disahkan resmi oleh Ketua HIMATIF UNTIDAR! QR Code aktif.'
-      );
-      renderReviewView();
+        activeDoc = res.doc;
+        showToast('Tanda tangan Ketua Pelaksana & Cap Panitia berhasil dibubuhkan!');
+        renderReviewView();
+      });
+    }
+
+    function approveAsKetuaHimatif() {
+      return runLockedAction(async () => {
+        const needsPembina = activeDoc.requiresPembina !== false;
+        const res = await syncApproveDoc(activeDoc.id, 'ketua_himatif');
+        if (!res.ok) {
+          if (res.networkError) {
+            activeDoc.status = needsPembina ? 'menunggu_pembina' : 'disetujui';
+            activeDoc.ketuaApproval = {
+              by: activeDoc.ketuaName || 'Naufal Miftakhul Siddiq',
+              npm: activeDoc.ketuaNim || '2440506060',
+              role: 'Ketua HIMATIF UNTIDAR',
+              at: formatTodayID()
+            };
+            saveDoc(activeDoc);
+            showToast('Tersimpan lokal (mode offline): Paraf Ketua HIMATIF berhasil.');
+            renderReviewView();
+            return;
+          }
+          alert(res.message || 'Persetujuan Ketua HIMATIF ditolak oleh server.');
+          return;
+        }
+        activeDoc = res.doc;
+        showToast(
+          needsPembina
+            ? 'Surat berhasil diparaf dan diteruskan ke Dekanat FT UNTIDAR!'
+            : 'Surat disahkan resmi oleh Ketua HIMATIF UNTIDAR! QR Code aktif.'
+        );
+        renderReviewView();
+      });
     }
 
     function openDispositionModal() {
@@ -1029,54 +1050,59 @@
       document.getElementById('dispositionModal').style.display = 'none';
     }
 
-    async function confirmWadekApproval() {
-      const note = document.getElementById('dispositionInput').value.trim();
-      const finalNote = note || 'ACC: Disetujui peminjaman fasilitas sesuai permohonan.';
-      const res = await syncApproveDoc(activeDoc.id, 'wadek', finalNote);
-      if (!res.ok) {
-        if (res.networkError) {
-          activeDoc.status = 'disetujui';
-          activeDoc.dispositionNote = finalNote;
-          activeDoc.pembinaApproval = {
-            by: 'Dr. Sigit Iswahyudi, S.T., M.T.',
-            nip: '197510302021211005',
-            role: 'Wakil Dekan Bidang Akademik dan Kemahasiswaan Fakultas Teknik',
-            at: formatTodayID()
-          };
-          saveDoc(activeDoc);
-          closeDispositionModal();
-          showToast('Tersimpan lokal (mode offline): Disposisi Wadek disimpan.');
-          renderReviewView();
+    function confirmWadekApproval() {
+      return runLockedAction(async () => {
+        const note = document.getElementById('dispositionInput').value.trim();
+        const finalNote = note || 'ACC: Disetujui peminjaman fasilitas sesuai permohonan.';
+        const res = await syncApproveDoc(activeDoc.id, 'wadek', finalNote);
+        if (!res.ok) {
+          if (res.networkError) {
+            activeDoc.status = 'disetujui';
+            activeDoc.dispositionNote = finalNote;
+            activeDoc.pembinaApproval = {
+              by: 'Dr. Sigit Iswahyudi, S.T., M.T.',
+              nip: '197510302021211005',
+              role: 'Wakil Dekan Bidang Akademik dan Kemahasiswaan Fakultas Teknik',
+              at: formatTodayID()
+            };
+            saveDoc(activeDoc);
+            closeDispositionModal();
+            showToast('Tersimpan lokal (mode offline): Disposisi Wadek disimpan.');
+            renderReviewView();
+            return;
+          }
+          alert(res.message || 'Pengesahan Wadek FT ditolak oleh server.');
           return;
         }
-        alert(res.message || 'Pengesahan Wadek FT ditolak oleh server.');
-        return;
-      }
-      activeDoc = res.doc;
-      closeDispositionModal();
-      showToast('Surat resmi disahkan oleh Wadek FT! Stempel QR Code Satpam aktif.');
-      renderReviewView();
+        activeDoc = res.doc;
+        closeDispositionModal();
+        showToast('Surat resmi disahkan oleh Wadek FT! Stempel QR Code Satpam aktif.');
+        renderReviewView();
+      });
     }
 
-    async function rejectForRevision() {
-      const reason = prompt('Tuliskan catatan revisi/perbaikan untuk panitia pelaksana:', 'Mohon lengkapi surat pengantar dan rincian jam pinjam ruangan.');
-      if (!reason) return;
-      const res = await syncRejectDoc(activeDoc.id, getCurrentRole(), reason);
-      if (!res.ok) {
-        if (res.networkError) {
-          activeDoc.status = 'revisi';
-          activeDoc.revisionNotes = reason;
-          saveDoc(activeDoc);
-          showToast('Tersimpan lokal (mode offline): Status surat diubah menjadi revisi.');
-          renderReviewView();
+    function rejectForRevision() {
+      return runLockedAction(async () => {
+        const reason = prompt('Tuliskan catatan revisi/perbaikan untuk panitia pelaksana:', 'Mohon lengkapi surat pengantar dan rincian jam pinjam ruangan.');
+        if (!reason || !reason.trim()) return;
+        const cleanReason = reason.trim();
+        const res = await syncRejectDoc(activeDoc.id, getCurrentRole(), cleanReason);
+        if (!res.ok) {
+          if (res.networkError) {
+            activeDoc.status = 'revisi';
+            activeDoc.revisionNotes = cleanReason;
+            saveDoc(activeDoc);
+            showToast('Tersimpan lokal (mode offline): Status surat diubah menjadi revisi.');
+            renderReviewView();
+            return;
+          }
+          alert(res.message || 'Pengembalian revisi ditolak oleh server.');
           return;
         }
-        alert(res.message || 'Pengembalian revisi ditolak oleh server.');
-        return;
-      }
-      activeDoc = res.doc;
-      showToast('Status surat diubah menjadi revisi.');
-      renderReviewView();
+        activeDoc = res.doc;
+        showToast('Status surat diubah menjadi revisi.');
+        renderReviewView();
+      });
     }
 
     function openEditModal() {
@@ -1114,9 +1140,10 @@
       document.getElementById('editDocModal').style.display = 'none';
     }
 
-    async function saveDocumentEdits(e) {
+    function saveDocumentEdits(e) {
       if (e) e.preventDefault();
       if (!activeDoc) return;
+      return runLockedAction(async () => {
 
       const editContactInput = document.getElementById('editContactPerson');
       const rawEditContact = sanitizePhoneDigits(editContactInput.value).slice(0, 15);
@@ -1187,19 +1214,22 @@
       }
 
       renderReviewView();
+      });
     }
 
-    async function handleDeleteCurrentDoc() {
+    function handleDeleteCurrentDoc() {
       if (!activeDoc) return;
-      if (confirm(`Hapus Berkas Surat?\n\nApakah Anda yakin ingin menghapus berkas surat "${activeDoc.regNumber}" dari sistem ValidIn?\nTindakan ini permanen dan tidak dapat dipulihkan.`)) {
-        const res = await syncDeleteDoc(activeDoc.id);
-        if (!res.ok) {
-          alert(res.message || 'Penghapusan berkas ditolak oleh server.');
-          return;
+      return runLockedAction(async () => {
+        if (confirm(`Hapus Berkas Surat?\n\nApakah Anda yakin ingin menghapus berkas surat "${activeDoc.regNumber}" dari sistem ValidIn?\nTindakan ini permanen dan tidak dapat dipulihkan.`)) {
+          const res = await syncDeleteDoc(activeDoc.id);
+          if (!res.ok) {
+            alert(res.message || 'Penghapusan berkas ditolak oleh server.');
+            return;
+          }
+          alert(`Berkas surat ${activeDoc.regNumber} telah dihapus.`);
+          window.location.href = 'index.html';
         }
-        alert(`Berkas surat ${activeDoc.regNumber} telah dihapus.`);
-        window.location.href = 'index.html';
-      }
+      });
     }
   </script>
 </body>

@@ -50,6 +50,8 @@
   line-height: 1.6;
   position: relative;
   border: 1px solid #d4d4d8;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 /* Official UNTIDAR & HIMATIF Dual-Logo Kop Surat */
@@ -200,6 +202,8 @@
 .details-table td {
   padding: 4px 6px;
   vertical-align: top;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .details-table td.col-key {
@@ -222,10 +226,13 @@
 
 .sign-col {
   width: 250px;
+  max-width: 48%;
   text-align: center;
   display: flex;
   flex-direction: column;
   align-items: center;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .sign-title {

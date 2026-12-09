@@ -336,22 +336,31 @@
           regNumber: remoteData.regNumber,
           organization: 'HIMATIF UNTIDAR',
           title: remoteData.title,
-          eventName: 'Kegiatan Resmi FT UNTIDAR',
+          eventName: remoteData.eventName || 'Kegiatan Resmi FT UNTIDAR',
           dispositionNote: remoteData.dispositionNote,
           borrowedItems: remoteData.location,
           location: remoteData.location,
           eventDate: remoteData.eventDate,
           eventTime: remoteData.eventTime,
           submitterName: remoteData.submitterName,
-          submitterNim: '-',
+          submitterNim: remoteData.submitterNim || '-',
           contactPerson: remoteData.contactPerson,
           status: 'disetujui',
           qrToken: remoteData.token,
           hashSha256: remoteData.sha256Digest
         };
       } else {
-        const docs = getDocs();
-        doc = docs.find(d => (d.qrToken || '').toLowerCase() === cleanToken.toLowerCase());
+        const findLocalMatch = (list) =>
+          list.find(
+            (d) =>
+              (d.qrToken || '').toLowerCase() === cleanToken.toLowerCase() ||
+              (d.regNumber || '').toLowerCase() === cleanToken.toLowerCase()
+          );
+        doc = findLocalMatch(getDocs());
+        if (!doc) {
+          await syncDocsFromApi();
+          doc = findLocalMatch(getDocs());
+        }
       }
 
       if (doc && doc.status === 'disetujui') {

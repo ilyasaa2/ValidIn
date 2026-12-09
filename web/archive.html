@@ -157,14 +157,17 @@
 
     function loadArchive() {
       const docs = getDocs();
-      const q = document.getElementById('archiveSearch').value.toLowerCase();
+      const q = document.getElementById('archiveSearch').value.trim().toLowerCase();
+      const role = getCurrentRole();
+      const str = (v) => String(v ?? '').toLowerCase();
 
       const filtered = docs.filter(d => {
-        const matchQ = d.title.toLowerCase().includes(q) ||
-                       d.regNumber.toLowerCase().includes(q) ||
-                       d.organization.toLowerCase().includes(q) ||
-                       d.submitterName.toLowerCase().includes(q) ||
-                       d.qrToken.toLowerCase().includes(q);
+        const matchQ = !q ||
+                       str(d.title).includes(q) ||
+                       str(d.regNumber).includes(q) ||
+                       str(d.organization).includes(q) ||
+                       str(d.submitterName).includes(q) ||
+                       str(d.qrToken).includes(q);
 
         let matchTab = true;
         if (activeArchiveTab === 'disetujui') matchTab = (d.status === 'disetujui');
@@ -204,15 +207,17 @@
           <td><code style="font-family: var(--font-mono); font-size: 0.74rem; background: var(--bg-subtle); padding: 3px 6px; border-radius: var(--radius-xs);">${escapeHtml((doc.qrToken || '').substring(0, 13))}...</code></td>
           <td style="text-align: right; white-space: nowrap;">
             <div style="display: inline-flex; gap: 6px; align-items: center; justify-content: flex-end;">
-              ${doc.status === 'revisi' ? `
+              ${doc.status === 'revisi' && role === 'sekretaris' ? `
                 <a href="review.html?id=${encodeURIComponent(doc.id)}&action=edit" class="btn btn-warning btn-sm" style="background: #d97706; border-color: #d97706; color: white; font-weight: 700;">✏️ Perbaiki</a>
               ` : `
                 <a href="review.html?id=${encodeURIComponent(doc.id)}" class="btn btn-outline btn-sm">Buka</a>
               `}
               ${doc.status === 'disetujui' ? `<a href="verify.html?token=${encodeURIComponent(doc.qrToken || '')}" class="btn btn-outline btn-sm" style="color: var(--seal-green); border-color: var(--seal-green);">Cek QR</a>` : ''}
-              <button type="button" class="btn btn-outline btn-sm js-delete-doc" data-doc-id="${escapeHtml(doc.id)}" data-doc-reg="${escapeHtml(doc.regNumber)}" title="Hapus Berkas Surat" style="color: #dc2626; border-color: #fca5a5; padding: 4px 8px; font-size: 0.82rem;" onmouseover="this.style.background='#fee2e2'" onmouseout="this.style.background='transparent'">
-                🗑️
-              </button>
+              ${(role === 'sekretaris' || role === 'ketua_pelaksana') && doc.status !== 'disetujui' ? `
+                <button type="button" class="btn btn-outline btn-sm js-delete-doc" data-doc-id="${escapeHtml(doc.id)}" data-doc-reg="${escapeHtml(doc.regNumber)}" title="Hapus Berkas Surat" style="color: #dc2626; border-color: #fca5a5; padding: 4px 8px; font-size: 0.82rem;" onmouseover="this.style.background='#fee2e2'" onmouseout="this.style.background='transparent'">
+                  🗑️
+                </button>
+              ` : ''}
             </div>
           </td>
         `;
@@ -232,44 +237,57 @@
 
     async function confirmDeleteDoc(id, regNumber) {
       if (confirm(`Hapus Berkas Surat?\n\nApakah Anda yakin ingin menghapus berkas surat "${regNumber}" dari arsip ValidIn? Data yang dihapus tidak dapat dipulihkan.`)) {
-        await syncDeleteDoc(id);
+        const res = await syncDeleteDoc(id);
+        if (!res.ok) {
+          alert(res.message || 'Penghapusan berkas ditolak oleh server.');
+          return;
+        }
         showToast(`Berkas surat ${regNumber} berhasil dihapus.`);
         renderTabs();
         loadArchive();
       }
     }
 
+    function csvCell(val) {
+      let s = String(val ?? '').replace(/"/g, '""');
+      if (/^[=+\-@\t\r]/.test(s)) {
+        s = `'${s}`;
+      }
+      return `"${s}"`;
+    }
+
     function exportArchiveCsv() {
       const docs = getDocs();
-      let csvContent = 'data:text/csv;charset=utf-8,';
-      csvContent += 'ID,Nomor_Surat,Perihal,Kegiatan,Kategori,Status,Pelaksana,NPM_Pelaksana,Sekretaris,NPM_Sekretaris,Waktu_Kegiatan,Lokasi,UUID_QR\r\n';
+      let csvContent = 'ID,Nomor_Surat,Perihal,Kegiatan,Kategori,Status,Pelaksana,NPM_Pelaksana,Sekretaris,NPM_Sekretaris,Waktu_Kegiatan,Lokasi,UUID_QR\r\n';
 
       docs.forEach(d => {
         const row = [
-          `"${d.id}"`,
-          `"${d.regNumber}"`,
-          `"${d.title.replace(/"/g, '""')}"`,
-          `"${d.eventName.replace(/"/g, '""')}"`,
-          `"${d.type}"`,
-          `"${d.status}"`,
-          `"${d.submitterName}"`,
-          `"${d.submitterNim}"`,
-          `"${d.secretaryName}"`,
-          `"${d.secretaryNim}"`,
-          `"${d.eventDate}"`,
-          `"${d.location}"`,
-          `"${d.qrToken}"`
+          csvCell(d.id),
+          csvCell(d.regNumber),
+          csvCell(d.title),
+          csvCell(d.eventName),
+          csvCell(d.type),
+          csvCell(d.status),
+          csvCell(d.submitterName),
+          csvCell(d.submitterNim),
+          csvCell(d.secretaryName),
+          csvCell(d.secretaryNim),
+          csvCell(d.eventDate),
+          csvCell(d.location),
+          csvCell(d.qrToken)
         ];
         csvContent += row.join(',') + '\r\n';
       });
 
-      const encodedUri = encodeURI(csvContent);
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const blobUrl = URL.createObjectURL(blob);
       const link = document.createElement('a');
-      link.setAttribute('href', encodedUri);
+      link.setAttribute('href', blobUrl);
       link.setAttribute('download', 'arsip_surat_validin_untidar.csv');
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
 
       showToast('Berkas CSV arsip surat UNTIDAR berhasil diunduh!');
     }

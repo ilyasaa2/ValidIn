@@ -652,3 +652,80 @@ test('19. Regresi keamanan: tolak akses tanpa token, cross-sign pelaksana, edit 
   });
   assert.equal(revertApproved.status, 409);
 });
+
+test('20. Regresi QA: tolak regNumber duplikat 409, tolak edit setelah tanda tangan 403, & verifikasi kirim eventName + submitterNim', async () => {
+  const sec = await loginAs('2420506041', '123456');
+  const uniqueReg = `900/E/PH/HIMATIF/UNTIDAR/${runTag}`;
+  const doc1 = await apiRequest('/api/v1/documents', {
+    method: 'POST',
+    token: sec.token,
+    body: {
+      client_ref: crypto.randomUUID(),
+      regNumber: uniqueReg,
+      title: `Surat Unik RegNumber ${runTag}`,
+      type: 'Permohonan Izin Kegiatan',
+      eventName: 'Seminar Keamanan QA',
+      location: `Ruang QA ${runTag}`,
+      eventDate: testDate,
+      eventTime: '08.00 - 10.00 WIB',
+      submitterName: 'Emannuel Henji Pratama Putra',
+      submitterNim: '2505060012',
+      contactPerson: '6285184709553',
+      requiresKetua: false,
+      requiresPembina: true
+    }
+  });
+  assert.equal(doc1.status, 201);
+
+  // 1. Duplikat regNumber ditolak 409
+  const dupRegDoc = await apiRequest('/api/v1/documents', {
+    method: 'POST',
+    token: sec.token,
+    body: {
+      client_ref: crypto.randomUUID(),
+      regNumber: uniqueReg,
+      title: `Surat Duplikat RegNumber ${runTag}`,
+      type: 'Permohonan Izin Kegiatan',
+      eventName: 'Seminar Duplikat',
+      location: `Ruang QA 2 ${runTag}`,
+      eventDate: testDate,
+      eventTime: '11.00 - 13.00 WIB',
+      submitterName: 'Emannuel Henji Pratama Putra',
+      submitterNim: '2505060012',
+      contactPerson: '6285184709553'
+    }
+  });
+  assert.equal(dupRegDoc.status, 409);
+
+  // 2. Pelaksana approve -> menunggu_pembina, lalu Sekretaris tidak bisa edit (bait-and-switch blocked 403)
+  const henji = await loginAs('2505060012', '123456');
+  const pelApp = await apiRequest(`/api/v1/documents/${doc1.json.data.id}/approve`, {
+    method: 'POST',
+    token: henji.token,
+    body: {}
+  });
+  assert.equal(pelApp.status, 200);
+  assert.equal(pelApp.json.data.status, 'menunggu_pembina');
+
+  const tamperEdit = await apiRequest(`/api/v1/documents/${doc1.json.data.id}`, {
+    method: 'PUT',
+    token: sec.token,
+    body: { title: 'Judul Diubah Diam-Diam Setelah TTD' }
+  });
+  assert.equal(tamperEdit.status, 403);
+
+  // 3. Wadek approve -> verification mengembalikan eventName, submitterNim, dan sha256Digest terikat
+  const wadek = await loginAs('197510302021211005', '197510');
+  const wadekApp = await apiRequest(`/api/v1/documents/${doc1.json.data.id}/approve`, {
+    method: 'POST',
+    token: wadek.token,
+    body: { dispositionNote: 'ACC QA' }
+  });
+  assert.equal(wadekApp.status, 200);
+
+  const ver = await apiRequest(`/api/v1/verification/${wadekApp.json.data.qrToken}`);
+  assert.equal(ver.status, 200);
+  assert.equal(ver.json.data.eventName, 'Seminar Keamanan QA');
+  assert.equal(ver.json.data.submitterNim, '2505060012');
+  assert.equal(ver.json.data.sha256Digest.length, 64);
+});

@@ -278,16 +278,18 @@
       `;
 
       // Filter Data
-      const q = document.getElementById('searchInput').value.toLowerCase();
+      const q = document.getElementById('searchInput').value.trim().toLowerCase();
       const type = document.getElementById('typeFilter').value;
       const status = activeFilterStatus;
+      const str = (v) => String(v ?? '').toLowerCase();
 
       const filtered = docs.filter(doc => {
-        const matchQ = doc.title.toLowerCase().includes(q) ||
-                       doc.regNumber.toLowerCase().includes(q) ||
-                       doc.submitterName.toLowerCase().includes(q) ||
-                       doc.secretaryName.toLowerCase().includes(q) ||
-                       doc.eventName.toLowerCase().includes(q);
+        const matchQ = !q ||
+                       str(doc.title).includes(q) ||
+                       str(doc.regNumber).includes(q) ||
+                       str(doc.submitterName).includes(q) ||
+                       str(doc.secretaryName).includes(q) ||
+                       str(doc.eventName).includes(q);
         const matchType = (type === 'all') || (doc.type === type);
         
         let matchStatus = true;

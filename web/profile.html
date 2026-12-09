@@ -109,7 +109,7 @@
 
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
           <div style="font-size: 0.8rem; color: var(--text-tertiary);">Status Kredensial: <strong>Terverifikasi Aktif ✓</strong></div>
-          <button class="btn btn-primary" onclick="showToast('Data identitas dan sertifikat digital disinkronisasi!')">
+          <button class="btn btn-primary" onclick="syncProfileFromServer()">
             Sinkronkan Kredensial
           </button>
         </div>
@@ -127,6 +127,23 @@
       loadProfileData(getCurrentRole());
     });
 
+    async function syncProfileFromServer() {
+      const res = await apiRequestDetailed('/auth/me', { method: 'GET' }, 5000);
+      if (!res.networkError && res.ok && res.data && res.data.data) {
+        const currentToken = getAuthToken();
+        setAuthSession(currentToken, res.data.data);
+        renderHeader('profile');
+        loadProfileData(getCurrentRole());
+        showToast('Kredensial profil berhasil disinkronkan dari server.');
+        return;
+      }
+      if (res.networkError) {
+        showToast('Server tidak terjangkau; menampilkan kredensial lokal perangkat.');
+      } else {
+        showToast((res.data && res.data.message) || 'Sesi tidak valid, silakan login ulang.');
+      }
+    }
+
     function loadProfileData(roleKey) {
       const prof = getUserProfileByRole(roleKey);
 
@@ -138,7 +155,7 @@
       document.getElementById('profileAvatar').textContent = prof.initials;
       document.getElementById('profileAvatar').style.backgroundColor = prof.stampColor;
       document.getElementById('profileName').textContent = prof.name;
-      document.getElementById('profileRoleDesc').textContent = `${prof.roleLabel} &bull; ${prof.org}`;
+      document.getElementById('profileRoleDesc').textContent = `${prof.roleLabel} • ${prof.org}`;
       document.getElementById('profileIdNum').value = prof.idNum;
       document.getElementById('profileEmail').value = prof.email;
       document.getElementById('profileDutyDesc').textContent = prof.dutyDesc;
