@@ -149,7 +149,7 @@
             </div>
           </div>
 
-        <article class="official-paper panel-fade-in" id="officialPaper">
+        <article class="official-paper panel-fade-in" id="officialPaper" style="display: none;">
           <!-- Official UNTIDAR & HIMATIF Dual-Logo Kop Surat -->
           <header class="untidar-letterhead">
             <div class="emblem-untidar-wrapper">
@@ -853,6 +853,9 @@
       // Uploaded PDF panel (auto-show original PDF preview when available)
       const pdfPanel = document.getElementById('uploadedPdfPanel');
       const officialPaper = document.getElementById('officialPaper');
+      if (officialPaper && !doc.hasAttachmentFile) {
+        officialPaper.style.display = '';
+      }
       if (pdfPanel && doc.attachmentName) {
         pdfPanel.style.display = 'block';
         const sizeLbl = doc.attachmentSizeBytes
