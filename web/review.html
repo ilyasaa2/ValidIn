@@ -655,6 +655,7 @@
         (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
       );
       const expectedDocId = doc.id;
+      if (officialPaper) officialPaper.style.display = 'none';
       if (window.__loadedPdfDocId === expectedDocId && __activePdfBlobUrl) {
         if (notice) notice.style.display = 'none';
         if (wrap) wrap.style.display = 'block';
