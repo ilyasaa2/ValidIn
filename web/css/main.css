@@ -323,6 +323,121 @@ body {
   flex-shrink: 0;
 }
 
+/* User Account & Logout Dropdown */
+.user-dropdown-wrapper {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.user-dropdown-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 270px;
+  background-color: var(--bg-surface);
+  border: 1.5px solid var(--navy-900);
+  border-radius: var(--radius-md);
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.14);
+  z-index: 1000;
+  display: none;
+  overflow: hidden;
+}
+
+.user-dropdown-menu.open {
+  display: block;
+}
+
+.user-dropdown-header {
+  padding: 12px 14px;
+  background: linear-gradient(135deg, var(--navy-900) 0%, #1e3a8a 100%);
+  color: #ffffff;
+}
+
+.user-dropdown-name {
+  font-size: 0.88rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.user-dropdown-role {
+  font-size: 0.74rem;
+  color: #cbd5e1;
+  margin-top: 2px;
+}
+
+.user-dropdown-id {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: #93c5fd;
+  margin-top: 4px;
+}
+
+.user-dropdown-body {
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.user-dropdown-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-xs);
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  text-decoration: none;
+  background: transparent;
+  border: none;
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.user-dropdown-item:hover {
+  background-color: var(--bg-subtle);
+}
+
+.user-dropdown-switcher {
+  padding: 6px 10px;
+  border-top: 1px solid var(--border-light);
+  border-bottom: 1px solid var(--border-light);
+  margin: 4px 0;
+}
+
+.user-dropdown-switcher label {
+  display: block;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 4px;
+}
+
+.user-dropdown-switcher select {
+  width: 100%;
+  font-size: 0.76rem;
+  padding: 5px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xs);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+}
+
+.user-dropdown-logout {
+  color: #dc2626;
+  font-weight: 700;
+}
+
+.user-dropdown-logout:hover {
+  background-color: #fef2f2;
+}
+
 .user-chip-meta {
   display: flex;
   flex-direction: column;
