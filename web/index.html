@@ -62,9 +62,6 @@
         <h2 style="font-size: 1.35rem; font-weight: 800; margin: 4px 0;" id="bannerOfficerName">Nama Pejabat</h2>
         <p style="font-size: 0.86rem; opacity: 0.9; max-width: 680px;" id="bannerOfficerDuty">Deskripsi wewenang dan tugas...</p>
       </div>
-      <div id="bannerActionBtn">
-        <!-- Injected dynamically -->
-      </div>
     </div>
 
     <!-- Role-Adapted KPI Metrics Tiles (Clickable to Filter!) -->
@@ -147,49 +144,9 @@
       const profile = getUserProfileByRole(role);
 
       document.getElementById('breadRoleTitle').textContent = profile.roleLabel;
-      document.getElementById('bannerOfficerSubtitle').textContent = `AKUN RESMI: ${profile.roleLabel.toUpperCase()} &bull; ${profile.dept}`;
+      document.getElementById('bannerOfficerSubtitle').textContent = `AKUN RESMI: ${profile.roleLabel.toUpperCase()} • ${profile.dept}`;
       document.getElementById('bannerOfficerName').textContent = `${profile.name} (${profile.idNum})`;
       document.getElementById('bannerOfficerDuty').textContent = profile.dutyDesc;
-
-      const bannerAction = document.getElementById('bannerActionBtn');
-      if (role === 'sekretaris') {
-        bannerAction.innerHTML = `
-          <a href="submit.html" class="btn btn-secondary btn-lg" style="white-space: nowrap;">
-            <svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
-            Buat & Unggah Surat Baru
-          </a>
-        `;
-      } else if (role === 'ketua_pelaksana') {
-        bannerAction.innerHTML = `
-          <button onclick="setStatusFilter('menunggu_pelaksana')" class="btn btn-outline btn-lg" style="background: rgba(255,255,255,0.15); border-color: rgba(255,255,255,0.3); color: white; white-space: nowrap;">
-            Periksa Surat Perlu Tanda Tangan &rarr;
-          </button>
-        `;
-      } else if (role === 'ketua_himatif') {
-        bannerAction.innerHTML = `
-          <button onclick="setStatusFilter('menunggu_ketua')" class="btn btn-outline btn-lg" style="background: rgba(255,255,255,0.15); border-color: rgba(255,255,255,0.3); color: white; white-space: nowrap;">
-            Periksa Antrean Cap HIMATIF &rarr;
-          </button>
-        `;
-      } else if (role === 'satpam') {
-        bannerAction.innerHTML = `
-          <a href="verify.html" class="btn btn-outline btn-lg" style="background: rgba(255,255,255,0.15); border-color: rgba(255,255,255,0.3); color: white; white-space: nowrap;">
-            ★ Pindai QR Pos Satpam &rarr;
-          </a>
-        `;
-      } else if (role === 'admin') {
-        bannerAction.innerHTML = `
-          <a href="admin.html" class="btn btn-outline btn-lg" style="background: rgba(255,255,255,0.15); border-color: rgba(255,255,255,0.3); color: white; white-space: nowrap;">
-            Kelola Akun Pengguna &rarr;
-          </a>
-        `;
-      } else {
-        bannerAction.innerHTML = `
-          <button onclick="setStatusFilter('menunggu_pembina')" class="btn btn-outline btn-lg" style="background: rgba(255,255,255,0.15); border-color: rgba(255,255,255,0.3); color: white; white-space: nowrap;">
-            Buka Meja Disposisi Wadek FT &rarr;
-          </button>
-        `;
-      }
     }
 
     function setStatusFilter(statusVal) {
