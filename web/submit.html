@@ -509,13 +509,18 @@
           <footer class="site-footer" id="siteFooter" style="margin-top: 24px; padding: 14px 0 0;"></footer>
         </div>
 
-        <!-- Panel Kanan (50%, Latar #F3F4F6): Live Preview Dokumen Resmi A4 -->
-        <aside class="studio-preview-pane" aria-label="Pratinjau langsung dokumen resmi">
+        <!-- Panel Kanan (50%, Latar #F3F4F6): Pratinjau Dokumen PDF Asli -->
+        <aside class="studio-preview-pane" aria-label="Pratinjau langsung dokumen PDF">
           <div class="desk-controls" style="margin-bottom: 10px;">
-            <span>Pratinjau Langsung Lembar Surat A4</span>
-            <span>Draf 1/1</span>
+            <span>Pratinjau Dokumen PDF Asli</span>
+            <span id="pdfPreviewPageInfo">Belum ada berkas</span>
           </div>
-          <article class="official-paper" id="livePreviewPaper">
+          <div id="pdfPreviewEmptyState" style="background: #ffffff; border: 1px dashed #cbd5e1; border-radius: 4px; padding: 64px 24px; text-align: center; color: #64748b; font-size: 0.88rem;">
+            <div style="font-weight: 600; color: #334155; margin-bottom: 6px;">Belum Ada Dokumen PDF</div>
+            <div>Pratinjau dokumen asli akan muncul di sini setelah Anda memilih berkas PDF di sebelah kiri.</div>
+          </div>
+          <iframe id="submitPdfPreviewFrame" title="Pratinjau PDF Surat" style="display: none; width: 100%; height: 760px; border: 1px solid #cbd5e1; border-radius: 4px; background: #ffffff;"></iframe>
+          <article class="official-paper" id="livePreviewPaper" style="display: none;">
             <header class="untidar-letterhead">
               <div class="emblem-untidar">
                 <img src="assets/img/logo_untidar.png" alt="Logo Universitas Tidar" class="letterhead-logo-img">
@@ -1128,7 +1133,42 @@
       return filled;
     }
 
+    let currentPdfPreviewUrl = null;
+
+    function showRealPdfPreview(file, numPages) {
+      const frame = document.getElementById('submitPdfPreviewFrame');
+      const empty = document.getElementById('pdfPreviewEmptyState');
+      const info = document.getElementById('pdfPreviewPageInfo');
+      if (currentPdfPreviewUrl) {
+        URL.revokeObjectURL(currentPdfPreviewUrl);
+      }
+      currentPdfPreviewUrl = URL.createObjectURL(file);
+      if (frame) {
+        frame.src = currentPdfPreviewUrl;
+        frame.style.display = 'block';
+      }
+      if (empty) empty.style.display = 'none';
+      if (info) info.textContent = numPages ? `${numPages} halaman` : 'PDF aktif';
+    }
+
+    function clearRealPdfPreview() {
+      const frame = document.getElementById('submitPdfPreviewFrame');
+      const empty = document.getElementById('pdfPreviewEmptyState');
+      const info = document.getElementById('pdfPreviewPageInfo');
+      if (currentPdfPreviewUrl) {
+        URL.revokeObjectURL(currentPdfPreviewUrl);
+        currentPdfPreviewUrl = null;
+      }
+      if (frame) {
+        frame.src = '';
+        frame.style.display = 'none';
+      }
+      if (empty) empty.style.display = 'block';
+      if (info) info.textContent = 'Belum ada berkas';
+    }
+
     function rejectPdfAttachment(reason) {
+      clearRealPdfPreview();
       hasAttachment = false;
       attachedFileName = '';
       attachedFileSizeLabel = '';
@@ -1269,6 +1309,7 @@
           ? `${(file.size / (1024 * 1024)).toFixed(1)} MB`
           : `${Math.max(1, Math.round(file.size / 1024))} KB`;
         renderAttachmentUi();
+        showRealPdfPreview(file, parsed.numPages);
 
         const count = autofillFromPdfText(extractedText, file.name);
         if (count > 0) {
@@ -1295,6 +1336,7 @@
     }
 
     function removeAttachment() {
+      clearRealPdfPreview();
       hasAttachment = false;
       attachedFileName = '';
       attachedFileSizeLabel = '';
