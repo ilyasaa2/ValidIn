@@ -208,6 +208,105 @@ body {
   border-color: var(--navy-900);
 }
 
+.user-account-chip:focus-visible {
+  outline: 2px solid var(--navy-900);
+  outline-offset: 2px;
+}
+
+.user-menu-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.user-chip-caret {
+  font-size: 0.68rem;
+  color: var(--text-secondary);
+  margin-left: 2px;
+  transition: transform 0.15s ease;
+}
+
+.user-menu-wrap.open .user-chip-caret {
+  transform: rotate(180deg);
+}
+
+.user-dropdown-menu {
+  display: none;
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  min-width: 240px;
+  background-color: #ffffff;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-modal);
+  padding: 6px;
+  z-index: 250;
+}
+
+.user-menu-wrap.open .user-dropdown-menu {
+  display: block;
+}
+
+.user-dropdown-header {
+  padding: 8px 10px 10px;
+  border-bottom: 1px solid var(--border-light);
+  margin-bottom: 4px;
+}
+
+.user-dropdown-name {
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: var(--text-primary);
+  line-height: 1.25;
+}
+
+.user-dropdown-meta {
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  margin-top: 2px;
+}
+
+.user-dropdown-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 10px;
+  border: none;
+  background: transparent;
+  border-radius: var(--radius-xs);
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  text-decoration: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.user-dropdown-item:hover,
+.user-dropdown-item:focus-visible {
+  background-color: var(--bg-subtle);
+  outline: none;
+}
+
+.user-dropdown-item.danger {
+  color: #b91c1c;
+}
+
+.user-dropdown-item.danger:hover,
+.user-dropdown-item.danger:focus-visible {
+  background-color: #fef2f2;
+}
+
+.user-dropdown-divider {
+  height: 1px;
+  background-color: var(--border-light);
+  margin: 4px 0;
+}
+
 .user-chip-avatar {
   width: 28px;
   height: 28px;

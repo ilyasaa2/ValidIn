@@ -1224,19 +1224,63 @@ function renderHeader(activePage = 'dashboard') {
       </nav>
 
       <div class="header-actions">
-        <div class="user-account-chip" title="${escapeHtml(profile.name)} (${escapeHtml(profile.idNum)})">
-          <div class="user-chip-avatar">${escapeHtml(profile.initials)}</div>
-          <div class="user-chip-meta">
-            <div class="user-chip-name">${escapeHtml(profile.name)}</div>
-            <div class="user-chip-role">${escapeHtml(profile.roleLabel)}</div>
+        <div class="user-menu-wrap" id="headerAccountMenuWrap">
+          <button type="button" id="headerAccountToggle" class="user-account-chip" aria-haspopup="menu" aria-expanded="false" title="Menu Akun &amp; Keluar">
+            <div class="user-chip-avatar">${escapeHtml(profile.initials)}</div>
+            <div class="user-chip-meta">
+              <div class="user-chip-name">${escapeHtml(profile.name)}</div>
+              <div class="user-chip-role">${escapeHtml(profile.roleLabel)}</div>
+            </div>
+            <span class="user-chip-caret" aria-hidden="true">&#9662;</span>
+          </button>
+          <div id="headerAccountDropdown" class="user-dropdown-menu" role="menu" aria-labelledby="headerAccountToggle">
+            <div class="user-dropdown-header">
+              <div class="user-dropdown-name">${escapeHtml(profile.name)}</div>
+              <div class="user-dropdown-meta">${escapeHtml(profile.roleLabel)} &bull; ${escapeHtml(profile.idNum)}</div>
+            </div>
+            <a href="profile.html" class="user-dropdown-item" role="menuitem">Profil &amp; Otoritas Akun</a>
+            ${currentRole === 'admin' ? '<a href="admin.html" class="user-dropdown-item" role="menuitem">Panel Manajemen Akun</a>' : ''}
+            <div class="user-dropdown-divider"></div>
+            <button type="button" id="headerLogoutBtn" class="user-dropdown-item danger" role="menuitem">
+              Keluar / Ganti Akun
+            </button>
           </div>
         </div>
-        <button type="button" id="headerLogoutBtn" class="btn btn-outline btn-sm" title="Keluar ke halaman login" style="white-space: nowrap;">
-          Keluar / Ganti Akun
-        </button>
       </div>
     </div>
   `;
+
+  const menuWrap = document.getElementById('headerAccountMenuWrap');
+  const menuToggle = document.getElementById('headerAccountToggle');
+  if (menuWrap && menuToggle) {
+    menuToggle.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const willOpen = !menuWrap.classList.contains('open');
+      menuWrap.classList.toggle('open', willOpen);
+      menuToggle.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+    });
+    if (!window.__validinAccountMenuDocBound) {
+      window.__validinAccountMenuDocBound = true;
+      document.addEventListener('click', (e) => {
+        const activeWrap = document.getElementById('headerAccountMenuWrap');
+        const activeToggle = document.getElementById('headerAccountToggle');
+        if (activeWrap && activeToggle && !activeWrap.contains(e.target)) {
+          activeWrap.classList.remove('open');
+          activeToggle.setAttribute('aria-expanded', 'false');
+        }
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          const activeWrap = document.getElementById('headerAccountMenuWrap');
+          const activeToggle = document.getElementById('headerAccountToggle');
+          if (activeWrap && activeToggle) {
+            activeWrap.classList.remove('open');
+            activeToggle.setAttribute('aria-expanded', 'false');
+          }
+        }
+      });
+    }
+  }
 
   const logoutBtn = document.getElementById('headerLogoutBtn');
   if (logoutBtn) {
