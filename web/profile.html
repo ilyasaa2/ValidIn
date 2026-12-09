@@ -49,55 +49,7 @@
         <p>Data identitas pejabat pengesah, sertifikat digital, dan cap ormawa/fakultas resmi Universitas Tidar.</p>
       </div>
       <div>
-        <button class="btn btn-outline" onclick="resetDemoData()">Muat Ulang Data Bawaan UNTIDAR</button>
-      </div>
-    </div>
-
-    <!-- Quick Switcher Between All 4 Officers -->
-    <div style="margin-bottom: 8px;">
-      <div style="font-size: 0.74rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-tertiary); margin-bottom: 8px;">
-        PILIH AKUN PEJABAT PENGESAH UNTIDAR:
-      </div>
-      <div class="officer-selector-grid">
-        <div class="officer-card-btn" id="cardBtn_sekretaris" onclick="selectProfileOfficer('sekretaris')">
-          <div style="width: 34px; height: 34px; border-radius: var(--radius-xs); background: #0284c7; color: white; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 0.8rem;">HA</div>
-          <div>
-            <div style="font-weight: 700; font-size: 0.82rem;">Hanif Abdillah A.</div>
-            <div style="font-size: 0.7rem; color: var(--text-secondary);">Sekretaris Panitia</div>
-          </div>
-        </div>
-
-        <div class="officer-card-btn" id="cardBtn_ketua_pelaksana" onclick="selectProfileOfficer('ketua_pelaksana')">
-          <div style="width: 34px; height: 34px; border-radius: var(--radius-xs); background: #2563eb; color: white; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 0.8rem;">EH</div>
-          <div>
-            <div style="font-weight: 700; font-size: 0.82rem;">Emannuel Henji P.</div>
-            <div style="font-size: 0.7rem; color: var(--text-secondary);">Ketua Pelaksana</div>
-          </div>
-        </div>
-
-        <div class="officer-card-btn" id="cardBtn_ketua_himatif" onclick="selectProfileOfficer('ketua_himatif')">
-          <div style="width: 34px; height: 34px; border-radius: var(--radius-xs); background: #1e3a8a; color: white; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 0.8rem;">NM</div>
-          <div>
-            <div style="font-weight: 700; font-size: 0.82rem;">Naufal Miftakhul S.</div>
-            <div style="font-size: 0.7rem; color: var(--text-secondary);">Ketua HIMATIF</div>
-          </div>
-        </div>
-
-        <div class="officer-card-btn" id="cardBtn_wadek" onclick="selectProfileOfficer('wadek')">
-          <div style="width: 34px; height: 34px; border-radius: var(--radius-xs); background: #991b1b; color: white; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 0.8rem;">SI</div>
-          <div>
-            <div style="font-weight: 700; font-size: 0.82rem;">Dr. Sigit Iswahyudi</div>
-            <div style="font-size: 0.7rem; color: var(--text-secondary);">Wakil Dekan FT</div>
-          </div>
-        </div>
-
-        <div class="officer-card-btn" id="cardBtn_satpam" onclick="selectProfileOfficer('satpam')">
-          <div style="width: 34px; height: 34px; border-radius: var(--radius-xs); background: #374151; color: white; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 0.8rem;">ST</div>
-          <div>
-            <div style="font-weight: 700; font-size: 0.82rem;">Sutrisno</div>
-            <div style="font-size: 0.7rem; color: var(--text-secondary);">Satpam FT 03</div>
-          </div>
-        </div>
+        <button class="btn btn-outline" onclick="logoutAccount()">Keluar / Ganti Akun</button>
       </div>
     </div>
 
@@ -174,13 +126,6 @@
       renderFooter();
       loadProfileData(getCurrentRole());
     });
-
-    function selectProfileOfficer(roleKey) {
-      setCurrentRole(roleKey);
-      renderHeader('profile');
-      loadProfileData(roleKey);
-      showToast(`Beralih profil ke: ${getUserProfileByRole(roleKey).name}`);
-    }
 
     function loadProfileData(roleKey) {
       const prof = getUserProfileByRole(roleKey);

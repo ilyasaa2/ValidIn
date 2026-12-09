@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="css/main.css">
   <style>
     .login-shell {
-      max-width: 480px;
+      max-width: 500px;
       width: 100%;
       padding: 24px 16px 40px;
       margin: 0 auto;
@@ -45,41 +45,18 @@
       margin-top: 2px;
     }
 
-    .mode-switcher {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 4px;
-      background-color: #f1f5f9;
-      border: 1px solid var(--border-light);
-      border-radius: var(--radius-md);
-      padding: 4px;
-      margin-bottom: 18px;
-    }
-
-    .mode-tab-btn {
-      height: 42px;
-      border: 1px solid transparent;
-      border-radius: var(--radius-sm);
-      background: transparent;
-      font-family: inherit;
-      font-size: 0.85rem;
-      font-weight: 600;
-      color: var(--text-secondary);
-      cursor: pointer;
-      transition: all 0.15s ease;
-    }
-
-    .mode-tab-btn.active {
-      background-color: #ffffff;
-      color: var(--navy-900);
+    .login-card-heading {
+      font-size: 1.05rem;
       font-weight: 800;
-      border-color: var(--border-light);
-      box-shadow: var(--shadow-subtle);
+      color: var(--navy-900);
+      margin-bottom: 4px;
     }
 
-    .mode-tab-btn:disabled {
-      opacity: 0.6;
-      cursor: not-allowed;
+    .login-card-note {
+      font-size: 0.8rem;
+      color: var(--text-secondary);
+      margin-bottom: 18px;
+      line-height: 1.45;
     }
 
     .error-banner {
@@ -142,6 +119,79 @@
       background-color: #fffafa;
     }
 
+    .admin-only-notice {
+      margin-top: 14px;
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      background-color: #f8fafc;
+      border: 1px solid var(--border-light);
+      font-size: 0.76rem;
+      color: #334155;
+      line-height: 1.45;
+    }
+
+    .demo-accounts-card {
+      margin-top: 14px;
+      padding: 16px;
+      background-color: #ffffff;
+      border: 1px solid var(--border-light);
+      border-radius: var(--radius-md);
+    }
+
+    .demo-accounts-title {
+      font-size: 0.76rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--navy-900);
+      margin-bottom: 10px;
+    }
+
+    .demo-account-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    @media (max-width: 480px) {
+      .demo-account-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .demo-account-btn {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 2px;
+      padding: 8px 10px;
+      background-color: #f8fafc;
+      border: 1px solid var(--border-light);
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      text-align: left;
+      transition: border-color 0.15s ease, background-color 0.15s ease;
+    }
+
+    .demo-account-btn:hover,
+    .demo-account-btn:focus-visible {
+      border-color: var(--navy-900);
+      background-color: #eff6ff;
+      outline: none;
+    }
+
+    .demo-role-label {
+      font-size: 0.74rem;
+      font-weight: 800;
+      color: var(--navy-900);
+    }
+
+    .demo-role-cred {
+      font-size: 0.7rem;
+      font-family: var(--font-mono);
+      color: #334155;
+    }
+
     .public-qr-btn {
       width: 100%;
       margin-top: 14px;
@@ -170,10 +220,10 @@
     </div>
 
     <div class="card-panel" style="padding: 24px;">
-      <div class="mode-switcher" role="tablist" aria-label="Mode Autentikasi">
-        <button type="button" id="tabLoginBtn" class="mode-tab-btn active" onclick="switchAuthTab('login')">Masuk Akun</button>
-        <button type="button" id="tabRegisterBtn" class="mode-tab-btn" onclick="switchAuthTab('register')">Daftar Mahasiswa</button>
-      </div>
+      <div class="login-card-heading">Masuk ke Akun Terdaftar</div>
+      <p class="login-card-note">
+        Akses portal hanya tersedia bagi pengguna yang akunnya telah didaftarkan oleh Administrator ValidIn FT UNTIDAR.
+      </p>
 
       <div id="authErrorBanner" class="error-banner" role="alert">
         <svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24" style="flex-shrink: 0; margin-top: 1px;">
@@ -182,11 +232,10 @@
         <span id="authErrorText">Terjadi kesalahan.</span>
       </div>
 
-      <!-- Form Masuk Akun -->
       <form id="loginForm" onsubmit="handleRegularLogin(event)" novalidate>
         <div class="form-group" style="margin-bottom: 14px;">
-          <label class="form-label" for="loginIdInput">NPM / NIP / Email UNTIDAR</label>
-          <input type="text" id="loginIdInput" class="form-input" placeholder="Contoh: 2420506041" autocomplete="username" style="font-family: var(--font-mono);" oninput="clearAuthErrors()">
+          <label class="form-label" for="loginIdInput">NPM / NIP / ID Akun / Email UNTIDAR</label>
+          <input type="text" id="loginIdInput" class="form-input" placeholder="Contoh: 2420506041 atau ADMIN01" autocomplete="username" style="font-family: var(--font-mono);" oninput="clearAuthErrors()">
           <span id="loginIdError" class="field-error"></span>
         </div>
 
@@ -204,45 +253,39 @@
         </button>
       </form>
 
-      <!-- Form Daftar Mahasiswa -->
-      <form id="registerForm" onsubmit="handleStudentRegister(event)" style="display: none;" novalidate>
-        <div class="form-group" style="margin-bottom: 12px;">
-          <label class="form-label" for="regNameInput">Nama Lengkap Mahasiswa *</label>
-          <input type="text" id="regNameInput" class="form-input" placeholder="Masukkan nama lengkap" oninput="clearAuthErrors()">
-          <span id="regNameError" class="field-error"></span>
-        </div>
+      <div class="admin-only-notice">
+        <strong>Belum memiliki akun?</strong> Pendaftaran mandiri dinonaktifkan untuk mencegah penyalahgunaan wewenang. Hubungi <strong>Administrator ValidIn FT UNTIDAR</strong> untuk penerbitan akun resmi.
+      </div>
+    </div>
 
-        <div class="form-group" style="margin-bottom: 12px;">
-          <label class="form-label" for="regNpmInput">NPM Mahasiswa (10 Digit) *</label>
-          <input type="text" id="regNpmInput" class="form-input" inputmode="numeric" maxlength="10" placeholder="Contoh: 2420506099" style="font-family: var(--font-mono);" oninput="this.value = this.value.replace(/\D/g, ''); clearAuthErrors()">
-          <span id="regNpmError" class="field-error"></span>
-        </div>
-
-        <div class="form-group" style="margin-bottom: 12px;">
-          <label class="form-label" for="regRoleSelect">Peran di Kepanitiaan *</label>
-          <select id="regRoleSelect" class="form-select">
-            <option value="sekretaris">Sekretaris Panitia (Pembuat Surat)</option>
-            <option value="ketua_pelaksana">Ketua Pelaksana Kegiatan</option>
-          </select>
-        </div>
-
-        <div class="form-group" style="margin-bottom: 16px;">
-          <label class="form-label" for="regPasswordInput">Buat PIN / Kata Sandi (Min. 6 Karakter) *</label>
-          <div class="password-wrap">
-            <input type="password" id="regPasswordInput" class="form-input" placeholder="Minimal 6 karakter" autocomplete="new-password" style="font-family: var(--font-mono);" oninput="clearAuthErrors()">
-            <button type="button" class="toggle-pin-btn" onclick="togglePasswordVisibility('regPasswordInput', this)">Tampilkan</button>
-          </div>
-          <span id="regPasswordError" class="field-error"></span>
-        </div>
-
-        <button type="submit" id="registerSubmitBtn" class="btn btn-success btn-lg" style="width: 100%; height: 48px;">
-          Daftar &amp; Masuk Sekarang
+    <div class="demo-accounts-card">
+      <div class="demo-accounts-title">Akun Demo Uji Coba (Klik untuk Isi Otomatis)</div>
+      <div class="demo-account-grid">
+        <button type="button" class="demo-account-btn" onclick="fillDemoCredentials('ADMIN01', '123456')">
+          <span class="demo-role-label">Administrator FT (Kelola Akun)</span>
+          <span class="demo-role-cred">ADMIN01 &bull; PIN: 123456</span>
         </button>
-
-        <p style="font-size: 0.74rem; color: var(--text-tertiary); margin-top: 10px; line-height: 1.45;">
-          Akun Pejabat (Ketua HIMATIF, Wakil Dekan I FT) dan Petugas Satpam hanya diterbitkan oleh administrator FT UNTIDAR.
-        </p>
-      </form>
+        <button type="button" class="demo-account-btn" onclick="fillDemoCredentials('2420506041', '123456')">
+          <span class="demo-role-label">Sekretaris Panitia</span>
+          <span class="demo-role-cred">2420506041 &bull; PIN: 123456</span>
+        </button>
+        <button type="button" class="demo-account-btn" onclick="fillDemoCredentials('2505060012', '123456')">
+          <span class="demo-role-label">Ketua Pelaksana</span>
+          <span class="demo-role-cred">2505060012 &bull; PIN: 123456</span>
+        </button>
+        <button type="button" class="demo-account-btn" onclick="fillDemoCredentials('2440506060', '244050')">
+          <span class="demo-role-label">Ketua HIMATIF</span>
+          <span class="demo-role-cred">2440506060 &bull; PIN: 244050</span>
+        </button>
+        <button type="button" class="demo-account-btn" onclick="fillDemoCredentials('197510302021211005', '197510')">
+          <span class="demo-role-label">Wakil Dekan FT</span>
+          <span class="demo-role-cred">197510302021211005 &bull; 197510</span>
+        </button>
+        <button type="button" class="demo-account-btn" onclick="fillDemoCredentials('SAT-UNTIDAR-09', '000009')">
+          <span class="demo-role-label">Petugas Satpam</span>
+          <span class="demo-role-cred">SAT-UNTIDAR-09 &bull; 000009</span>
+        </button>
+      </div>
     </div>
 
     <button type="button" id="publicQrBtn" class="btn public-qr-btn" onclick="openPublicQrVerify()">
@@ -260,30 +303,16 @@
 
   <script src="js/shared.js"></script>
   <script>
-    let activeTab = 'login';
     let isSubmitting = false;
     let rateLimitTimer = null;
 
-    function switchAuthTab(tab) {
+    function fillDemoCredentials(identifier, pin) {
       if (isSubmitting) return;
-      activeTab = tab;
       clearAuthErrors();
-      const loginForm = document.getElementById('loginForm');
-      const registerForm = document.getElementById('registerForm');
-      const tabLoginBtn = document.getElementById('tabLoginBtn');
-      const tabRegisterBtn = document.getElementById('tabRegisterBtn');
-
-      if (tab === 'register') {
-        loginForm.style.display = 'none';
-        registerForm.style.display = 'block';
-        tabLoginBtn.classList.remove('active');
-        tabRegisterBtn.classList.add('active');
-      } else {
-        registerForm.style.display = 'none';
-        loginForm.style.display = 'block';
-        tabRegisterBtn.classList.remove('active');
-        tabLoginBtn.classList.add('active');
-      }
+      document.getElementById('loginIdInput').value = identifier;
+      document.getElementById('loginPasswordInput').value = pin;
+      document.getElementById('loginSubmitBtn').focus();
+      showToast(`Kredensial demo diisi untuk ${identifier}. Klik "Masuk ke Portal".`);
     }
 
     function togglePasswordVisibility(inputId, btn) {
@@ -297,7 +326,7 @@
     function clearAuthErrors() {
       const banner = document.getElementById('authErrorBanner');
       banner.classList.remove('visible');
-      ['loginId', 'loginPassword', 'regName', 'regNpm', 'regPassword'].forEach((prefix) => {
+      ['loginId', 'loginPassword'].forEach((prefix) => {
         const input = document.getElementById(prefix + 'Input');
         const err = document.getElementById(prefix + 'Error');
         if (input) input.classList.remove('invalid');
@@ -334,9 +363,7 @@
 
       const map = {
         identifier: ['loginIdInput', 'loginIdError'],
-        password: activeTab === 'login' ? ['loginPasswordInput', 'loginPasswordError'] : ['regPasswordInput', 'regPasswordError'],
-        name: ['regNameInput', 'regNameError'],
-        npm: ['regNpmInput', 'regNpmError']
+        password: ['loginPasswordInput', 'loginPasswordError']
       };
 
       Object.entries(fieldErrors).forEach(([key, msg]) => {
@@ -352,23 +379,17 @@
     function setSubmittingState(submitting) {
       isSubmitting = submitting;
       const loginBtn = document.getElementById('loginSubmitBtn');
-      const regBtn = document.getElementById('registerSubmitBtn');
       const qrBtn = document.getElementById('publicQrBtn');
-      const tabLogin = document.getElementById('tabLoginBtn');
-      const tabReg = document.getElementById('tabRegisterBtn');
-
       loginBtn.disabled = submitting;
-      regBtn.disabled = submitting;
       qrBtn.disabled = submitting;
-      tabLogin.disabled = submitting;
-      tabReg.disabled = submitting;
-
-      loginBtn.textContent = submitting && activeTab === 'login' ? 'Memeriksa kredensial...' : 'Masuk ke Portal';
-      regBtn.textContent = submitting && activeTab === 'register' ? 'Mendaftarkan akun...' : 'Daftar & Masuk Sekarang';
+      loginBtn.textContent = submitting ? 'Memeriksa kredensial...' : 'Masuk ke Portal';
     }
 
     function redirectAfterLogin(user) {
-      const target = user && user.role === 'satpam' ? 'verify.html' : 'index.html';
+      let target = 'index.html';
+      if (user && user.role === 'admin') target = 'admin.html';
+      else if (user && user.role === 'satpam') target = 'verify.html';
+
       const prof = getUserProfileByRole(user ? user.role : getCurrentRole());
       showToast(`Masuk sebagai: ${prof.name} (${prof.roleLabel})`);
       setTimeout(() => {
@@ -390,27 +411,6 @@
 
       if (!res.ok) {
         showAuthError(res.message, res.fieldErrors, res.retryAfter || 0);
-        return;
-      }
-      redirectAfterLogin(res.user);
-    }
-
-    async function handleStudentRegister(e) {
-      e.preventDefault();
-      if (isSubmitting) return;
-      clearAuthErrors();
-
-      const name = document.getElementById('regNameInput').value.trim();
-      const npm = document.getElementById('regNpmInput').value.trim();
-      const role = document.getElementById('regRoleSelect').value;
-      const password = document.getElementById('regPasswordInput').value;
-
-      setSubmittingState(true);
-      const res = await registerStudentAccount({ name, npm, password, role });
-      setSubmittingState(false);
-
-      if (!res.ok) {
-        showAuthError(res.message, res.fieldErrors || {});
         return;
       }
       redirectAfterLogin(res.user);

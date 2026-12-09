@@ -265,19 +265,22 @@ test('11. Otorisasi tingkat objek (OWASP API1): Sekretaris B ditolak 403 saat ub
   assert.equal(created.status, 201);
   const docId = created.json.data.id;
 
-  // Daftarkan mahasiswa Sekretaris B yang berbeda
+  // Admin mendaftarkan mahasiswa Sekretaris B yang berbeda
+  const admin = await loginAs('ADMIN01', '123456');
   const uniqueNpm = `2499${String(Date.now()).slice(-6)}`;
-  const regB = await apiRequest('/api/v1/auth/register', {
+  const regB = await apiRequest('/api/v1/admin/users', {
     method: 'POST',
+    token: admin.token,
     body: {
       name: 'Sekretaris Lain Uji',
-      npm: uniqueNpm,
+      idNum: uniqueNpm,
       password: 'password123',
       role: 'sekretaris'
     }
   });
   assert.equal(regB.status, 201);
-  const tokenB = regB.json.data.token;
+  const loginB = await loginAs(uniqueNpm, 'password123');
+  const tokenB = loginB.token;
 
   const putByB = await apiRequest(`/api/v1/documents/${docId}`, {
     method: 'PUT',
@@ -465,4 +468,61 @@ test('16. Validasi anomali PDF menolak header palsu, PDF terpotong, terenkripsi,
     '%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF'
   );
   assert.equal(validPdf.status, 201);
+});
+
+test('17. Register publik & non-admin ditolak (401/403), serta akun belum terdaftar gagal login 401', async () => {
+  const unregisteredLogin = await apiRequest('/api/v1/auth/login', {
+    method: 'POST',
+    body: { identifier: '2499999999', password: 'password123' }
+  });
+  assert.equal(unregisteredLogin.status, 401);
+  assert.match(unregisteredLogin.json.message, /belum terdaftar|Admin/i);
+
+  const anonRegister = await apiRequest('/api/v1/auth/register', {
+    method: 'POST',
+    body: { name: 'Penyusup', npm: '2499999999', password: 'password123', role: 'sekretaris' }
+  });
+  assert.equal(anonRegister.status, 401);
+
+  const sec = await loginAs('2420506041', '123456');
+  const nonAdminRegister = await apiRequest('/api/v1/admin/users', {
+    method: 'POST',
+    token: sec.token,
+    body: { name: 'Non Admin', idNum: '2499999998', password: 'password123', role: 'sekretaris' }
+  });
+  assert.equal(nonAdminRegister.status, 403);
+});
+
+test('18. Admin dapat melihat daftar akun, mendaftarkan akun baru, dan akun baru berhasil login', async () => {
+  const admin = await loginAs('ADMIN01', '123456');
+  assert.equal(admin.user.role, 'admin');
+
+  const listRes = await apiRequest('/api/v1/admin/users', { token: admin.token });
+  assert.equal(listRes.status, 200);
+  assert.ok(Array.isArray(listRes.json.data));
+  assert.ok(listRes.json.data.some((u) => u.idNum === 'ADMIN01'));
+
+  const newNpm = `2588${String(Date.now()).slice(-6)}`;
+  const createRes = await apiRequest('/api/v1/admin/users', {
+    method: 'POST',
+    token: admin.token,
+    body: {
+      name: 'Budi Santoso Baru',
+      idNum: newNpm,
+      role: 'ketua_pelaksana',
+      password: 'pinbaru123'
+    }
+  });
+  assert.equal(createRes.status, 201);
+  assert.equal(createRes.json.data.user.idNum, newNpm);
+
+  const loginNew = await loginAs(newNpm, 'pinbaru123');
+  assert.equal(loginNew.user.name, 'Budi Santoso Baru');
+  assert.equal(loginNew.user.role, 'ketua_pelaksana');
+
+  const delRes = await apiRequest(`/api/v1/admin/users/${createRes.json.data.user.id}`, {
+    method: 'DELETE',
+    token: admin.token
+  });
+  assert.equal(delRes.status, 200);
 });

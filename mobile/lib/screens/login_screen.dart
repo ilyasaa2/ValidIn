@@ -1,11 +1,55 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../state/auth_controller.dart';
 import '../state/documents_controller.dart';
 import '../state/security_logs_controller.dart';
 import '../state/submission_controller.dart';
 import '../theme/app_theme.dart';
+
+class _DemoCredential {
+  const _DemoCredential({
+    required this.label,
+    required this.identifier,
+    required this.pin,
+  });
+
+  final String label;
+  final String identifier;
+  final String pin;
+}
+
+const List<_DemoCredential> _demoCredentials = [
+  _DemoCredential(
+    label: 'Admin FT (Kelola Akun)',
+    identifier: 'ADMIN01',
+    pin: '123456',
+  ),
+  _DemoCredential(
+    label: 'Sekretaris Panitia',
+    identifier: '2420506041',
+    pin: '123456',
+  ),
+  _DemoCredential(
+    label: 'Ketua Pelaksana',
+    identifier: '2505060012',
+    pin: '123456',
+  ),
+  _DemoCredential(
+    label: 'Ketua HIMATIF',
+    identifier: '2440506060',
+    pin: '244050',
+  ),
+  _DemoCredential(
+    label: 'Wakil Dekan I FT',
+    identifier: '197510302021211005',
+    pin: '197510',
+  ),
+  _DemoCredential(
+    label: 'Petugas Satpam',
+    identifier: 'SAT-UNTIDAR-09',
+    pin: '000009',
+  ),
+];
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -15,27 +59,32 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  bool _isRegisterTab = false;
   bool _obscurePassword = true;
 
   final _loginFormKey = GlobalKey<FormState>();
   final _identifierCtrl = TextEditingController();
   final _loginPasswordCtrl = TextEditingController();
 
-  final _registerFormKey = GlobalKey<FormState>();
-  final _regNameCtrl = TextEditingController();
-  final _regNpmCtrl = TextEditingController();
-  final _regPasswordCtrl = TextEditingController();
-  String _regRole = 'sekretaris';
-
   @override
   void dispose() {
     _identifierCtrl.dispose();
     _loginPasswordCtrl.dispose();
-    _regNameCtrl.dispose();
-    _regNpmCtrl.dispose();
-    _regPasswordCtrl.dispose();
     super.dispose();
+  }
+
+  void _fillDemo(_DemoCredential demo) {
+    context.read<AuthController>().clearError();
+    setState(() {
+      _identifierCtrl.text = demo.identifier;
+      _loginPasswordCtrl.text = demo.pin;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+            'Kredensial demo ${demo.label} diisi (${demo.identifier}). Tekan Masuk ke Aplikasi.'),
+        duration: const Duration(seconds: 2),
+      ),
+    );
   }
 
   Future<void> _submitLogin() async {
@@ -48,25 +97,6 @@ class _LoginScreenState extends State<LoginScreen> {
     final ok = await auth.login(
       identifier: _identifierCtrl.text.trim(),
       password: _loginPasswordCtrl.text,
-    );
-    if (!mounted || !ok) return;
-    docsCtrl.load();
-    logsCtrl.load();
-    subCtrl.loadPending();
-  }
-
-  Future<void> _submitRegister() async {
-    if (!_registerFormKey.currentState!.validate()) return;
-    final auth = context.read<AuthController>();
-    final docsCtrl = context.read<DocumentsController>();
-    final logsCtrl = context.read<SecurityLogsController>();
-    final subCtrl = context.read<SubmissionController>();
-
-    final ok = await auth.registerStudent(
-      name: _regNameCtrl.text.trim(),
-      npm: _regNpmCtrl.text.trim(),
-      password: _regPasswordCtrl.text,
-      role: _regRole,
     );
     if (!mounted || !ok) return;
     docsCtrl.load();
@@ -91,27 +121,59 @@ class _LoginScreenState extends State<LoginScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   _buildHeader(),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 18),
                   Card(
                     child: Padding(
                       padding: const EdgeInsets.all(20),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          _buildModeSwitcher(auth),
-                          const SizedBox(height: 18),
+                          const Text(
+                            'Masuk ke Akun Terdaftar',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                              color: AppTheme.navy900,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          const Text(
+                            'Hanya akun yang telah didaftarkan oleh Administrator ValidIn FT UNTIDAR yang dapat masuk.',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: AppTheme.textSecondary,
+                              height: 1.4,
+                            ),
+                          ),
+                          const SizedBox(height: 16),
                           if (auth.errorMessage != null) ...[
                             _buildErrorBanner(auth.errorMessage!),
                             const SizedBox(height: 14),
                           ],
-                          if (_isRegisterTab)
-                            _buildRegisterForm(auth)
-                          else
-                            _buildLoginForm(auth),
+                          _buildLoginForm(auth),
+                          const SizedBox(height: 14),
+                          Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF8FAFC),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: AppTheme.borderLight),
+                            ),
+                            child: const Text(
+                              'Pendaftaran mandiri dinonaktifkan. Hubungi Administrator ValidIn FT UNTIDAR untuk penerbitan akun resmi.',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: AppTheme.textSecondary,
+                                height: 1.4,
+                              ),
+                            ),
+                          ),
                         ],
                       ),
                     ),
                   ),
+                  const SizedBox(height: 12),
+                  _buildDemoAccountsCard(isLoading),
                   const SizedBox(height: 14),
                   SizedBox(
                     height: 48,
@@ -203,65 +265,43 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
-  Widget _buildModeSwitcher(AuthController auth) {
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF1F5F9),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppTheme.borderLight),
-      ),
-      child: Row(
-        children: [
-          _tabItem(
-            title: 'Masuk Akun',
-            selected: !_isRegisterTab,
-            disabled: auth.submitting,
-            onTap: () {
-              auth.clearError();
-              setState(() => _isRegisterTab = false);
-            },
-          ),
-          _tabItem(
-            title: 'Daftar Mahasiswa',
-            selected: _isRegisterTab,
-            disabled: auth.submitting,
-            onTap: () {
-              auth.clearError();
-              setState(() => _isRegisterTab = true);
-            },
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _tabItem({
-    required String title,
-    required bool selected,
-    required bool disabled,
-    required VoidCallback onTap,
-  }) {
-    return Expanded(
-      child: InkWell(
-        onTap: disabled ? null : onTap,
-        borderRadius: BorderRadius.circular(6),
-        child: Container(
-          height: 44,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: selected ? Colors.white : Colors.transparent,
-            borderRadius: BorderRadius.circular(6),
-            border: selected ? Border.all(color: AppTheme.borderLight) : null,
-          ),
-          child: Text(
-            title,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-              color: selected ? AppTheme.navy900 : AppTheme.textSecondary,
+  Widget _buildDemoAccountsCard(bool isLoading) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'AKUN DEMO UJI COBA (KETUK UNTUK ISI OTOMATIS)',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.4,
+                color: AppTheme.navy900,
+              ),
             ),
-          ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: _demoCredentials.map((demo) {
+                return ActionChip(
+                  onPressed: isLoading ? null : () => _fillDemo(demo),
+                  backgroundColor: const Color(0xFFF8FAFC),
+                  side: const BorderSide(color: AppTheme.borderLight),
+                  label: Text(
+                    '${demo.label} (${demo.identifier})',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: AppTheme.navy900,
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+          ],
         ),
       ),
     );
@@ -307,8 +347,8 @@ class _LoginScreenState extends State<LoginScreen> {
             textInputAction: TextInputAction.next,
             onChanged: (_) => auth.clearError(),
             decoration: InputDecoration(
-              labelText: 'NPM / NIP / Email UNTIDAR',
-              hintText: 'Contoh: 2420506041',
+              labelText: 'NPM / NIP / ID Akun / Email UNTIDAR',
+              hintText: 'Contoh: 2420506041 atau ADMIN01',
               errorText: auth.fieldErrors['identifier'],
               prefixIcon: const Icon(Icons.badge_outlined, size: 20),
               border:
@@ -378,152 +418,6 @@ class _LoginScreenState extends State<LoginScreen> {
           const SizedBox(height: 12),
           const Text(
             'Token sesi disimpan terenkripsi pada Secure Storage perangkat (Android Keystore / iOS Keychain).',
-            style: TextStyle(
-                fontSize: 11, color: AppTheme.textSecondary, height: 1.4),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildRegisterForm(AuthController auth) {
-    final isLoading = auth.submitting;
-    return Form(
-      key: _registerFormKey,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          TextFormField(
-            controller: _regNameCtrl,
-            textCapitalization: TextCapitalization.words,
-            textInputAction: TextInputAction.next,
-            onChanged: (_) => auth.clearError(),
-            decoration: InputDecoration(
-              labelText: 'Nama Lengkap Mahasiswa *',
-              errorText: auth.fieldErrors['name'],
-              prefixIcon: const Icon(Icons.person_outline, size: 20),
-              border:
-                  OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-            ),
-            validator: (v) {
-              if (v == null || v.trim().length < 3) {
-                return 'Nama lengkap minimal 3 karakter';
-              }
-              return null;
-            },
-          ),
-          const SizedBox(height: 12),
-          TextFormField(
-            controller: _regNpmCtrl,
-            keyboardType: TextInputType.number,
-            textInputAction: TextInputAction.next,
-            onChanged: (_) => auth.clearError(),
-            inputFormatters: [
-              FilteringTextInputFormatter.digitsOnly,
-              LengthLimitingTextInputFormatter(10),
-            ],
-            decoration: InputDecoration(
-              labelText: 'NPM Mahasiswa (10 Digit) *',
-              hintText: '2420506041',
-              errorText: auth.fieldErrors['npm'],
-              prefixIcon: const Icon(Icons.numbers, size: 20),
-              border:
-                  OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-            ),
-            validator: (v) {
-              if (v == null || !RegExp(r'^[0-9]{10}$').hasMatch(v.trim())) {
-                return 'NPM harus 10 digit angka';
-              }
-              return null;
-            },
-          ),
-          const SizedBox(height: 12),
-          DropdownButtonFormField<String>(
-            initialValue: _regRole,
-            isExpanded: true,
-            decoration: InputDecoration(
-              labelText: 'Peran di Kepanitiaan *',
-              prefixIcon: const Icon(Icons.assignment_ind_outlined, size: 20),
-              border:
-                  OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-            ),
-            items: const [
-              DropdownMenuItem(
-                value: 'sekretaris',
-                child: Text('Sekretaris Panitia (Pembuat Surat)',
-                    style: TextStyle(fontSize: 13)),
-              ),
-              DropdownMenuItem(
-                value: 'ketua_pelaksana',
-                child: Text('Ketua Pelaksana Kegiatan',
-                    style: TextStyle(fontSize: 13)),
-              ),
-            ],
-            onChanged: (v) {
-              if (v != null) setState(() => _regRole = v);
-            },
-          ),
-          const SizedBox(height: 12),
-          TextFormField(
-            controller: _regPasswordCtrl,
-            obscureText: _obscurePassword,
-            textInputAction: TextInputAction.done,
-            onChanged: (_) => auth.clearError(),
-            onFieldSubmitted: (_) => isLoading ? null : _submitRegister(),
-            decoration: InputDecoration(
-              labelText: 'Buat PIN / Kata Sandi (Min. 6 Karakter) *',
-              errorText: auth.fieldErrors['password'],
-              prefixIcon: const Icon(Icons.lock_outline, size: 20),
-              suffixIcon: IconButton(
-                icon: Icon(
-                  _obscurePassword
-                      ? Icons.visibility_outlined
-                      : Icons.visibility_off_outlined,
-                  size: 20,
-                ),
-                onPressed: () =>
-                    setState(() => _obscurePassword = !_obscurePassword),
-              ),
-              border:
-                  OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-            ),
-            validator: (v) {
-              if (v == null || v.length < 6) {
-                return 'PIN / Kata sandi minimal 6 karakter';
-              }
-              return null;
-            },
-          ),
-          const SizedBox(height: 16),
-          SizedBox(
-            height: 48,
-            child: ElevatedButton(
-              onPressed: isLoading ? null : _submitRegister,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.sealGreen,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8)),
-              ),
-              child: isLoading
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2.2,
-                        color: Colors.white,
-                      ),
-                    )
-                  : const Text(
-                      'Daftar & Masuk Sekarang',
-                      style:
-                          TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-                    ),
-            ),
-          ),
-          const SizedBox(height: 10),
-          const Text(
-            'Akun Pejabat (Ketua HIMATIF, Wakil Dekan I) dan Petugas Satpam hanya diterbitkan oleh administrator FT UNTIDAR.',
             style: TextStyle(
                 fontSize: 11, color: AppTheme.textSecondary, height: 1.4),
           ),

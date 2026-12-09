@@ -330,6 +330,8 @@ class UserProfile {
         return 'Wakil Dekan I FT';
       case 'satpam':
         return 'Petugas Satpam';
+      case 'admin':
+        return 'Administrator FT';
       case 'publik':
         return 'Verifikasi QR';
       default:

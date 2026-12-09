@@ -113,52 +113,69 @@ class AuthController extends ChangeNotifier {
     }
   }
 
-  Future<bool> registerStudent({
+  Future<UserProfile?> adminCreateUser({
     required String name,
-    required String npm,
+    required String idNum,
     required String password,
     String role = 'sekretaris',
+    String email = '',
+    String title = '',
   }) async {
-    if (submitting) return false;
+    if (submitting) return null;
     fieldErrors = {};
     errorMessage = null;
+
+    if (currentRole != 'admin') {
+      errorMessage = 'Hanya Administrator ValidIn yang berhak mendaftarkan akun.';
+      notifyListeners();
+      return null;
+    }
+
+    final isStudentRole = role == 'sekretaris' ||
+        role == 'ketua_pelaksana' ||
+        role == 'ketua_himatif';
+    final cleanId =
+        isStudentRole ? idNum.replaceAll(RegExp(r'\D'), '') : idNum.trim();
 
     if (name.trim().length < 3) {
       fieldErrors['name'] = 'Nama lengkap minimal 3 karakter.';
     }
-    if (!RegExp(r'^[0-9]{10}$').hasMatch(npm.trim())) {
-      fieldErrors['npm'] = 'NPM mahasiswa harus tepat 10 digit angka.';
+    if (isStudentRole && !RegExp(r'^[0-9]{10}$').hasMatch(cleanId)) {
+      fieldErrors['idNum'] = 'NPM mahasiswa harus tepat 10 digit angka.';
+    } else if (!isStudentRole && cleanId.length < 5) {
+      fieldErrors['idNum'] = 'NIP / Kode akun minimal 5 karakter.';
     }
     if (password.length < 6) {
       fieldErrors['password'] = 'PIN / Kata sandi minimal 6 karakter.';
     }
     if (fieldErrors.isNotEmpty) {
-      errorMessage = 'Lengkapi data pendaftaran mahasiswa dengan benar.';
+      errorMessage = 'Lengkapi data akun baru dengan benar.';
       notifyListeners();
-      return false;
+      return null;
     }
 
     submitting = true;
     notifyListeners();
     try {
-      user = await _repo.registerStudent(
+      final created = await _repo.adminCreateUser(
         name: name,
-        npm: npm,
+        idNum: cleanId,
         password: password,
         role: role,
+        email: email,
+        title: title,
       );
-      guestMode = false;
       errorMessage = null;
-      return true;
+      return created;
     } on ValidationException catch (e) {
       fieldErrors = e.errors.map(
         (k, v) => MapEntry(k, v.isNotEmpty ? v.first : e.message),
       );
       errorMessage = e.message;
-      return false;
+      return null;
     } on ApiException catch (e) {
       errorMessage = e.message;
-      return false;
+      return null;
     } finally {
       submitting = false;
       notifyListeners();

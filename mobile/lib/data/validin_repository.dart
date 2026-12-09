@@ -44,33 +44,39 @@ class ValidInRepository {
     return user;
   }
 
-  Future<UserProfile> registerStudent({
+  Future<List<UserProfile>> fetchAdminUsers() async {
+    final json = await api.get('/admin/users', protected: true);
+    final list = (json['data'] as List?) ?? const [];
+    return list
+        .whereType<Map>()
+        .map((e) => UserProfile.fromApiJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  Future<UserProfile> adminCreateUser({
     required String name,
-    required String npm,
+    required String idNum,
     required String password,
     String role = 'sekretaris',
+    String email = '',
+    String title = '',
   }) async {
     final json = await api.post(
-      '/auth/register',
+      '/admin/users',
       {
         'name': name.trim(),
-        'npm': npm.trim(),
+        'idNum': idNum.trim(),
         'password': password,
         'role': role,
+        if (email.trim().isNotEmpty) 'email': email.trim(),
+        if (title.trim().isNotEmpty) 'title': title.trim(),
       },
-      protected: false,
-      suppressUnauthorizedHook: true,
+      protected: true,
     );
     final data = Map<String, dynamic>.from(json['data'] as Map);
-    final token = data['token']?.toString() ?? '';
-    api.token = token;
-    await tokens.saveToken(token);
-
-    final user = UserProfile.fromApiJson(
+    return UserProfile.fromApiJson(
       Map<String, dynamic>.from(data['user'] as Map),
     );
-    await store.write(_kUser, jsonEncode(user.toJson()));
-    return user;
   }
 
   Future<UserProfile?> restoreSession() async {

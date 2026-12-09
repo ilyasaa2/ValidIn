@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Manajemen Akun Admin - ValidIn UNTIDAR</title>
+  <link rel="stylesheet" href="css/main.css">
+  <style>
+    .admin-grid {
+      display: grid;
+      grid-template-columns: 380px 1fr;
+      gap: 24px;
+      align-items: start;
+    }
+
+    @media (max-width: 960px) {
+      .admin-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .admin-banner-success {
+      display: none;
+      margin-bottom: 16px;
+      padding: 14px 16px;
+      background: #f0fdf4;
+      border: 1px solid #86efac;
+      border-radius: var(--radius-sm);
+      color: #166534;
+      font-size: 0.82rem;
+      line-height: 1.5;
+    }
+
+    .admin-banner-error {
+      display: none;
+      margin-bottom: 16px;
+      padding: 12px 14px;
+      background: var(--seal-red-bg);
+      border: 1px solid var(--seal-red-border);
+      border-radius: var(--radius-sm);
+      color: var(--seal-red);
+      font-size: 0.82rem;
+      font-weight: 600;
+    }
+
+    .role-pill {
+      display: inline-block;
+      padding: 3px 8px;
+      border-radius: 4px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      font-family: var(--font-mono);
+      background: #eff6ff;
+      color: #1e3a8a;
+      border: 1px solid #bfdbfe;
+    }
+
+    .role-pill.admin {
+      background: #0f172a;
+      color: #ffffff;
+      border-color: #0f172a;
+    }
+
+    .role-pill.wadek {
+      background: #fef2f2;
+      color: #991b1b;
+      border-color: #fecaca;
+    }
+  </style>
+</head>
+<body>
+  <header class="site-header" id="siteHeader"></header>
+
+  <main class="page-wrapper">
+    <div class="breadcrumbs">
+      <a href="admin.html">Administrator ValidIn</a> &gt; <span>Manajemen Akun Pengguna</span>
+    </div>
+
+    <div class="page-header-row">
+      <div class="page-intro">
+        <h1>Panel Administrator — Pendaftaran Akun Resmi</h1>
+        <p>Hanya Administrator ValidIn yang dapat mendaftarkan akun baru. Pengguna tanpa akun terdaftar tidak dapat masuk ke portal.</p>
+      </div>
+      <div>
+        <button type="button" class="btn btn-outline" onclick="loadUsersList()">↻ Muat Ulang Daftar</button>
+      </div>
+    </div>
+
+    <div id="nonAdminGate" class="card-panel" style="display: none; padding: 28px; text-align: center;">
+      <h2 style="color: var(--seal-red); font-size: 1.15rem; margin-bottom: 8px;">Akses Terbatas Khusus Administrator</h2>
+      <p style="color: var(--text-secondary); font-size: 0.88rem; margin-bottom: 18px;">
+        Akun Anda saat ini tidak memiliki hak Administrator untuk mendaftarkan atau mengelola akun pengguna.
+      </p>
+      <div style="display: flex; justify-content: center; gap: 10px; flex-wrap: wrap;">
+        <a href="index.html" class="btn btn-outline">Kembali ke Beranda</a>
+        <button type="button" class="btn btn-primary" onclick="logoutAccount()">Keluar &amp; Masuk Sebagai Admin</button>
+      </div>
+    </div>
+
+    <div id="adminWorkspace" class="admin-grid" style="display: none;">
+      <!-- Form Tambah Akun -->
+      <section class="card-panel" style="padding: 24px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 14px;">
+          <h2 style="font-size: 1rem; font-weight: 800; color: var(--navy-900);">Daftarkan Akun Baru</h2>
+          <button type="button" class="btn btn-outline btn-sm" onclick="fillDemoNewUser()">⚡ Isi Contoh</button>
+        </div>
+
+        <div id="adminSuccessBox" class="admin-banner-success"></div>
+        <div id="adminErrorBox" class="admin-banner-error"></div>
+
+        <form id="adminCreateUserForm" onsubmit="handleCreateUser(event)" novalidate>
+          <div class="form-group">
+            <label class="form-label" for="newRoleSelect">Peran / Hak Akses *</label>
+            <select id="newRoleSelect" class="form-select" onchange="updateIdPlaceholder()">
+              <option value="sekretaris">Sekretaris Panitia (Pembuat Surat)</option>
+              <option value="ketua_pelaksana">Ketua Pelaksana Kegiatan</option>
+              <option value="ketua_himatif">Ketua HIMATIF UNTIDAR</option>
+              <option value="wadek">Wakil Dekan / Pejabat Fakultas</option>
+              <option value="satpam">Petugas Satpam / Keamanan FT</option>
+              <option value="admin">Administrator ValidIn</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="newNameInput">Nama Lengkap *</label>
+            <input type="text" id="newNameInput" class="form-input" placeholder="Mis. Ahmad Izzuddin" required>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="newIdNumInput" id="newIdLabel">NPM Mahasiswa (10 Digit) *</label>
+            <input type="text" id="newIdNumInput" class="form-input" placeholder="Mis. 2605060008" style="font-family: var(--font-mono);" required>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="newEmailInput">Email UNTIDAR (Opsional)</label>
+            <input type="email" id="newEmailInput" class="form-input" placeholder="Otomatis dari NPM/ID jika kosong">
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="newTitleInput">Jabatan Spesifik (Opsional)</label>
+            <input type="text" id="newTitleInput" class="form-input" placeholder="Mis. Sekretaris Panitia LKMM-PD">
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="newPasswordInput">PIN / Kata Sandi Awal (Min. 6 Karakter) *</label>
+            <input type="text" id="newPasswordInput" class="form-input" placeholder="Minimal 6 karakter" style="font-family: var(--font-mono);" required>
+          </div>
+
+          <button type="submit" id="btnCreateAccount" class="btn btn-primary" style="width: 100%; height: 44px;">
+            + Daftarkan Akun Baru
+          </button>
+        </form>
+      </section>
+
+      <!-- Tabel Daftar Akun Terdaftar -->
+      <section class="card-panel" style="padding: 24px; overflow-x: auto;">
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 16px;">
+          <div>
+            <h2 style="font-size: 1rem; font-weight: 800; color: var(--navy-900);">Daftar Akun Terdaftar</h2>
+            <p style="font-size: 0.78rem; color: var(--text-secondary);" id="usersCountSummary">Memuat akun...</p>
+          </div>
+          <input type="text" id="userSearchInput" class="form-input" style="max-width: 240px;" placeholder="Cari nama, NPM/NIP, peran..." oninput="renderUsersTable()">
+        </div>
+
+        <table class="data-table" style="width: 100%; border-collapse: collapse;">
+          <thead>
+            <tr>
+              <th>Nama &amp; Jabatan</th>
+              <th>ID / NPM / NIP</th>
+              <th>Peran</th>
+              <th>Email</th>
+              <th style="text-align: right;">Aksi</th>
+            </tr>
+          </thead>
+          <tbody id="usersTableBody">
+            <tr><td colspan="5" style="text-align: center; padding: 24px;">Memuat data akun...</td></tr>
+          </tbody>
+        </table>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer" id="siteFooter"></footer>
+
+  <script src="js/shared.js"></script>
+  <script>
+    let allUsers = [];
+
+    document.addEventListener('DOMContentLoaded', () => {
+      renderHeader('admin');
+      renderFooter();
+
+      const authUser = getAuthUser();
+      if (!authUser || authUser.role !== 'admin') {
+        document.getElementById('nonAdminGate').style.display = 'block';
+        return;
+      }
+
+      document.getElementById('adminWorkspace').style.display = 'grid';
+      updateIdPlaceholder();
+      loadUsersList();
+    });
+
+    function updateIdPlaceholder() {
+      const role = document.getElementById('newRoleSelect').value;
+      const label = document.getElementById('newIdLabel');
+      const input = document.getElementById('newIdNumInput');
+      const isStudent = role === 'sekretaris' || role === 'ketua_pelaksana' || role === 'ketua_himatif';
+      if (isStudent) {
+        label.textContent = 'NPM Mahasiswa (10 Digit) *';
+        input.placeholder = 'Contoh: 2605060008';
+      } else {
+        label.textContent = 'NIP / Kode Akun Resmi (Min. 5 Karakter) *';
+        input.placeholder = role === 'satpam' ? 'Contoh: SAT-UNTIDAR-10' : 'Contoh: ADMIN02 / NIP';
+      }
+    }
+
+    function fillDemoNewUser() {
+      const randomTail = String(Date.now()).slice(-4);
+      document.getElementById('newRoleSelect').value = 'sekretaris';
+      updateIdPlaceholder();
+      document.getElementById('newNameInput').value = `Panitia Baru ${randomTail}`;
+      document.getElementById('newIdNumInput').value = `260506${randomTail}`;
+      document.getElementById('newEmailInput').value = '';
+      document.getElementById('newTitleInput').value = 'Sekretaris Panitia Kegiatan FT';
+      document.getElementById('newPasswordInput').value = 'demo123';
+      showToast('Contoh data akun baru diisi. Klik "+ Daftarkan Akun Baru".');
+    }
+
+    async function loadUsersList() {
+      const res = await fetchAdminUsers();
+      if (!res.ok) {
+        document.getElementById('usersCountSummary').textContent = res.message || 'Gagal memuat akun.';
+        return;
+      }
+      allUsers = res.users || [];
+      renderUsersTable();
+    }
+
+    function renderUsersTable() {
+      const q = (document.getElementById('userSearchInput').value || '').trim().toLowerCase();
+      const filtered = allUsers.filter((u) => {
+        if (!q) return true;
+        return (
+          String(u.name || '').toLowerCase().includes(q) ||
+          String(u.idNum || '').toLowerCase().includes(q) ||
+          String(u.role || '').toLowerCase().includes(q) ||
+          String(u.email || '').toLowerCase().includes(q)
+        );
+      });
+
+      document.getElementById('usersCountSummary').textContent = `Total ${allUsers.length} akun terdaftar (${filtered.length} ditampilkan)`;
+      const tbody = document.getElementById('usersTableBody');
+      if (filtered.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="5" style="text-align: center; padding: 20px; color: var(--text-secondary);">Tidak ada akun yang cocok.</td></tr>';
+        return;
+      }
+
+      const activeAuth = getAuthUser();
+      tbody.innerHTML = filtered.map((u) => {
+        const isSelf = activeAuth && activeAuth.id === u.id;
+        const roleCls = u.role === 'admin' ? 'admin' : u.role === 'wadek' ? 'wadek' : '';
+        return `
+          <tr>
+            <td>
+              <div style="font-weight: 700; color: var(--navy-900);">${escapeHtml(u.name)}</div>
+              <div style="font-size: 0.74rem; color: var(--text-secondary);">${escapeHtml(u.title || '-')}</div>
+            </td>
+            <td style="font-family: var(--font-mono); font-size: 0.8rem;">${escapeHtml(u.idNum)}</td>
+            <td><span class="role-pill ${roleCls}">${escapeHtml(u.role)}</span></td>
+            <td style="font-size: 0.78rem; color: var(--text-secondary);">${escapeHtml(u.email || '-')}</td>
+            <td style="text-align: right;">
+              ${isSelf
+                ? '<span style="font-size: 0.74rem; color: var(--text-tertiary);">Sedang Aktif</span>'
+                : `<button type="button" class="btn btn-outline btn-sm" style="color: var(--seal-red); border-color: #fca5a5;" onclick="handleDeleteUser('${escapeHtml(u.id)}', '${escapeHtml(u.name)}')">Hapus</button>`
+              }
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    async function handleCreateUser(e) {
+      e.preventDefault();
+      const errBox = document.getElementById('adminErrorBox');
+      const okBox = document.getElementById('adminSuccessBox');
+      errBox.style.display = 'none';
+      okBox.style.display = 'none';
+
+      const payload = {
+        role: document.getElementById('newRoleSelect').value,
+        name: document.getElementById('newNameInput').value.trim(),
+        idNum: document.getElementById('newIdNumInput').value.trim(),
+        email: document.getElementById('newEmailInput').value.trim(),
+        title: document.getElementById('newTitleInput').value.trim(),
+        password: document.getElementById('newPasswordInput').value
+      };
+
+      const btn = document.getElementById('btnCreateAccount');
+      btn.disabled = true;
+      btn.textContent = 'Mendaftarkan akun...';
+      const res = await adminCreateUserAccount(payload);
+      btn.disabled = false;
+      btn.textContent = '+ Daftarkan Akun Baru';
+
+      if (!res.ok) {
+        errBox.textContent = res.message || 'Gagal mendaftarkan akun.';
+        errBox.style.display = 'block';
+        return;
+      }
+
+      okBox.innerHTML = `
+        <strong>Akun berhasil didaftarkan!</strong><br>
+        Nama: <strong>${escapeHtml(res.user.name)}</strong> (${escapeHtml(res.user.role)})<br>
+        ID Login: <code>${escapeHtml(res.user.idNum)}</code> &bull; PIN: <code>${escapeHtml(payload.password)}</code>
+        <div style="margin-top: 10px;">
+          <button type="button" class="btn btn-outline btn-sm" onclick="logoutAccount()">Keluar &amp; Uji Login Akun Baru &rarr;</button>
+        </div>
+      `;
+      okBox.style.display = 'block';
+      document.getElementById('adminCreateUserForm').reset();
+      updateIdPlaceholder();
+      showToast(`Akun ${res.user.name} berhasil ditambahkan.`);
+      await loadUsersList();
+    }
+
+    async function handleDeleteUser(id, name) {
+      if (!confirm(`Hapus akun "${name}"? Akun tersebut tidak akan bisa login lagi.`)) return;
+      const res = await deleteAdminUser(id);
+      if (!res.ok) {
+        showToast(res.message || 'Gagal menghapus akun.');
+        return;
+      }
+      showToast(res.message);
+      await loadUsersList();
+    }
+  </script>
+</body>
+</html>

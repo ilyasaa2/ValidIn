@@ -463,12 +463,9 @@
     }
 
     function switchRoleAndSign(roleTarget) {
-      setCurrentRole(roleTarget);
       const prof = getUserProfileByRole(roleTarget);
-      showToast(`Beralih ke: ${prof.name} (${prof.roleLabel})`);
-      setTimeout(() => {
-        window.location.reload();
-      }, 300);
+      showToast(`Silakan masuk sebagai ${prof.roleLabel} di halaman Login.`);
+      setTimeout(() => logoutAccount(), 300);
     }
 
     function formatTodayID() {
@@ -798,7 +795,7 @@
             <div class="quick-role-switch-banner" style="margin-top: 12px;">
               <strong>Penyusun Berkas:</strong> Sekretaris Panitia (${escapeHtml(doc.secretaryName || 'Sekretaris')}).
               <button class="btn btn-outline btn-sm" style="width: 100%; margin-top: 6px;" onclick="switchRoleAndSign('sekretaris')">
-                Beralih ke Sekretaris &rarr;
+                Keluar &amp; Masuk Sebagai Sekretaris &rarr;
               </button>
             </div>
           ` : ''}
@@ -825,7 +822,7 @@
               <div class="quick-role-switch-banner">
                 <strong>Selanjutnya:</strong> Menunggu tanda tangan Ketua Pelaksana (${escapeHtml(doc.submitterName || 'Ketua Pelaksana')}).
                 <button class="btn btn-outline btn-sm" style="width: 100%; margin-top: 8px;" onclick="switchRoleAndSign('ketua_pelaksana')">
-                  Beralih ke ${escapeHtml(doc.submitterName || 'Ketua Pelaksana')} &rarr;
+                  Keluar &amp; Masuk Sebagai ${escapeHtml(doc.submitterName || 'Ketua Pelaksana')} &rarr;
                 </button>
               </div>
             ` : ''}
@@ -854,7 +851,7 @@
             <div class="quick-role-switch-banner">
               <strong>Selanjutnya:</strong> Menunggu paraf Ketua HIMATIF.
               <button class="btn btn-outline btn-sm" style="width: 100%; margin-top: 8px;" onclick="switchRoleAndSign('ketua_himatif')">
-                Beralih ke ${escapeHtml(doc.ketuaName || 'Ketua HIMATIF')} &rarr;
+                Keluar &amp; Masuk Sebagai ${escapeHtml(doc.ketuaName || 'Ketua HIMATIF')} &rarr;
               </button>
             </div>
           `;
@@ -896,7 +893,7 @@
               <div class="quick-role-switch-banner">
                 <strong>Selanjutnya:</strong> Menunggu disposisi Wadek FT.
                 <button class="btn btn-outline btn-sm" style="width: 100%; margin-top: 8px;" onclick="switchRoleAndSign('wadek')">
-                  Beralih ke Dr. Sigit Iswahyudi (Wadek FT) &rarr;
+                  Keluar &amp; Masuk Sebagai Dr. Sigit Iswahyudi (Wadek FT) &rarr;
                 </button>
               </div>
             ` : ''}

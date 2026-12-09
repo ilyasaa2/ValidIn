@@ -367,6 +367,16 @@ const DEFAULT_WEB_USERS = [
     title: 'Petugas Keamanan Kampus FT UNTIDAR',
     dept: 'Pos Jaga Keamanan FT UNTIDAR',
     email: 'keamanan.ft@untidar.ac.id'
+  },
+  {
+    id: 'usr-admin',
+    role: 'admin',
+    name: 'Administrator ValidIn FT',
+    idNum: 'ADMIN01',
+    pin: '123456',
+    title: 'Administrator Sistem Persuratan FT UNTIDAR',
+    dept: 'Subbagian Kemahasiswaan & Akademik FT',
+    email: 'admin@untidar.ac.id'
   }
 ];
 
@@ -546,11 +556,19 @@ async function loginWithCredentials(identifier, password) {
     (u) => String(u.idNum).toLowerCase() === key || String(u.email).toLowerCase() === key
   );
 
-  if (!matched || matched.pin !== cleanPin) {
+  if (!matched) {
     return {
       ok: false,
       status: 401,
-      message: 'NPM/NIP/Email atau PIN/Kata sandi tidak cocok.',
+      message: 'Akun belum terdaftar. Hubungi Admin ValidIn untuk mendaftarkan akun Anda terlebih dahulu.',
+      fieldErrors: {}
+    };
+  }
+  if (matched.pin !== cleanPin) {
+    return {
+      ok: false,
+      status: 401,
+      message: 'PIN / Kata sandi tidak cocok.',
       fieldErrors: {}
     };
   }
@@ -561,66 +579,113 @@ async function loginWithCredentials(identifier, password) {
   return { ok: true, mode: 'local', user: safeUser };
 }
 
-async function registerStudentAccount({ name, npm, password, role }) {
+async function fetchAdminUsers() {
+  const authUser = getAuthUser();
+  if (!authUser || authUser.role !== 'admin') {
+    return { ok: false, status: 403, message: 'Akses khusus Administrator.', users: [] };
+  }
+  const res = await apiRequestDetailed('/admin/users', { method: 'GET' }, 3000);
+  if (!res.networkError) {
+    if (res.ok && res.data && Array.isArray(res.data.data)) {
+      return { ok: true, mode: 'api', users: res.data.data };
+    }
+    return {
+      ok: false,
+      status: res.status,
+      message: (res.data && res.data.message) || 'Gagal memuat daftar akun.',
+      users: []
+    };
+  }
+  return {
+    ok: true,
+    mode: 'local',
+    users: getAllLocalUsers().map(({ pin, ...rest }) => rest)
+  };
+}
+
+async function adminCreateUserAccount({ name, idNum, npm, password, email, role, title, dept }) {
+  const authUser = getAuthUser();
+  if (!authUser || authUser.role !== 'admin') {
+    return {
+      ok: false,
+      status: 403,
+      message: 'Hanya Administrator ValidIn yang berhak mendaftarkan akun baru.',
+      fieldErrors: {}
+    };
+  }
+
+  const validRoles = ['sekretaris', 'ketua_pelaksana', 'ketua_himatif', 'wadek', 'satpam', 'admin'];
   const cleanName = String(name || '').trim();
-  const cleanNpm = String(npm || '').replace(/\D/g, '');
+  const cleanRole = validRoles.includes(role) ? role : 'sekretaris';
+  const isStudent = cleanRole === 'sekretaris' || cleanRole === 'ketua_pelaksana' || cleanRole === 'ketua_himatif';
+  const rawId = String(idNum ?? npm ?? '').trim();
+  const cleanId = isStudent ? rawId.replace(/\D/g, '') : rawId.replace(/\s+/g, '');
   const cleanPin = String(password || '');
-  const chosenRole = role === 'ketua_pelaksana' ? 'ketua_pelaksana' : 'sekretaris';
 
   const fieldErrors = {};
   if (cleanName.length < 3) fieldErrors.name = 'Nama lengkap minimal 3 karakter.';
-  if (!/^[0-9]{10}$/.test(cleanNpm)) fieldErrors.npm = 'NPM harus terdiri dari 10 digit angka.';
+  if (isStudent && !/^[0-9]{10}$/.test(cleanId)) fieldErrors.idNum = 'NPM mahasiswa harus 10 digit angka.';
+  if (!isStudent && cleanId.length < 5) fieldErrors.idNum = 'NIP / Kode akun minimal 5 karakter.';
   if (cleanPin.length < 6) fieldErrors.password = 'PIN / Kata sandi minimal 6 karakter.';
   if (Object.keys(fieldErrors).length > 0) {
     return {
       ok: false,
       status: 422,
-      message: 'Mohon periksa kembali data pendaftaran Anda.',
+      message: 'Mohon periksa kembali data pendaftaran akun.',
       fieldErrors
     };
   }
 
-  const res = await apiRequestDetailed('/auth/register', {
+  const res = await apiRequestDetailed('/admin/users', {
     method: 'POST',
-    body: JSON.stringify({ name: cleanName, npm: cleanNpm, password: cleanPin, role: chosenRole })
-  });
+    body: JSON.stringify({
+      name: cleanName,
+      idNum: cleanId,
+      password: cleanPin,
+      email: String(email || '').trim(),
+      role: cleanRole,
+      title: String(title || '').trim(),
+      dept: String(dept || '').trim()
+    })
+  }, 4000);
 
   if (!res.networkError) {
     if (res.ok && res.data && res.data.data && res.data.data.user) {
-      setAuthSession(res.data.data.token, res.data.data.user);
-      return { ok: true, mode: 'api', user: res.data.data.user };
+      return { ok: true, mode: 'api', user: res.data.data.user, message: res.data.message };
     }
     const errPayload = res.data || {};
     return {
       ok: false,
       status: res.status,
-      message: errPayload.message || 'Pendaftaran gagal diproses.',
+      message: errPayload.message || 'Gagal mendaftarkan akun baru.',
       fieldErrors: {}
     };
   }
 
-  // Fallback Mode Lokal
-  const cleanEmail = `${cleanNpm}@students.untidar.ac.id`;
+  // Fallback Mode Lokal saat API offline
+  const defaultDomain = isStudent ? 'students.untidar.ac.id' : 'untidar.ac.id';
+  const cleanEmail = String(email || `${cleanId.toLowerCase()}@${defaultDomain}`).trim().toLowerCase();
   const duplicate = getAllLocalUsers().find(
-    (u) => String(u.idNum).toLowerCase() === cleanNpm || String(u.email).toLowerCase() === cleanEmail
+    (u) => String(u.idNum).toLowerCase() === cleanId.toLowerCase() || String(u.email).toLowerCase() === cleanEmail
   );
   if (duplicate) {
     return {
       ok: false,
       status: 409,
-      message: 'NPM atau email tersebut sudah terdaftar. Silakan langsung masuk.',
-      fieldErrors: { npm: 'NPM sudah terdaftar.' }
+      message: 'NPM/NIP atau email tersebut sudah terdaftar di sistem.',
+      fieldErrors: { idNum: 'ID atau email sudah digunakan.' }
     };
   }
 
+  const profTemplate = getUserProfileByRole(cleanRole);
   const newUser = {
     id: `usr-local-${Date.now().toString(36)}`,
-    role: chosenRole,
+    role: cleanRole,
     name: cleanName,
-    idNum: cleanNpm,
+    idNum: cleanId,
     pin: cleanPin,
-    title: chosenRole === 'ketua_pelaksana' ? 'Ketua Panitia Pelaksana' : 'Sekretaris Panitia Kegiatan',
-    dept: 'Mahasiswa Fakultas Teknik UNTIDAR',
+    title: String(title || '').trim() || profTemplate.roleLabel,
+    dept: String(dept || '').trim() || profTemplate.dept,
     email: cleanEmail
   };
 
@@ -630,8 +695,27 @@ async function registerStudentAccount({ name, npm, password, role }) {
 
   const safeUser = { ...newUser };
   delete safeUser.pin;
-  setAuthSession('', safeUser);
-  return { ok: true, mode: 'local', user: safeUser };
+  return { ok: true, mode: 'local', user: safeUser, message: `Akun ${cleanName} berhasil ditambahkan.` };
+}
+
+async function deleteAdminUser(userId) {
+  const authUser = getAuthUser();
+  if (!authUser || authUser.role !== 'admin') {
+    return { ok: false, message: 'Akses khusus Administrator.' };
+  }
+  if (authUser.id === userId) {
+    return { ok: false, message: 'Tidak dapat menghapus akun Admin yang sedang aktif.' };
+  }
+  const res = await apiRequestDetailed(`/admin/users/${encodeURIComponent(userId)}`, {
+    method: 'DELETE'
+  }, 3000);
+  if (!res.networkError) {
+    if (res.ok) return { ok: true, message: (res.data && res.data.message) || 'Akun berhasil dihapus.' };
+    return { ok: false, message: (res.data && res.data.message) || 'Gagal menghapus akun.' };
+  }
+  const localList = getRegisteredLocalUsers().filter((u) => u.id !== userId);
+  safeStorageSet(LOCAL_USERS_KEY, JSON.stringify(localList));
+  return { ok: true, message: 'Akun lokal berhasil dihapus.' };
 }
 
 async function logoutAccount() {
@@ -892,6 +976,23 @@ function getUserProfileByRole(role) {
         dutyDesc: 'Memindai QR Code izin resmi, membaca instruksi disposisi Wadek FT, dan memfasilitasi akses ruangan kegiatan.'
       };
       break;
+    case 'admin':
+      base = {
+        roleKey: 'admin',
+        roleLabel: 'Administrator ValidIn FT',
+        name: 'Administrator ValidIn FT',
+        idNum: 'ADMIN01',
+        title: 'Administrator Sistem Persuratan FT UNTIDAR',
+        org: 'Fakultas Teknik Universitas Tidar',
+        dept: 'Subbagian Kemahasiswaan & Akademik FT',
+        email: 'admin@untidar.ac.id',
+        signatureText: 'Admin FT UNTIDAR',
+        initials: 'AD',
+        stampName: 'OTORITAS ADMINISTRATOR VALIDIN FT',
+        stampColor: '#0f172a',
+        dutyDesc: 'Mendaftarkan, memverifikasi, dan mengelola akun resmi pengguna serta pejabat di portal ValidIn.'
+      };
+      break;
     default:
       base = {
         roleKey: 'sekretaris',
@@ -932,12 +1033,18 @@ function getUserProfileByRole(role) {
   return base;
 }
 
-// Master Header Generator with Authentic Account Badge & Switcher
+// Master Header Generator with Strict Auth Session Guard
 function renderHeader(activePage = 'dashboard') {
   const headerElem = document.getElementById('siteHeader');
   if (!headerElem) return;
 
-  const guestMode = activePage === 'verify' && isGuestVerifyMode();
+  const authUser = getAuthUser();
+  const guestMode = activePage === 'verify' && (isGuestVerifyMode() || !authUser);
+  if (!guestMode && !authUser) {
+    window.location.replace('login.html');
+    return;
+  }
+
   if (guestMode) {
     headerElem.innerHTML = `
       <div class="gov-ribbon">
@@ -1006,6 +1113,14 @@ function renderHeader(activePage = 'dashboard') {
       <a href="archive.html" class="nav-link ${activePage === 'archive' ? 'active' : ''}">Buku Tamu / Register</a>
       <a href="profile.html" class="nav-link ${activePage === 'profile' ? 'active' : ''}">Profil Petugas</a>
     `;
+  } else if (currentRole === 'admin') {
+    navItems = `
+      <a href="admin.html" class="nav-link ${activePage === 'admin' ? 'active' : ''}">Manajemen Akun</a>
+      <a href="index.html" class="nav-link ${activePage === 'dashboard' ? 'active' : ''}">Pantau Surat</a>
+      <a href="archive.html" class="nav-link ${activePage === 'archive' ? 'active' : ''}">Arsip Surat</a>
+      <a href="verify.html" class="nav-link ${activePage === 'verify' ? 'active' : ''}">Cek QR Validasi</a>
+      <a href="profile.html" class="nav-link ${activePage === 'profile' ? 'active' : ''}">Profil Admin</a>
+    `;
   }
 
   headerElem.innerHTML = `
@@ -1014,7 +1129,7 @@ function renderHeader(activePage = 'dashboard') {
       <div style="font-family: var(--font-mono); font-size: 0.7rem;">HIMATIF &bull; FAKULTAS TEKNIK</div>
     </div>
     <div class="header-container">
-      <a href="index.html" class="header-brand">
+      <a href="${currentRole === 'admin' ? 'admin.html' : 'index.html'}" class="header-brand">
         <img src="assets/img/logo_untidar.png" alt="Logo UNTIDAR" style="width: 34px; height: 34px; object-fit: contain;">
         <div class="brand-text">
           <span class="brand-title">ValidIn UNTIDAR</span>
@@ -1027,41 +1142,19 @@ function renderHeader(activePage = 'dashboard') {
       </nav>
 
       <div class="header-actions">
-        <!-- Authentic User Account Switcher -->
-        <div class="user-account-chip" title="Klik untuk beralih akun pejabat/pengguna resmi UNTIDAR">
+        <div class="user-account-chip" title="${escapeHtml(profile.name)} (${escapeHtml(profile.idNum)})">
           <div class="user-chip-avatar">${escapeHtml(profile.initials)}</div>
           <div class="user-chip-meta">
             <div class="user-chip-name">${escapeHtml(profile.name)}</div>
-            <div class="user-chip-role">${escapeHtml(profile.roleLabel)} &#9662;</div>
+            <div class="user-chip-role">${escapeHtml(profile.roleLabel)}</div>
           </div>
-          <select id="headerUserSwitcher" class="user-chip-select" aria-label="Ganti Akun Pengguna">
-            <option value="sekretaris" ${currentRole === 'sekretaris' ? 'selected' : ''}>Hanif Abdillah Alatas &bull; Sekretaris Panitia (NPM. 2420506041)</option>
-            <option value="ketua_pelaksana" ${currentRole === 'ketua_pelaksana' ? 'selected' : ''}>Emannuel Henji Pratama Putra &bull; Ketua Pelaksana (NPM. 2505060012)</option>
-            <option value="ketua_himatif" ${currentRole === 'ketua_himatif' ? 'selected' : ''}>Naufal Miftakhul Siddiq &bull; Ketua HIMATIF (NPM. 2440506060)</option>
-            <option value="wadek" ${currentRole === 'wadek' ? 'selected' : ''}>Dr. Sigit Iswahyudi, S.T., M.T. &bull; Wakil Dekan FT (NIP. 197510302021211005)</option>
-            <option value="satpam" ${currentRole === 'satpam' ? 'selected' : ''}>Sutrisno &bull; Petugas Keamanan FT (SAT-UNTIDAR-09)</option>
-          </select>
         </div>
         <button type="button" id="headerLogoutBtn" class="btn btn-outline btn-sm" title="Keluar ke halaman login" style="white-space: nowrap;">
-          Keluar
+          Keluar / Ganti Akun
         </button>
       </div>
     </div>
   `;
-
-  // Bind account switcher with clean reload
-  const switcher = document.getElementById('headerUserSwitcher');
-  if (switcher) {
-    switcher.addEventListener('change', (e) => {
-      const selected = e.target.value;
-      clearAuthSession();
-      localStorage.removeItem(GUEST_MODE_KEY);
-      setCurrentRole(selected);
-      const newProf = getUserProfileByRole(selected);
-      showToast(`Beralih ke akun resmi: ${newProf.name} (${newProf.roleLabel})`);
-      setTimeout(() => window.location.reload(), 250);
-    });
-  }
 
   const logoutBtn = document.getElementById('headerLogoutBtn');
   if (logoutBtn) {

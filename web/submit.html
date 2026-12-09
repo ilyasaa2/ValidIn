@@ -91,7 +91,7 @@
           Penyusunan dan pengunggahan berkas permohonan baru umumnya dilakukan oleh <strong>Sekretaris Panitia</strong>.
           <div style="margin-top: 8px;">
             <button type="button" class="btn btn-outline btn-sm" style="border-color: #b45309; color: #b45309; background: white;" onclick="switchToSekretaris()">
-              Beralih ke Peran Sekretaris Panitia &rarr;
+              Keluar &amp; Masuk Sebagai Sekretaris Panitia &rarr;
             </button>
           </div>
         </div>
@@ -334,9 +334,8 @@
     }
 
     function switchToSekretaris() {
-      setCurrentRole('sekretaris');
-      showToast('Beralih ke peran Sekretaris Panitia');
-      setTimeout(() => window.location.reload(), 300);
+      showToast('Silakan masuk sebagai Sekretaris Panitia.');
+      setTimeout(() => logoutAccount(), 300);
     }
 
     function clearFormFields() {

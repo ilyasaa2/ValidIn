@@ -345,6 +345,25 @@ class _MainShellState extends State<MainShell> {
                   ),
                 ),
                 const SizedBox(height: 16),
+                if (auth.currentRole == 'admin') ...[
+                  SizedBox(
+                    width: double.infinity,
+                    height: 44,
+                    child: ElevatedButton.icon(
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        _showAdminCreateAccountDialog();
+                      },
+                      icon: const Icon(Icons.person_add_alt_1, size: 18),
+                      label: const Text('Daftarkan Akun Baru (Admin)'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppTheme.navy900,
+                        foregroundColor: Colors.white,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                ],
                 Row(
                   children: [
                     Expanded(
@@ -388,6 +407,164 @@ class _MainShellState extends State<MainShell> {
         ),
       ),
     );
+  }
+
+  Future<void> _showAdminCreateAccountDialog() async {
+    final nameCtrl = TextEditingController();
+    final idCtrl = TextEditingController();
+    final pinCtrl = TextEditingController();
+    String selectedRole = 'sekretaris';
+    String? localErr;
+    bool saving = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final isStudent = selectedRole == 'sekretaris' ||
+              selectedRole == 'ketua_pelaksana' ||
+              selectedRole == 'ketua_himatif';
+          return AlertDialog(
+            title: const Text('Daftarkan Akun Baru (Admin)'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  DropdownButtonFormField<String>(
+                    initialValue: selectedRole,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Peran Akun',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: const [
+                      DropdownMenuItem(
+                        value: 'sekretaris',
+                        child: Text('Sekretaris Panitia'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'ketua_pelaksana',
+                        child: Text('Ketua Pelaksana'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'ketua_himatif',
+                        child: Text('Ketua HIMATIF'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'wadek',
+                        child: Text('Wakil Dekan I FT'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'satpam',
+                        child: Text('Petugas Satpam'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'admin',
+                        child: Text('Administrator FT'),
+                      ),
+                    ],
+                    onChanged: saving
+                        ? null
+                        : (v) {
+                            if (v != null) {
+                              setDialogState(() {
+                                selectedRole = v;
+                                localErr = null;
+                              });
+                            }
+                          },
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: nameCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Nama Lengkap *',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: idCtrl,
+                    decoration: InputDecoration(
+                      labelText: isStudent
+                          ? 'NPM Mahasiswa (10 Digit) *'
+                          : 'NIP / ID Resmi *',
+                      border: const OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: pinCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'PIN / Kata Sandi Awal (Min. 6) *',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  if (localErr != null) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      localErr!,
+                      style: const TextStyle(
+                        color: AppTheme.sealRed,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: saving ? null : () => Navigator.pop(ctx),
+                child: const Text('Batal'),
+              ),
+              ElevatedButton(
+                onPressed: saving
+                    ? null
+                    : () async {
+                        setDialogState(() {
+                          saving = true;
+                          localErr = null;
+                        });
+                        final auth = context.read<AuthController>();
+                        final created = await auth.adminCreateUser(
+                          name: nameCtrl.text.trim(),
+                          idNum: idCtrl.text.trim(),
+                          password: pinCtrl.text,
+                          role: selectedRole,
+                        );
+                        if (!ctx.mounted) return;
+                        if (created == null) {
+                          setDialogState(() {
+                            saving = false;
+                            localErr = auth.errorMessage ??
+                                'Gagal mendaftarkan akun baru.';
+                          });
+                          return;
+                        }
+                        Navigator.pop(ctx);
+                        if (!mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                                'Akun ${created.name} (${created.idNum}) berhasil didaftarkan.'),
+                            backgroundColor: AppTheme.sealGreen,
+                          ),
+                        );
+                      },
+                child: Text(saving ? 'Menyimpan...' : 'Daftarkan'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    nameCtrl.dispose();
+    idCtrl.dispose();
+    pinCtrl.dispose();
   }
 
   @override

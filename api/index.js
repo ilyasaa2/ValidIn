@@ -122,8 +122,35 @@ const DEFAULT_USERS = [
     email: 'keamanan.ft@untidar.ac.id',
     salt: 'validin_seed_5',
     passwordHash: hashPassword(process.env.VALIDIN_PIN_SATPAM || '000009', 'validin_seed_5')
+  },
+  {
+    id: 'usr-admin',
+    role: 'admin',
+    name: 'Administrator ValidIn FT',
+    idNum: 'ADMIN01',
+    title: 'Administrator Sistem Persuratan FT UNTIDAR',
+    dept: 'Subbagian Kemahasiswaan & Akademik FT',
+    dutyDesc: 'Mendaftarkan, memverifikasi, dan mengelola seluruh akun resmi ValidIn.',
+    email: 'admin@untidar.ac.id',
+    salt: 'validin_seed_admin',
+    passwordHash: hashPassword(process.env.VALIDIN_PIN_ADMIN || '123456', 'validin_seed_admin')
   }
 ];
+
+function ensureDefaultUsers(users) {
+  const list = Array.isArray(users) ? [...users] : [];
+  for (const seed of DEFAULT_USERS) {
+    const exists = list.some(
+      (u) =>
+        u.id === seed.id ||
+        String(u.idNum || '').toLowerCase() === String(seed.idNum).toLowerCase()
+    );
+    if (!exists) {
+      list.push(JSON.parse(JSON.stringify(seed)));
+    }
+  }
+  return list;
+}
 
 const DEFAULT_DOCS = [
   {
@@ -333,7 +360,9 @@ async function loadStore() {
       if (remote && Array.isArray(remote.docs)) {
         memoryStore = {
           docs: remote.docs,
-          users: Array.isArray(remote.users) && remote.users.length ? remote.users : JSON.parse(JSON.stringify(DEFAULT_USERS)),
+          users: ensureDefaultUsers(
+            Array.isArray(remote.users) && remote.users.length ? remote.users : JSON.parse(JSON.stringify(DEFAULT_USERS))
+          ),
           securityLogs: Array.isArray(remote.securityLogs) ? remote.securityLogs : JSON.parse(JSON.stringify(DEFAULT_LOGS)),
           attachments: remote.attachments && typeof remote.attachments === 'object' ? remote.attachments : {},
           revokedTokens: Array.isArray(remote.revokedTokens) ? remote.revokedTokens : []
@@ -349,7 +378,9 @@ async function loadStore() {
       if (parsed && Array.isArray(parsed.docs)) {
         memoryStore = {
           docs: parsed.docs,
-          users: Array.isArray(parsed.users) && parsed.users.length ? parsed.users : JSON.parse(JSON.stringify(DEFAULT_USERS)),
+          users: ensureDefaultUsers(
+            Array.isArray(parsed.users) && parsed.users.length ? parsed.users : JSON.parse(JSON.stringify(DEFAULT_USERS))
+          ),
           securityLogs: Array.isArray(parsed.securityLogs) ? parsed.securityLogs : JSON.parse(JSON.stringify(DEFAULT_LOGS)),
           attachments: parsed.attachments && typeof parsed.attachments === 'object' ? parsed.attachments : {},
           revokedTokens: Array.isArray(parsed.revokedTokens) ? parsed.revokedTokens : []
@@ -627,7 +658,9 @@ app.post('/api/v1/auth/login', async (req, res) => {
     loginFailures.set(rateKey, base);
     return res.status(401).json({
       status: 'error',
-      message: 'NPM/NIP/Email atau PIN/Kata sandi tidak cocok.'
+      message: !user
+        ? 'Akun belum terdaftar. Hubungi Admin ValidIn untuk mendaftarkan akun Anda terlebih dahulu.'
+        : 'PIN / Kata sandi tidak cocok.'
     });
   }
 
@@ -668,55 +701,124 @@ app.post('/api/v1/auth/logout', authenticateIfPresent, async (req, res) => {
   });
 });
 
-app.post('/api/v1/auth/register', async (req, res) => {
+const VALID_ROLES = new Set([
+  'sekretaris',
+  'ketua_pelaksana',
+  'ketua_himatif',
+  'wadek',
+  'satpam',
+  'admin'
+]);
+
+const ROLE_DEFAULT_META = {
+  sekretaris: {
+    title: 'Sekretaris Panitia Kegiatan',
+    dept: 'Mahasiswa Fakultas Teknik UNTIDAR',
+    dutyDesc: 'Membuat dan mengunggah surat permohonan resmi.'
+  },
+  ketua_pelaksana: {
+    title: 'Ketua Panitia Pelaksana',
+    dept: 'Mahasiswa Fakultas Teknik UNTIDAR',
+    dutyDesc: 'Menandatangani pertanggungjawaban teknis kegiatan.'
+  },
+  ketua_himatif: {
+    title: 'Ketua / Pengurus HIMATIF UNTIDAR',
+    dept: 'Himpunan Mahasiswa Teknologi Informasi',
+    dutyDesc: 'Memberikan paraf persetujuan perwakilan ormawa.'
+  },
+  wadek: {
+    title: 'Pejabat Dekanat Fakultas Teknik UNTIDAR',
+    dept: 'Dekanat Fakultas Teknik UNTIDAR',
+    dutyDesc: 'Memberikan disposisi dan pengesahan resmi QR Code surat.'
+  },
+  satpam: {
+    title: 'Petugas Keamanan Kampus FT UNTIDAR',
+    dept: 'Pos Jaga Keamanan FT UNTIDAR',
+    dutyDesc: 'Memeriksa keabsahan izin QR dan membuka akses gedung kuliah.'
+  },
+  admin: {
+    title: 'Administrator Sistem Persuratan FT UNTIDAR',
+    dept: 'Subbagian Kemahasiswaan & Akademik FT',
+    dutyDesc: 'Mendaftarkan dan mengelola akun resmi pengguna ValidIn.'
+  }
+};
+
+function requireAdminAuth(req, res) {
+  if (!req.authUser) {
+    res.status(401).json({
+      status: 'error',
+      message: 'Sesi Administrator diperlukan. Pendaftaran akun hanya dapat dilakukan oleh Admin ValidIn.'
+    });
+    return false;
+  }
+  if (req.authUser.role !== 'admin') {
+    res.status(403).json({
+      status: 'error',
+      message: 'Akses ditolak: Hanya Administrator ValidIn yang berhak mendaftarkan atau mengelola akun.'
+    });
+    return false;
+  }
+  return true;
+}
+
+async function handleAdminCreateUser(req, res) {
+  if (!requireAdminAuth(req, res)) return;
   const store = await loadStore();
-  const { name, npm, password, email, role } = req.body || {};
+  const { name, npm, idNum, password, email, role, title, dept } = req.body || {};
 
   const cleanName = String(name || '').trim();
-  const cleanNpm = String(npm || '').replace(/\D/g, '');
+  const rawIdInput = String(idNum ?? npm ?? '').trim();
+  const cleanRole = String(role || 'sekretaris').trim().toLowerCase();
   const cleanPassword = String(password || '');
-  const requestedRole = role === 'ketua_pelaksana' ? 'ketua_pelaksana' : 'sekretaris';
 
-  if (role && role !== 'sekretaris' && role !== 'ketua_pelaksana') {
-    return res.status(403).json({
+  if (!VALID_ROLES.has(cleanRole)) {
+    return res.status(422).json({
       status: 'error',
-      message: 'Pendaftaran mandiri hanya dibuka untuk akun Mahasiswa/Panitia. Akun Pejabat dan Satpam diterbitkan oleh administrator kampus.'
+      message: 'Peran akun tidak valid.'
     });
   }
   if (cleanName.length < 3) {
-    return res.status(400).json({ status: 'error', message: 'Nama lengkap minimal 3 karakter.' });
-  }
-  if (!/^[0-9]{10}$/.test(cleanNpm)) {
-    return res.status(400).json({ status: 'error', message: 'NPM mahasiswa harus terdiri dari tepat 10 digit angka.' });
-  }
-  if (cleanPassword.length < 6) {
-    return res.status(400).json({ status: 'error', message: 'PIN/Kata sandi minimal 6 karakter.' });
+    return res.status(422).json({ status: 'error', message: 'Nama lengkap minimal 3 karakter.' });
   }
 
-  const cleanEmail = String(email || `${cleanNpm}@students.untidar.ac.id`).trim().toLowerCase();
+  const isStudentRole = cleanRole === 'sekretaris' || cleanRole === 'ketua_pelaksana' || cleanRole === 'ketua_himatif';
+  const cleanIdNum = isStudentRole ? rawIdInput.replace(/\D/g, '') : rawIdInput.replace(/\s+/g, '');
+  if (isStudentRole && !/^[0-9]{10}$/.test(cleanIdNum)) {
+    return res.status(422).json({ status: 'error', message: 'NPM mahasiswa harus terdiri dari tepat 10 digit angka.' });
+  }
+  if (!isStudentRole && cleanIdNum.length < 5) {
+    return res.status(422).json({ status: 'error', message: 'NIP / Kode akun resmi minimal 5 karakter.' });
+  }
+  if (cleanPassword.length < 6) {
+    return res.status(422).json({ status: 'error', message: 'PIN / Kata sandi minimal 6 karakter.' });
+  }
+
+  const defaultDomain = isStudentRole ? 'students.untidar.ac.id' : 'untidar.ac.id';
+  const cleanEmail = String(email || `${cleanIdNum.toLowerCase()}@${defaultDomain}`).trim().toLowerCase();
   const duplicate = store.users.find(
-    (u) => String(u.idNum).toLowerCase() === cleanNpm || String(u.email).toLowerCase() === cleanEmail
+    (u) =>
+      String(u.idNum).toLowerCase() === cleanIdNum.toLowerCase() ||
+      String(u.email).toLowerCase() === cleanEmail
   );
   if (duplicate) {
     return res.status(409).json({
       status: 'error',
-      message: 'NPM atau email tersebut sudah terdaftar. Silakan langsung masuk.'
+      message: 'NPM/NIP atau email tersebut sudah terdaftar di sistem.'
     });
   }
 
+  const meta = ROLE_DEFAULT_META[cleanRole];
   const salt = crypto.randomBytes(8).toString('hex');
   const newUser = {
     id: `usr-${Date.now().toString(36)}-${crypto.randomBytes(2).toString('hex')}`,
-    role: requestedRole,
+    role: cleanRole,
     name: cleanName,
-    idNum: cleanNpm,
-    title: requestedRole === 'ketua_pelaksana' ? 'Ketua Panitia Pelaksana' : 'Sekretaris Panitia Kegiatan',
-    dept: 'Mahasiswa Fakultas Teknik UNTIDAR',
-    dutyDesc:
-      requestedRole === 'ketua_pelaksana'
-        ? 'Menandatangani pertanggungjawaban teknis kegiatan.'
-        : 'Membuat dan mengunggah surat permohonan resmi.',
+    idNum: cleanIdNum,
+    title: String(title || '').trim() || meta.title,
+    dept: String(dept || '').trim() || meta.dept,
+    dutyDesc: meta.dutyDesc,
     email: cleanEmail,
+    createdBy: req.authUser.sub,
     salt,
     passwordHash: hashPassword(cleanPassword, salt)
   };
@@ -724,17 +826,49 @@ app.post('/api/v1/auth/register', async (req, res) => {
   store.users.push(newUser);
   await saveStore(store);
 
-  const token = signAuthToken(newUser);
   res.status(201).json({
     status: 'success',
-    message: 'Akun mahasiswa berhasil didaftarkan.',
+    message: `Akun ${cleanName} (${cleanRole}) berhasil didaftarkan oleh Admin.`,
     data: {
-      user: stripSensitiveUser(newUser),
-      token,
-      expiresIn: '7d'
+      user: stripSensitiveUser(newUser)
     }
   });
-});
+}
+
+app.post('/api/v1/auth/register', authenticateIfPresent, asyncHandler(handleAdminCreateUser));
+app.post('/api/v1/admin/users', authenticateIfPresent, asyncHandler(handleAdminCreateUser));
+
+app.get('/api/v1/admin/users', authenticateIfPresent, asyncHandler(async (req, res) => {
+  if (!requireAdminAuth(req, res)) return;
+  const store = await loadStore();
+  res.json({
+    status: 'success',
+    total: store.users.length,
+    data: store.users.map(stripSensitiveUser)
+  });
+}));
+
+app.delete('/api/v1/admin/users/:id', authenticateIfPresent, asyncHandler(async (req, res) => {
+  if (!requireAdminAuth(req, res)) return;
+  const store = await loadStore();
+  if (req.params.id === req.authUser.sub) {
+    return res.status(403).json({
+      status: 'error',
+      message: 'Admin tidak dapat menghapus akun miliknya sendiri yang sedang aktif.'
+    });
+  }
+  const idx = store.users.findIndex((u) => u.id === req.params.id);
+  if (idx === -1) {
+    return res.status(404).json({ status: 'error', message: 'Akun tidak ditemukan.' });
+  }
+  const [removed] = store.users.splice(idx, 1);
+  await saveStore(store);
+  res.json({
+    status: 'success',
+    message: `Akun ${removed.name} telah dihapus.`,
+    data: stripSensitiveUser(removed)
+  });
+}));
 
 app.get('/api/v1/auth/me', authenticateIfPresent, async (req, res) => {
   const store = await loadStore();

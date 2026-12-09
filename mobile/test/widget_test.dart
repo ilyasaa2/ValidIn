@@ -12,7 +12,7 @@ import 'package:validin_mobile/state/auth_controller.dart';
 
 void main() {
   testWidgets(
-      'ValidIn Mobile shows LoginScreen via AuthGate when unauthenticated',
+      'ValidIn Mobile shows LoginScreen (login-only with demo accounts) via AuthGate when unauthenticated',
       (WidgetTester tester) async {
     final mockHttp = MockClient(
       (_) async => http.Response(jsonEncode({'data': []}), 200),
@@ -30,22 +30,87 @@ void main() {
     expect(find.byType(LoginScreen), findsOneWidget);
     expect(find.text('ValidIn FT UNTIDAR'), findsOneWidget);
     expect(find.text('Masuk ke Aplikasi'), findsOneWidget);
-
-    await tester.tap(find.text('Daftar Mahasiswa'));
+    expect(find.text('Daftar Mahasiswa'), findsNothing);
+    final demoChip = find.text('Admin FT (Kelola Akun) (ADMIN01)');
+    expect(demoChip, findsOneWidget);
+    await tester.ensureVisible(demoChip);
+    await tester.pumpAndSettle();
+    await tester.tap(demoChip);
     await tester.pump();
-    expect(find.text('Daftar & Masuk Sekarang'), findsOneWidget);
+    expect(find.text('ADMIN01'), findsOneWidget);
   });
 
-  test('AuthController guest mode switches to publik read-only verify state',
-      () {
+  test('AuthController enforces admin-only account creation and supports guest mode',
+      () async {
+    final mockHttp = MockClient((req) async {
+      if (req.url.path.endsWith('/auth/login')) {
+        return http.Response(
+          jsonEncode({
+            'status': 'success',
+            'data': {
+              'token': 'admin-jwt-token',
+              'user': {
+                'id': 'usr-admin',
+                'role': 'admin',
+                'name': 'Administrator ValidIn FT',
+                'idNum': 'ADMIN01',
+                'title': 'Administrator FT',
+                'dept': 'Fakultas Teknik UNTIDAR',
+              }
+            }
+          }),
+          200,
+        );
+      }
+      if (req.url.path.endsWith('/admin/users')) {
+        return http.Response(
+          jsonEncode({
+            'status': 'success',
+            'data': {
+              'user': {
+                'id': 'usr-new-1',
+                'role': 'sekretaris',
+                'name': 'Panitia Baru',
+                'idNum': '2605060099',
+                'title': 'Sekretaris Panitia',
+                'dept': 'Mahasiswa FT UNTIDAR',
+              }
+            }
+          }),
+          201,
+        );
+      }
+      return http.Response('{}', 200);
+    });
+
     final repo = ValidInRepository(
-      api: ApiClient(
-        httpClient: MockClient((_) async => http.Response('{}', 200)),
-      ),
+      api: ApiClient(httpClient: mockHttp),
       store: InMemoryKeyValueStore(),
       tokens: InMemoryTokenStore(),
     );
     final auth = AuthController(repo);
+
+    final unauthCreate = await auth.adminCreateUser(
+      name: 'Panitia Baru',
+      idNum: '2605060099',
+      password: 'password123',
+    );
+    expect(unauthCreate, isNull);
+    expect(auth.errorMessage, contains('Administrator'));
+
+    final loggedIn = await auth.login(identifier: 'ADMIN01', password: '123456');
+    expect(loggedIn, isTrue);
+    expect(auth.currentRole, 'admin');
+
+    final created = await auth.adminCreateUser(
+      name: 'Panitia Baru',
+      idNum: '2605060099',
+      password: 'password123',
+    );
+    expect(created, isNotNull);
+    expect(created!.idNum, '2605060099');
+
+    await auth.logout();
     auth.enterGuestVerifyMode();
     expect(auth.isGuestMode, isTrue);
     expect(auth.canEnterApp, isTrue);
