@@ -909,12 +909,6 @@
           message: 'Anomali halaman dokumen: Berkas PDF memiliki 0 halaman atau struktur halaman tidak terbaca.'
         };
       }
-      if (numPages > 10) {
-        return {
-          status: 'invalid_letter',
-          message: `Anomali halaman dokumen: Surat resmi maksimal 10 halaman (berkas ini memiliki ${numPages} halaman — terindikasi jurnal, laporan, atau buku, bukan surat permohonan).`
-        };
-      }
       const clean = String(text || '').trim();
       if (clean.length < 80) {
         return {

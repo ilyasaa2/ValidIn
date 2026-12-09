@@ -470,13 +470,12 @@ test('16. Validasi anomali PDF menolak header palsu, PDF terpotong, terenkripsi,
   assert.equal(camScanner.status, 422);
   assert.match(camScanner.json.message, /CamScanner|scan/i);
 
-  // 6. Dokumen lebih dari 3 halaman ditolak
-  const tooManyPages = await submitPdf(
-    'jurnal_7_halaman.pdf',
-    '%PDF-1.4\n1 0 obj\n<< /Type /Pages /Count 7 /Kids [2 0 R] >>\nendobj\n%%EOF'
+  // 6. Dokumen lebih dari 3 halaman (dengan lampiran) tetap diterima
+  const multiPagePdf = await submitPdf(
+    'surat_7_halaman.pdf',
+    '%PDF-1.4\n1 0 obj\n<< /Type /Pages /Count 7 /Kids [2 0 R] >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF'
   );
-  assert.equal(tooManyPages.status, 422);
-  assert.match(tooManyPages.json.message, /3 halaman/i);
+  assert.equal(multiPagePdf.status, 201);
 
   // 7. PDF valid (<= 3 halaman) lolos
   const validPdf = await submitPdf(
