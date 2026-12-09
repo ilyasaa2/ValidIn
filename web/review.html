@@ -1779,10 +1779,6 @@
           alert(res.message || 'Perubahan surat ditolak oleh server.');
           return;
         }
-      } else {
-        window.__loadedPdfDocId = null;
-        resetEditPdfState();
-      }
         Object.assign(activeDoc, payload);
         if (resetWorkflowFlag) {
           activeDoc.status = 'menunggu_sekretaris';
@@ -1816,6 +1812,8 @@
         saveDoc(activeDoc);
       } else {
         activeDoc = res.doc;
+        window.__loadedPdfDocId = null;
+        resetEditPdfState();
       }
       __pendingResetWorkflow = false;
       closeEditModal();
