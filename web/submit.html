@@ -424,6 +424,10 @@
         el.style.background = '#f0fdf4';
         el.style.border = '1px solid #86efac';
         el.style.color = '#166534';
+      } else if (type === 'error') {
+        el.style.background = '#fef2f2';
+        el.style.border = '1px solid #fca5a5';
+        el.style.color = '#991b1b';
       } else {
         el.style.background = '#fffbeb';
         el.style.border = '1px solid #fde047';
@@ -432,9 +436,80 @@
       el.textContent = msg;
     }
 
+    function validatePdfBinaryBuffer(arrayBuffer, fileName, fileType) {
+      if (!String(fileName || '').trim().toLowerCase().endsWith('.pdf')) {
+        return { ok: false, message: 'Anomali ekstensi file: Lampiran wajib berformat .pdf.' };
+      }
+      if (fileType && !['application/pdf', 'application/x-pdf', 'application/octet-stream'].includes(fileType)) {
+        return { ok: false, message: `Anomali tipe file (${fileType}): Hanya berkas PDF resmi yang diizinkan.` };
+      }
+      const bytes = new Uint8Array(arrayBuffer);
+      if (bytes.length === 0 || bytes.length < 64) {
+        return { ok: false, message: 'Anomali berkas: File PDF kosong, terlalu kecil, atau rusak.' };
+      }
+      if (bytes.length > 5 * 1024 * 1024) {
+        return { ok: false, message: 'Ukuran berkas PDF melebihi batas maksimal 5 MB.' };
+      }
+      const decoder = new TextDecoder('latin1');
+      const headText = decoder.decode(bytes.subarray(0, Math.min(64, bytes.length))).replace(/^\uFEFF/, '').trimStart();
+      if (!headText.startsWith('%PDF-')) {
+        return {
+          ok: false,
+          message: 'Anomali header PDF: Berkas ini bukan PDF asli (penanda %PDF- tidak ditemukan, kemungkinan file lain yang diubah ekstensinya).'
+        };
+      }
+      const tailText = decoder.decode(bytes.subarray(Math.max(0, bytes.length - 2048)));
+      if (!tailText.includes('%%EOF')) {
+        return {
+          ok: false,
+          message: 'Anomali struktur PDF: Berkas rusak atau terpotong (penanda %%EOF tidak ditemukan).'
+        };
+      }
+      const fullLatin = decoder.decode(bytes);
+      if (/\/Encrypt\s+\d+\s+\d+\s+R\b/.test(fullLatin)) {
+        return {
+          ok: false,
+          message: 'Anomali keamanan PDF: Berkas terkunci kata sandi/terenkripsi. Buka kunci terlebih dahulu.'
+        };
+      }
+      if (/\/(JavaScript|Launch)\b/.test(fullLatin) || /\/JS\s*[(<]/.test(fullLatin)) {
+        return {
+          ok: false,
+          message: 'Anomali keamanan PDF: Berkas mengandung skrip aktif (/JavaScript atau /Launch) yang dilarang.'
+        };
+      }
+      return { ok: true };
+    }
+
+    function validateOfficialLetterText(text) {
+      const clean = String(text || '').trim();
+      if (clean.length < 30) {
+        return { status: 'scan_warning' };
+      }
+      const letterSignals = [
+        /nomor\s*:/i,
+        /(?:^|\n)\s*(?:perihal|hal)\s*:/i,
+        /\byth\.?\b|kepada\s+yth/i,
+        /dengan\s+hormat|hormat\s+kami|demikian\s+surat|atas\s+perhatian/i,
+        /ketua\s+pelaksana|sekretaris|ketua\s+himatif|wakil\s+dekan|\bdekan\b|mengetahui/i,
+        /permohonan|peminjaman|undangan|izin\s+kegiatan|lampiran\s*:/i
+      ];
+      const matchCount = letterSignals.filter((re) => re.test(clean)).length;
+      if (matchCount < 2) {
+        return {
+          status: 'invalid_letter',
+          message: 'Anomali dokumen: PDF terbaca bukan berkas surat resmi (tidak ditemukan struktur surat seperti Nomor, Perihal, Yth., salam penutup, atau penanda tangan). Unggah file surat yang valid.'
+        };
+      }
+      return { status: 'valid' };
+    }
+
     async function extractPdfLines(arrayBuffer) {
-      if (!window.pdfjsLib) return '';
+      if (!window.pdfjsLib) return { text: '', numPages: 0 };
       const pdf = await window.pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+      if (!pdf || pdf.numPages < 1) {
+        throw new Error('EMPTY_PDF_PAGES');
+      }
       let fullText = '';
       const maxPages = Math.min(pdf.numPages, 2);
       for (let p = 1; p <= maxPages; p++) {
@@ -467,7 +542,7 @@
           fullText += line.replace(/ {4,}/g, '   ').trim() + '\n';
         }
       }
-      return fullText;
+      return { text: fullText, numPages: pdf.numPages };
     }
 
     function autofillFromPdfText(text, fileName) {
@@ -590,25 +665,41 @@
       return filled;
     }
 
+    function rejectPdfAttachment(reason) {
+      hasAttachment = false;
+      attachedFileName = '';
+      attachedFileSizeLabel = '';
+      attachedFileSizeBytes = 0;
+      attachedBase64 = '';
+      const input = document.getElementById('pdfFileInput');
+      if (input) input.value = '';
+      renderAttachmentUi();
+      showParseBanner(reason, 'error');
+      showToast(reason);
+    }
+
     async function handleRealFilePick(event) {
       const file = event.target.files && event.target.files[0];
       if (!file) return;
-      if (file.size > 5 * 1024 * 1024) {
-        alert('Ukuran berkas PDF melebihi batas maksimal 5 MB.');
-        event.target.value = '';
-        return;
-      }
 
-      hasAttachment = true;
-      attachedFileName = file.name;
-      attachedFileSizeBytes = file.size;
-      attachedFileSizeLabel = file.size >= 1024 * 1024
-        ? `${(file.size / (1024 * 1024)).toFixed(1)} MB`
-        : `${Math.max(1, Math.round(file.size / 1024))} KB`;
-      renderAttachmentUi();
-      showParseBanner('Membaca berkas PDF...', 'info');
+      showParseBanner('Memeriksa keabsahan dan struktur berkas PDF...', 'info');
 
       try {
+        const buf = await file.arrayBuffer();
+        const binCheck = validatePdfBinaryBuffer(buf, file.name, file.type);
+        if (!binCheck.ok) {
+          rejectPdfAttachment(binCheck.message);
+          return;
+        }
+
+        const parsed = await extractPdfLines(buf);
+        const extractedText = parsed.text || '';
+        const letterCheck = validateOfficialLetterText(extractedText);
+        if (letterCheck.status === 'invalid_letter') {
+          rejectPdfAttachment(letterCheck.message);
+          return;
+        }
+
         const dataUrl = await new Promise((resolve, reject) => {
           const reader = new FileReader();
           reader.onload = () => resolve(reader.result);
@@ -616,27 +707,43 @@
           reader.readAsDataURL(file);
         });
         attachedBase64 = String(dataUrl).split(',')[1] || '';
+        hasAttachment = true;
+        attachedFileName = file.name;
+        attachedFileSizeBytes = file.size;
+        attachedFileSizeLabel = file.size >= 1024 * 1024
+          ? `${(file.size / (1024 * 1024)).toFixed(1)} MB`
+          : `${Math.max(1, Math.round(file.size / 1024))} KB`;
+        renderAttachmentUi();
 
-        const buf = await file.arrayBuffer();
-        const extractedText = await extractPdfLines(buf);
+        if (letterCheck.status === 'scan_warning') {
+          showParseBanner(
+            `Peringatan Anomali PDF Scan: Berkas "${file.name}" (${parsed.numPages} hlm) tidak memiliki teks terbaca (kemungkinan hasil scan/gambar). Pastikan berkas benar-benar surat resmi sebelum melengkapi formulir manual.`,
+            'info'
+          );
+          return;
+        }
+
         const count = autofillFromPdfText(extractedText, file.name);
         if (count > 0) {
           showParseBanner(
-            `Berhasil membaca ${count} kolom otomatis dari "${file.name}". Silakan periksa kembali seluruh kolom (terutama nama Ketua Pelaksana & Sekretaris) sebelum menyimpan.`,
+            `Berhasil memverifikasi struktur surat (${parsed.numPages} hlm) & membaca ${count} kolom otomatis dari "${file.name}". Silakan periksa kembali seluruh kolom sebelum menyimpan.`,
             'success'
           );
           showToast(`Data surat dibaca otomatis dari "${file.name}" (${count} kolom).`);
         } else {
           showParseBanner(
-            `Berkas "${file.name}" siap diunggah, tetapi teks PDF tidak terbaca otomatis (kemungkinan hasil scan gambar). Silakan isi kolom formulir di bawah secara manual.`,
-            'info'
+            `Berkas surat "${file.name}" (${parsed.numPages} hlm) valid dan siap diunggah. Silakan lengkapi kolom formulir di bawah.`,
+            'success'
           );
         }
       } catch (err) {
-        showParseBanner(
-          `Berkas "${file.name}" siap diunggah. Silakan lengkapi kolom formulir sesuai isi surat Anda.`,
-          'info'
-        );
+        const errName = String(err && err.name ? err.name : '');
+        const errMsg = String(err && err.message ? err.message : '');
+        if (errName === 'PasswordException' || /password/i.test(errMsg)) {
+          rejectPdfAttachment('Anomali keamanan PDF: Berkas PDF terkunci kata sandi. Buka kunci terlebih dahulu.');
+        } else {
+          rejectPdfAttachment('Anomali struktur PDF: Berkas PDF rusak atau tidak dapat diproses oleh sistem.');
+        }
       }
     }
 

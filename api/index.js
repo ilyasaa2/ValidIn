@@ -529,17 +529,43 @@ function validatePdfAttachment(base64Str, fileName) {
   if (typeof base64Str !== 'string') {
     return { ok: false, message: 'Format lampiran PDF tidak valid.' };
   }
+  if (fileName && !String(fileName).trim().toLowerCase().endsWith('.pdf')) {
+    return { ok: false, message: 'Anomali ekstensi file: Lampiran wajib berformat .pdf.' };
+  }
   const cleanB64 = base64Str.includes(',') ? base64Str.split(',').pop() : base64Str;
   const buffer = Buffer.from(cleanB64, 'base64');
-  if (buffer.length === 0) {
-    return { ok: false, message: 'Berkas PDF kosong atau rusak.' };
+  if (buffer.length === 0 || buffer.length < 64) {
+    return { ok: false, message: 'Anomali berkas: PDF kosong, terlalu kecil, atau rusak.' };
   }
   if (buffer.length > MAX_PDF_BYTES) {
     return { ok: false, message: 'Ukuran berkas PDF melebihi batas maksimal 5 MB.' };
   }
-  const headerStr = buffer.subarray(0, 5).toString('ascii');
-  if (headerStr !== '%PDF-' && !String(fileName || '').toLowerCase().endsWith('.pdf')) {
-    return { ok: false, message: 'Lampiran harus berupa dokumen PDF yang valid.' };
+  const headWindow = buffer.subarray(0, Math.min(64, buffer.length)).toString('latin1').replace(/^\uFEFF/, '').trimStart();
+  if (!headWindow.startsWith('%PDF-')) {
+    return {
+      ok: false,
+      message: 'Anomali header PDF: Berkas bukan dokumen PDF asli (penanda %PDF- tidak ditemukan).'
+    };
+  }
+  const tailWindow = buffer.subarray(Math.max(0, buffer.length - 2048)).toString('latin1');
+  if (!tailWindow.includes('%%EOF')) {
+    return {
+      ok: false,
+      message: 'Anomali struktur PDF: Berkas rusak atau terpotong (penanda %%EOF tidak ditemukan).'
+    };
+  }
+  const rawAscii = buffer.toString('latin1');
+  if (/\/Encrypt\s+\d+\s+\d+\s+R\b/.test(rawAscii)) {
+    return {
+      ok: false,
+      message: 'Anomali keamanan PDF: Berkas terkunci kata sandi/terenkripsi. Lepaskan kunci terlebih dahulu.'
+    };
+  }
+  if (/\/(JavaScript|Launch)\b/.test(rawAscii) || /\/JS\s*[(<]/.test(rawAscii)) {
+    return {
+      ok: false,
+      message: 'Anomali keamanan PDF: Berkas mengandung skrip aktif (/JavaScript atau /Launch) yang tidak diizinkan.'
+    };
   }
   return { ok: true, buffer, base64: cleanB64 };
 }

@@ -8,6 +8,7 @@ import '../state/auth_controller.dart';
 import '../state/documents_controller.dart';
 import '../state/submission_controller.dart';
 import '../theme/app_theme.dart';
+import '../utils/pdf_validator.dart';
 import '../utils/phone_utils.dart';
 import 'review_screen.dart';
 
@@ -107,21 +108,12 @@ class _SubmitScreenState extends State<SubmitScreen> {
       );
       if (file == null) return;
       final bytes = await file.readAsBytes();
-      if (bytes.isEmpty) {
+      final pdfCheck = validatePdfBytes(bytes, file.name);
+      if (!pdfCheck.ok) {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Berkas PDF kosong atau tidak dapat dibaca.'),
-            backgroundColor: AppTheme.sealRed,
-          ),
-        );
-        return;
-      }
-      if (bytes.length > 5 * 1024 * 1024) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Ukuran berkas PDF melebihi batas maksimal 5 MB.'),
+          SnackBar(
+            content: Text(pdfCheck.message),
             backgroundColor: AppTheme.sealRed,
           ),
         );

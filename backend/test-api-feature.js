@@ -410,3 +410,59 @@ test('15. Header keamanan & validasi endpoint notary/sign mengembalikan 422 jika
   assert.equal(okSign.status, 200);
   assert.ok(okSign.json.data.hashSha256);
 });
+
+test('16. Validasi anomali PDF menolak header palsu, PDF terpotong, terenkripsi, dan skrip berbahaya', async () => {
+  const { token } = await loginAs('2420506041', '123456');
+
+  const submitPdf = (attachmentName, rawContent) =>
+    apiRequest('/api/v1/documents', {
+      method: 'POST',
+      token,
+      body: {
+        client_ref: crypto.randomUUID(),
+        title: 'Uji Anomali PDF Surat Resmi',
+        type: 'Permohonan Izin Kegiatan',
+        eventName: 'Uji Validasi PDF',
+        location: 'Ruang E.03.3.01',
+        eventDate: `30 Desember 2026 ${runTag}`,
+        eventTime: '09.00 - 10.00 WIB',
+        submitterName: 'Emannuel Henji Pratama Putra',
+        contactPerson: '6285184709553',
+        attachmentName,
+        attachmentBase64: Buffer.from(rawContent, 'latin1').toString('base64')
+      }
+    });
+
+  // 1. Header palsu (bukan %PDF-)
+  const fakeHeader = await submitPdf('palsu.pdf', '<html><body>Bukan PDF</body></html>                                                  ');
+  assert.equal(fakeHeader.status, 422);
+  assert.match(fakeHeader.json.message, /%PDF-/i);
+
+  // 2. Terpotong tanpa %%EOF
+  const truncated = await submitPdf('terpotong.pdf', '%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n                                     ');
+  assert.equal(truncated.status, 422);
+  assert.match(truncated.json.message, /%%EOF/i);
+
+  // 3. Terkunci kata sandi (/Encrypt)
+  const encrypted = await submitPdf(
+    'terkunci.pdf',
+    '%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R /Encrypt 5 0 R >>\n%%EOF'
+  );
+  assert.equal(encrypted.status, 422);
+  assert.match(encrypted.json.message, /terenkripsi|sandi/i);
+
+  // 4. Mengandung JavaScript berbahaya
+  const maliciousJs = await submitPdf(
+    'bahaya.pdf',
+    '%PDF-1.4\n1 0 obj\n<< /Type /Action /S /JavaScript /JS (app.alert(1)) >>\nendobj\n%%EOF'
+  );
+  assert.equal(maliciousJs.status, 422);
+  assert.match(maliciousJs.json.message, /JavaScript|skrip/i);
+
+  // 5. PDF valid lolos
+  const validPdf = await submitPdf(
+    'surat_sah.pdf',
+    '%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF'
+  );
+  assert.equal(validPdf.status, 201);
+});
