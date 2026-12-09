@@ -1538,6 +1538,11 @@ app.put('/api/v1/documents/:id', authenticateIfPresent, async (req, res) => {
     doc.attachmentName = body.attachmentName || doc.attachmentName;
     doc.attachmentSizeBytes = pdfCheck.buffer.length;
     doc.hasAttachmentFile = true;
+  } else if (body.removeAttachment === true) {
+    await deleteAttachment(doc.id);
+    doc.attachmentName = '';
+    doc.attachmentSizeBytes = 0;
+    doc.hasAttachmentFile = false;
   }
 
   for (const k of [

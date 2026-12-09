@@ -460,6 +460,21 @@
           </label>
         </div>
 
+        <div class="form-group" style="margin-top: 12px; padding: 12px; background: #f8fafc; border: 1px solid var(--border-light); border-radius: var(--radius-xs);">
+          <div style="font-size: 0.74rem; font-weight: 700; color: var(--text-tertiary); margin-bottom: 6px;">BERKAS PDF SURAT</div>
+          <div id="editPdfStatusText" style="font-size: 0.82rem; font-weight: 600; color: var(--text-primary); margin-bottom: 8px;">-</div>
+          <input type="file" id="editPdfFileInput" accept="application/pdf,.pdf" style="display: none;">
+          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('editPdfFileInput').click()">
+              Ganti / Unggah PDF Baru
+            </button>
+            <button type="button" id="btnRemoveEditPdf" class="btn btn-outline btn-sm" onclick="markEditPdfRemoved()" style="color: #dc2626; border-color: #fca5a5;">
+              Hapus PDF Lama
+            </button>
+          </div>
+          <iframe id="editPdfPreviewFrame" title="Pratinjau PDF Baru" style="display: none; width: 100%; height: 280px; margin-top: 10px; border: 1px solid #cbd5e1; border-radius: 4px; background: #ffffff;"></iframe>
+        </div>
+
         <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 24px; padding-top: 14px; border-top: 1px solid var(--border-light);">
           <button type="button" class="btn btn-outline" onclick="closeEditModal()">Batal</button>
           <button type="submit" id="btnSaveDocEdits" class="btn btn-primary" style="padding: 10px 18px;">
@@ -1509,7 +1524,76 @@
 
     let __pendingResetWorkflow = false;
 
+    let __editPdfState = { base64: null, name: '', sizeBytes: 0, removed: false, previewUrl: null };
+
+    function resetEditPdfState() {
+      if (__editPdfState.previewUrl) {
+        URL.revokeObjectURL(__editPdfState.previewUrl);
+      }
+      __editPdfState = { base64: null, name: '', sizeBytes: 0, removed: false, previewUrl: null };
+      const frame = document.getElementById('editPdfPreviewFrame');
+      if (frame) {
+        frame.src = '';
+        frame.style.display = 'none';
+      }
+      const input = document.getElementById('editPdfFileInput');
+      if (input) input.value = '';
+    }
+
+    function markEditPdfRemoved() {
+      resetEditPdfState();
+      __editPdfState.removed = true;
+      const statusEl = document.getElementById('editPdfStatusText');
+      if (statusEl) statusEl.textContent = 'Berkas PDF lama akan dihapus saat disimpan.';
+      const removeBtn = document.getElementById('btnRemoveEditPdf');
+      if (removeBtn) removeBtn.style.display = 'none';
+    }
+
+    const editPdfInputEl = document.getElementById('editPdfFileInput');
+    if (editPdfInputEl) {
+      editPdfInputEl.addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        if (file.size > 5 * 1024 * 1024) {
+          alert('Ukuran berkas PDF melebihi batas maksimal 5 MB.');
+          e.target.value = '';
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = () => {
+          const dataUrl = String(reader.result || '');
+          const b64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
+          resetEditPdfState();
+          __editPdfState.base64 = b64;
+          __editPdfState.name = file.name;
+          __editPdfState.sizeBytes = file.size;
+          __editPdfState.previewUrl = URL.createObjectURL(file);
+          const statusEl = document.getElementById('editPdfStatusText');
+          if (statusEl) statusEl.textContent = `PDF baru siap diunggah: ${file.name}`;
+          const removeBtn = document.getElementById('btnRemoveEditPdf');
+          if (removeBtn) removeBtn.style.display = 'inline-flex';
+          const frame = document.getElementById('editPdfPreviewFrame');
+          if (frame) {
+            frame.src = __editPdfState.previewUrl;
+            frame.style.display = 'block';
+          }
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
     function openEditModal() {
+      resetEditPdfState();
+      const statusEl = document.getElementById('editPdfStatusText');
+      const removeBtn = document.getElementById('btnRemoveEditPdf');
+      if (statusEl) {
+        statusEl.textContent = (activeDoc && activeDoc.attachmentName)
+          ? `Berkas saat ini: ${activeDoc.attachmentName}`
+          : 'Belum ada berkas PDF terlampir.';
+      }
+      if (removeBtn) {
+        removeBtn.style.display = (activeDoc && activeDoc.hasAttachmentFile) ? 'inline-flex' : 'none';
+      }
       const normalizedCur = activeDoc && activeDoc.status === 'perlu_revisi' ? 'revisi' : (activeDoc && activeDoc.status);
       const hasPriorSig = Boolean(
         activeDoc && (activeDoc.secretaryApproval || activeDoc.pelaksanaApproval || activeDoc.ketuaApproval || activeDoc.pembinaApproval)
@@ -1673,6 +1757,14 @@
         saveBtn.textContent = 'Menyimpan...';
       }
 
+      if (__editPdfState.base64) {
+        payload.attachmentBase64 = __editPdfState.base64;
+        payload.attachmentName = __editPdfState.name;
+        payload.attachmentSizeBytes = __editPdfState.sizeBytes;
+      } else if (__editPdfState.removed) {
+        payload.removeAttachment = true;
+      }
+
       let res;
       try {
         res = await syncUpdateDoc(activeDoc.id, payload);
@@ -1687,6 +1779,10 @@
           alert(res.message || 'Perubahan surat ditolak oleh server.');
           return;
         }
+      } else {
+        window.__loadedPdfDocId = null;
+        resetEditPdfState();
+      }
         Object.assign(activeDoc, payload);
         if (resetWorkflowFlag) {
           activeDoc.status = 'menunggu_sekretaris';
