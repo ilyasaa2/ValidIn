@@ -14,6 +14,11 @@ class ApiConfig {
 
   static String webOriginFor([String? customBaseUrl]) {
     final uri = Uri.parse(customBaseUrl ?? baseUrl);
+    final host = uri.host.toLowerCase();
+    // Emulator / loopback origins cannot be scanned from an external phone camera.
+    if (host.isEmpty || host == 'localhost' || host == '127.0.0.1' || host == '10.0.2.2') {
+      return Uri.parse(defaultProductionUrl).origin;
+    }
     final port = uri.hasPort && uri.port != 80 && uri.port != 443
         ? ':${uri.port}'
         : '';

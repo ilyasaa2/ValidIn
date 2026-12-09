@@ -4,6 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Portal Pengesahan Surat - ValidIn UNTIDAR</title>
+  <link rel="icon" type="image/png" href="assets/img/logo_untidar.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="css/main.css">
   <style>
     .metric-tile.clickable {
@@ -125,7 +128,15 @@
       renderFooter();
       applyRolePerspective();
       loadDashboardData();
-      syncDocsFromApi(() => loadDashboardData());
+      registerDocsSyncListener(() => {
+        loadDashboardData();
+      });
+      enableFocusApiSync(() => loadDashboardData());
+      syncDocsFromApi(() => loadDashboardData()).then((ok) => {
+        if (ok === false) {
+          showToast('Gagal menyinkronkan data terbaru dari server. Menampilkan data cache lokal.', 'warning');
+        }
+      });
 
       let searchTimeout;
       document.getElementById('searchInput').addEventListener('input', () => {
@@ -137,6 +148,15 @@
         activeFilterStatus = e.target.value;
         loadDashboardData();
       });
+    });
+
+    window.addEventListener('pageshow', (e) => {
+      if (e.persisted) {
+        renderHeader('dashboard');
+        applyRolePerspective();
+        loadDashboardData();
+        syncDocsFromApi(() => loadDashboardData());
+      }
     });
 
     function applyRolePerspective() {
@@ -161,6 +181,7 @@
       document.getElementById('statusFilter').value = 'all';
       activeFilterStatus = 'all';
       loadDashboardData();
+      showToast('Filter dikembalikan ke semua surat.');
     }
 
     function loadDashboardData() {
@@ -282,19 +303,19 @@
 
         if (role === 'sekretaris' && doc.status === 'revisi') {
           isNeedsMyAction = true;
-          actionBtnMarkup = `<a href="review.html?id=${doc.id}&action=edit" class="btn btn-warning btn-sm" style="background: #d97706; border-color: #d97706; color: white; font-weight: 700;">✏️ Perbaiki Surat &rarr;</a>`;
+          actionBtnMarkup = `<a href="review.html?id=${encodeURIComponent(doc.id)}&action=edit" class="btn btn-warning btn-sm" style="background: #d97706; border-color: #d97706; color: white; font-weight: 700;">✏️ Perbaiki Surat &rarr;</a>`;
         } else if (role === 'sekretaris' && doc.status === 'menunggu_sekretaris') {
           isNeedsMyAction = true;
-          actionBtnMarkup = `<a href="review.html?id=${doc.id}" class="btn btn-primary btn-sm" style="background: #0284c7; border-color: #0284c7;">Paraf Draf &rarr;</a>`;
+          actionBtnMarkup = `<a href="review.html?id=${encodeURIComponent(doc.id)}" class="btn btn-primary btn-sm" style="background: #0284c7; border-color: #0284c7;">Paraf Draf &rarr;</a>`;
         } else if (role === 'ketua_pelaksana' && doc.status === 'menunggu_pelaksana') {
           isNeedsMyAction = true;
-          actionBtnMarkup = `<a href="review.html?id=${doc.id}" class="btn btn-primary btn-sm" style="background: #2563eb; border-color: #2563eb;">Tandatangani &rarr;</a>`;
+          actionBtnMarkup = `<a href="review.html?id=${encodeURIComponent(doc.id)}" class="btn btn-primary btn-sm" style="background: #2563eb; border-color: #2563eb;">Tandatangani &rarr;</a>`;
         } else if (role === 'ketua_himatif' && doc.status === 'menunggu_ketua') {
           isNeedsMyAction = true;
-          actionBtnMarkup = `<a href="review.html?id=${doc.id}" class="btn btn-primary btn-sm" style="background: #1d4ed8; border-color: #1d4ed8;">Bubuhi Cap HIMATIF &rarr;</a>`;
+          actionBtnMarkup = `<a href="review.html?id=${encodeURIComponent(doc.id)}" class="btn btn-primary btn-sm" style="background: #1d4ed8; border-color: #1d4ed8;">Bubuhi Cap HIMATIF &rarr;</a>`;
         } else if (role === 'wadek' && doc.status === 'menunggu_pembina') {
           isNeedsMyAction = true;
-          actionBtnMarkup = `<a href="review.html?id=${doc.id}" class="btn btn-success btn-sm">Beri Disposisi & QR &rarr;</a>`;
+          actionBtnMarkup = `<a href="review.html?id=${encodeURIComponent(doc.id)}" class="btn btn-success btn-sm">Beri Disposisi & QR &rarr;</a>`;
         } else if (doc.status === 'disetujui') {
           actionBtnMarkup = `<a href="review.html?id=${encodeURIComponent(doc.id)}" class="btn btn-outline btn-sm" style="border-color: var(--seal-green); color: var(--seal-green);">Lihat Surat Sah & QR</a>`;
         } else {
@@ -347,15 +368,24 @@
       }
     }
 
+    let isDeletingDoc = false;
     async function confirmDeleteDoc(id, regNumber) {
+      if (isDeletingDoc) return;
       if (confirm(`Hapus Berkas Surat?\n\nApakah Anda yakin ingin menghapus berkas surat "${regNumber}" dari arsip ValidIn? Data yang dihapus tidak dapat dipulihkan.`)) {
-        const res = await syncDeleteDoc(id);
-        if (!res.ok) {
-          alert(res.message || 'Penghapusan berkas ditolak oleh server.');
-          return;
+        isDeletingDoc = true;
+        try {
+          const res = await syncDeleteDoc(id);
+          if (!res.ok) {
+            alert(res.message || 'Penghapusan berkas ditolak oleh server.');
+            return;
+          }
+          showToast(`Berkas surat ${regNumber} berhasil dihapus.`);
+          loadDashboardData();
+        } catch (_) {
+          showToast('Gagal menghapus berkas karena gangguan jaringan.', 'error');
+        } finally {
+          isDeletingDoc = false;
         }
-        showToast(`Berkas surat ${regNumber} berhasil dihapus.`);
-        loadDashboardData();
       }
     }
   </script>

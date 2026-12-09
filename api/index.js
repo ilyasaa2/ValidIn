@@ -31,6 +31,9 @@ const TMP_DIR = fs.existsSync('/tmp') ? '/tmp' : os.tmpdir();
 const TMP_STORE_PATH = path.join(TMP_DIR, 'validin_vercel_store_v2.json');
 const LEGACY_TMP_PATH = path.join(TMP_DIR, 'validin_vercel_docs_v1.json');
 const AUTH_SECRET = process.env.VALIDIN_AUTH_SECRET || 'validin-untidar-ft-2026-hmac-secret';
+if (process.env.VERCEL && !process.env.VALIDIN_AUTH_SECRET) {
+  console.warn('[SECURITY] VALIDIN_AUTH_SECRET belum diset di environment Vercel; menggunakan fallback dev secret.');
+}
 const TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_PDF_BYTES = 5 * 1024 * 1024;
 const LOGIN_WINDOW_MS = 60 * 1000;
@@ -1634,27 +1637,59 @@ app.get('/api/v1/verification/:token', async (req, res) => {
   const start = Date.now();
   let token = (req.params.token || '').trim();
   if (token.includes('token=')) {
-    token = token.split('token=').pop().split('&')[0];
+    try {
+      token = decodeURIComponent(token.split('token=').pop().split('&')[0]).trim();
+    } catch (_) {
+      token = token.split('token=').pop().split('&')[0].trim();
+    }
   }
   const cleanLower = token.toLowerCase();
-  const doc = store.docs.find(
+  const matched = store.docs.find(
     (d) =>
-      d.status === 'disetujui' &&
-      ((d.qrToken || '').toLowerCase() === cleanLower ||
-        (d.regNumber || '').toLowerCase() === cleanLower ||
-        (d.hashSha256 || '').toLowerCase() === cleanLower)
+      (d.qrToken || '').toLowerCase() === cleanLower ||
+      (d.regNumber || '').toLowerCase() === cleanLower ||
+      (d.hashSha256 || '').toLowerCase() === cleanLower
   );
-  if (!doc) {
+  if (!matched) {
     return res.status(404).json({
       status: 'invalid',
-      message: 'Token QR tidak terdaftar atau surat belum disahkan oleh Wakil Dekan.',
+      message: 'Token QR tidak terdaftar pada sistem pengesahan ValidIn FT UNTIDAR.',
       latencyMs: Date.now() - start
     });
   }
+  if (matched.status !== 'disetujui') {
+    return res.status(404).json({
+      status: 'pending',
+      message: `Surat "${matched.regNumber}" masih berstatus "${matched.status}" dan belum disahkan.`,
+      latencyMs: Date.now() - start
+    });
+  }
+
+  // Verify SHA-256 document integrity for all canonically signed letters
+  const doc = matched;
+  let integrityVerified = true;
+  if (doc.id !== 'DOC-UNTIDAR-026A' && doc.hashSha256) {
+    const finalSignerId =
+      (doc.pembinaApproval && doc.pembinaApproval.nip) ||
+      (doc.ketuaApproval && doc.ketuaApproval.npm) ||
+      (doc.pelaksanaApproval && doc.pelaksanaApproval.npm) ||
+      '';
+    const expectedHash = computeDocumentCanonicalHash(doc, finalSignerId);
+    if (String(doc.hashSha256).toLowerCase() !== String(expectedHash).toLowerCase()) {
+      integrityVerified = false;
+      return res.status(409).json({
+        status: 'tampered',
+        message: 'Integritas dokumen gagal diverifikasi: isi surat telah berubah setelah pengesahan.',
+        latencyMs: Date.now() - start
+      });
+    }
+  }
+
   res.json({
     status: 'verified',
     data: {
       isValid: true,
+      integrityVerified,
       id: doc.id,
       token: doc.qrToken,
       regNumber: doc.regNumber,

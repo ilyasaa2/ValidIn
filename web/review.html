@@ -4,6 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Lembar Surat Resmi - ValidIn UNTIDAR</title>
+  <link rel="icon" type="image/png" href="assets/img/logo_untidar.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="css/main.css">
   <link rel="stylesheet" href="css/document.css">
   <style>
@@ -64,7 +67,17 @@
       </div>
     </div>
 
-    <div class="review-grid">
+    <div id="docNotFoundState" class="card-panel" style="display: none; max-width: 640px; margin: 24px auto; padding: 36px 24px; text-align: center; border: 1.5px solid #fca5a5;">
+      <div style="font-size: 2rem; margin-bottom: 10px;">📄</div>
+      <h2 id="docNotFoundTitle" style="font-size: 1.2rem; font-weight: 800; color: var(--navy-900); margin-bottom: 8px;">Dokumen Tidak Ditemukan</h2>
+      <p id="docNotFoundDesc" style="font-size: 0.88rem; color: var(--text-secondary); margin-bottom: 20px;">Berkas surat yang diminta tidak tersedia, tautan tidak lengkap, atau berkas sudah dihapus.</p>
+      <div style="display: flex; justify-content: center; gap: 10px; flex-wrap: wrap;">
+        <a href="index.html" class="btn btn-primary">Kembali ke Daftar Surat</a>
+        <a id="btnOpenFirstAvailableDoc" href="index.html" class="btn btn-outline" style="display: none;">Buka Surat Teratas</a>
+      </div>
+    </div>
+
+    <div class="review-grid" id="reviewWorkspaceGrid">
       <!-- Left: Desk Viewport & Authentic Paper -->
       <div class="desk-viewport">
         <!-- Prominent Revision Banner (Shown when doc.status === 'revisi') -->
@@ -95,7 +108,7 @@
         </div>
 
         <!-- Uploaded Original PDF Viewer Card (First when real PDF uploaded) -->
-        <section id="uploadedPdfPanel" style="display: none; margin-bottom: 18px; background: white; border: 1.5px solid #bfdbfe; border-radius: var(--radius-md); padding: 16px;">
+        <section id="uploadedPdfPanel" class="panel-fade-in" style="display: none; margin-bottom: 18px; background: white; border: 1.5px solid #bfdbfe; border-radius: var(--radius-md); padding: 16px;">
           <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
             <div>
               <div style="font-size: 0.72rem; font-weight: 800; color: var(--blue-600); letter-spacing: 0.05em;">BERKAS PDF ASLI YANG DIUNGGAH</div>
@@ -105,25 +118,34 @@
               <a id="btnOpenOriginalPdf" href="#" target="_blank" rel="noopener" class="btn btn-outline btn-sm" style="text-decoration: none; display: none;">
                 Buka PDF Asli
               </a>
+              <a id="btnDownloadOriginalPdf" href="#" download="surat.pdf" class="btn btn-outline btn-sm" style="text-decoration: none; display: none;">
+                Unduh PDF
+              </a>
               <button type="button" id="btnTogglePdfPreview" class="btn btn-primary btn-sm" style="background: var(--navy-900); display: none;" onclick="togglePdfPreview()">
                 Sembunyikan Pratinjau PDF
               </button>
             </div>
           </div>
+          <div id="uploadedPdfStatusNotice" style="display: none; margin-top: 10px; font-size: 0.8rem; color: #92400e; background: #fffbeb; border: 1px solid #fde68a; border-radius: var(--radius-xs); padding: 8px 12px;"></div>
           <div id="pdfPreviewWrapper" style="display: none; margin-top: 12px; border: 1px solid var(--border-light); border-radius: var(--radius-xs); overflow: hidden;">
             <iframe id="pdfPreviewFrame" title="Pratinjau PDF Asli" style="width: 100%; height: 580px; border: 0; background: #f8fafc;"></iframe>
           </div>
         </section>
 
-        <article class="official-paper" id="officialPaper">
-          <!-- Disposition Handwritten Box (Authentic top right box as in physical UNTIDAR letter) -->
-          <div class="disposition-stamp-box" id="paperDispositionBox" style="display: none;">
-            <div class="disposition-header">Disposisi Pejabat Fakultas Teknik</div>
-            <div class="disposition-text" id="paperDispositionText">
-              ACC: Satpam mhn bantuan u/ buka gd & kls.
-            </div>
+        <div id="paperLoadingBanner" class="skeleton-card" style="display: none; width: 100%; max-width: 740px; min-height: 580px; padding: 36px 28px;">
+          <div class="skeleton-line" style="width: 45%; height: 18px; margin: 0 auto 12px;"></div>
+          <div class="skeleton-line" style="width: 65%; margin: 0 auto 28px;"></div>
+          <div class="skeleton-line" style="width: 32%; margin-bottom: 10px;"></div>
+          <div class="skeleton-line" style="width: 50%; margin-bottom: 24px;"></div>
+          <div class="skeleton-line" style="width: 100%; margin-bottom: 10px;"></div>
+          <div class="skeleton-line" style="width: 92%; margin-bottom: 10px;"></div>
+          <div class="skeleton-line" style="width: 86%; margin-bottom: 32px;"></div>
+          <div style="text-align: center; color: var(--text-tertiary); font-size: 0.84rem; font-weight: 600;">
+            Memuat pratinjau dokumen resmi dari server...
           </div>
+        </div>
 
+        <article class="official-paper panel-fade-in" id="officialPaper">
           <!-- Official UNTIDAR & HIMATIF Dual-Logo Kop Surat -->
           <header class="untidar-letterhead">
             <div class="emblem-untidar-wrapper">
@@ -144,6 +166,14 @@
               <img src="assets/img/logo_himatif.jpg" alt="Logo HIMATIF UNTIDAR" class="letterhead-logo-img">
             </div>
           </header>
+
+          <!-- Disposition Handwritten Box (Right-aligned below Kop Surat) -->
+          <div class="disposition-stamp-box" id="paperDispositionBox" style="display: none;">
+            <div class="disposition-header">Disposisi Pejabat Fakultas Teknik</div>
+            <div class="disposition-text" id="paperDispositionText">
+              ACC: Satpam mhn bantuan u/ buka gd & kls.
+            </div>
+          </div>
 
           <!-- Metadata Surat -->
           <div class="doc-meta-grid">
@@ -191,7 +221,7 @@
           <!-- Signatures Matrix (Authentic 2 Rows UNTIDAR Format) -->
           <div class="signatures-matrix">
             <!-- Row 1: Panitia Pelaksana (Ketua Pelaksana & Sekretaris) -->
-            <div style="text-align: center; font-size: 0.84rem; margin-bottom: -18px;">Hormat kami,</div>
+            <div style="text-align: center; font-size: 0.84rem; margin-bottom: 10px;">Hormat kami,</div>
             <div class="sign-row-1">
               <div class="sign-col">
                 <div class="sign-title">Ketua Pelaksana,</div>
@@ -214,7 +244,7 @@
 
             <!-- Row 2: Mengetahui (Ketua HIMATIF & opsional Wadek FT) -->
             <div id="mengetahuiSection">
-              <div style="text-align: center; font-size: 0.84rem; margin-bottom: -18px;">Mengetahui,</div>
+              <div style="text-align: center; font-size: 0.84rem; margin-bottom: 10px;">Mengetahui,</div>
               <div class="sign-row-1" id="mengetahuiSignRow">
                 <div class="sign-col" id="ketuaSignColumn">
                   <div class="sign-title">Ketua HIMATIF UNTIDAR,</div>
@@ -237,9 +267,9 @@
             </div>
           </div>
 
-          <!-- Bottom QR Code Validation Seal (Only if approved by Wadek) -->
+          <!-- Bottom QR Code Validation Seal (Only if approved) -->
           <div class="qr-seal-box" id="paperQrSealArea" style="display: none;">
-            <div id="paperQrCodeGraphic" style="width: 74px; height: 74px; background: #fff; padding: 4px; border: 1px solid var(--seal-green); border-radius: 4px; flex-shrink: 0; display: flex; align-items: center; justify-content: center;"></div>
+            <div id="paperQrCodeGraphic" style="width: 88px; height: 88px; background: #fff; padding: 4px; border: 1px solid var(--seal-green); border-radius: 4px; flex-shrink: 0; display: flex; align-items: center; justify-content: center;"></div>
             <div>
               <div style="font-size: 0.74rem; font-weight: 800; color: var(--seal-green);">TERVERIFIKASI RESMI SISTEM VALIDIN UNTIDAR</div>
               <div style="font-family: var(--font-mono); font-size: 0.75rem;" id="paperQrTokenText">UUID: -</div>
@@ -312,7 +342,7 @@
 
   <!-- Direct Inline Edit Modal for Letter Revision -->
   <div id="editDocModal" style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.65); z-index: 110; align-items: center; justify-content: center; padding: 20px;">
-    <div style="background: white; border-radius: var(--radius-md); max-width: 740px; width: 100%; max-height: 90vh; overflow-y: auto; padding: 28px; box-shadow: var(--shadow-modal); position: relative;">
+    <div class="modal-panel-responsive" style="background: white; border-radius: var(--radius-md); max-width: 740px; width: 100%; max-height: 90vh; overflow-y: auto; box-shadow: var(--shadow-modal); position: relative;">
       <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 14px; border-bottom: 1px solid var(--border-light); padding-bottom: 12px;">
         <div>
           <h3 style="font-size: 1.25rem; font-weight: 800; color: var(--navy-900); margin: 0; display: flex; align-items: center; gap: 8px;">
@@ -329,7 +359,7 @@
       </div>
 
       <form id="editLetterForm" onsubmit="saveDocumentEdits(event)">
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px;">
+        <div class="responsive-2col" style="gap: 14px;">
           <div class="form-group">
             <label class="form-label" for="editRegNumber">Nomor Registrasi Surat</label>
             <input type="text" id="editRegNumber" class="form-input" style="font-family: var(--font-mono); font-size: 0.82rem; background: #f8fafc;" readonly>
@@ -359,7 +389,7 @@
           <input type="text" id="editDestination" class="form-input" required placeholder="Contoh: Yth. Wakil Rektor Bidang Kemahasiswaan dan Alumni di Universitas Tidar">
         </div>
 
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px;">
+        <div class="responsive-2col" style="gap: 14px;">
           <div class="form-group">
             <label class="form-label" for="editEventDate">Hari & Tanggal Pelaksanaan *</label>
             <input type="text" id="editEventDate" class="form-input" required placeholder="Contoh: Minggu dan Sabtu, 27 September dan 3 Oktober 2026">
@@ -386,7 +416,7 @@
           <span class="form-hint">Hanya angka 10–15 digit (standar E.164). Awalan 08 otomatis diubah menjadi 628 saat disimpan.</span>
         </div>
 
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--border-light);">
+        <div class="responsive-2col" style="gap: 14px; margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--border-light);">
           <div>
             <div style="font-size: 0.74rem; font-weight: 700; color: var(--text-tertiary); margin-bottom: 6px;">DATA SEKRETARIS PANITIA</div>
             <div class="form-group" style="margin-bottom: 8px;">
@@ -420,7 +450,7 @@
 
         <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 24px; padding-top: 14px; border-top: 1px solid var(--border-light);">
           <button type="button" class="btn btn-outline" onclick="closeEditModal()">Batal</button>
-          <button type="submit" class="btn btn-warning" style="background: #d97706; border-color: #d97706; color: white; font-weight: 700; padding: 10px 18px;">
+          <button type="submit" id="btnSaveDocEdits" class="btn btn-warning" style="background: #d97706; border-color: #d97706; color: white; font-weight: 700; padding: 10px 18px;">
             💾 Simpan Perbaikan & Lanjutkan Pengesahan
           </button>
         </div>
@@ -434,6 +464,96 @@
   <script src="js/shared.js"></script>
   <script>
     let activeDoc = null;
+    let currentReviewDocId = '';
+
+    function showDocumentNotFoundState(title, desc) {
+      const grid = document.getElementById('reviewWorkspaceGrid');
+      const box = document.getElementById('docNotFoundState');
+      const topEdit = document.getElementById('btnTopEditDoc');
+      const topDel = document.getElementById('btnDeleteDoc');
+      if (grid) grid.style.display = 'none';
+      if (topEdit) topEdit.style.display = 'none';
+      if (topDel) topDel.style.display = 'none';
+      if (box) {
+        box.style.display = 'block';
+        const t = document.getElementById('docNotFoundTitle');
+        const d = document.getElementById('docNotFoundDesc');
+        if (t && title) t.textContent = title;
+        if (d && desc) d.textContent = desc;
+        const firstBtn = document.getElementById('btnOpenFirstAvailableDoc');
+        const available = getDocs();
+        if (firstBtn && available.length > 0) {
+          firstBtn.href = `review.html?id=${encodeURIComponent(available[0].id)}`;
+          firstBtn.style.display = 'inline-flex';
+        }
+      }
+    }
+
+    async function loadReviewDocumentState(docIdParam) {
+      const loadingBanner = document.getElementById('paperLoadingBanner');
+      const paperEl = document.getElementById('officialPaper');
+      const grid = document.getElementById('reviewWorkspaceGrid');
+      const notFoundBox = document.getElementById('docNotFoundState');
+
+      if (!docIdParam) {
+        showDocumentNotFoundState(
+          'Tautan Surat Belum Lengkap',
+          'URL belum menyertakan parameter ID dokumen (?id=...). Pilih surat dari daftar atau buka surat pertama yang tersedia.'
+        );
+        return false;
+      }
+
+      if (grid) grid.style.display = '';
+      if (notFoundBox) notFoundBox.style.display = 'none';
+      if (paperEl) paperEl.style.display = 'none';
+      if (loadingBanner) loadingBanner.style.display = 'block';
+
+      try {
+        const synced = await syncDocsFromApi();
+        if (synced === false) {
+          showToast('Gagal menyinkronkan dokumen terbaru dari server. Menampilkan cache lokal.', 'warning');
+        }
+      } finally {
+        if (loadingBanner) loadingBanner.style.display = 'none';
+        if (paperEl) paperEl.style.display = '';
+      }
+
+      currentReviewDocId = docIdParam;
+      activeDoc = getDocById(docIdParam);
+      if (!activeDoc) {
+        showDocumentNotFoundState(
+          'Dokumen Tidak Ditemukan',
+          `Berkas surat dengan ID "${docIdParam}" tidak ditemukan di server maupun cache lokal (mungkin telah dihapus).`
+        );
+        return false;
+      }
+
+      renderReviewView();
+      return true;
+    }
+
+    function syncActiveDocFromCrossTab(docs) {
+      if (!currentReviewDocId) return;
+      const latest = (docs || getDocs()).find((d) => d.id === currentReviewDocId);
+      if (!latest) {
+        closeDispositionModal();
+        closeEditModal();
+        activeDoc = null;
+        showDocumentNotFoundState(
+          'Dokumen Dihapus di Tab Lain',
+          'Berkas surat ini baru saja dihapus dari tab atau sesi browser lain.'
+        );
+        showToast('Berkas surat ini telah dihapus di tab lain.', 'warning');
+        return;
+      }
+      if (!activeDoc || JSON.stringify(latest) !== JSON.stringify(activeDoc)) {
+        activeDoc = latest;
+        if (latest.status !== 'revisi') closeEditModal();
+        if (latest.status === 'disetujui') closeDispositionModal();
+        renderReviewView();
+        showToast('Data surat diperbarui dari tab lain — tampilan disinkronkan.', 'warning');
+      }
+    }
 
     document.addEventListener('DOMContentLoaded', async () => {
       renderHeader('dashboard');
@@ -441,20 +561,21 @@
       bindWhatsAppNumericInput(document.getElementById('editContactPerson'));
 
       const urlParams = new URLSearchParams(window.location.search);
-      const docId = urlParams.get('id') || 'DOC-UNTIDAR-026A';
-      await syncDocsFromApi();
-      activeDoc = getDocById(docId);
+      const docId = (urlParams.get('id') || '').trim();
+      registerDocsSyncListener((docs) => syncActiveDocFromCrossTab(docs));
+      enableFocusApiSync((docs) => syncActiveDocFromCrossTab(docs));
+      const loaded = await loadReviewDocumentState(docId);
 
-      if (!activeDoc) {
-        alert('Dokumen tidak ditemukan.');
-        window.location.href = 'index.html';
-        return;
-      }
-
-      renderReviewView();
-
-      if (urlParams.get('edit') === 'true' || urlParams.get('action') === 'edit') {
+      if (loaded && (urlParams.get('edit') === 'true' || urlParams.get('action') === 'edit')) {
         setTimeout(openEditModal, 150);
+      }
+    });
+
+    window.addEventListener('pageshow', (e) => {
+      if (e.persisted) {
+        renderHeader('dashboard');
+        const urlParams = new URLSearchParams(window.location.search);
+        loadReviewDocumentState((urlParams.get('id') || '').trim());
       }
     });
 
@@ -483,13 +604,89 @@
       return `${parts[0]} ${parts[1][0]}.`;
     }
 
+    let __activePdfBlobUrl = '';
+    function revokeActivePdfBlob() {
+      if (__activePdfBlobUrl) {
+        try { URL.revokeObjectURL(__activePdfBlobUrl); } catch (_) {}
+        __activePdfBlobUrl = '';
+      }
+    }
+
     function togglePdfPreview() {
       const wrap = document.getElementById('pdfPreviewWrapper');
       const btn = document.getElementById('btnTogglePdfPreview');
+      const officialPaper = document.getElementById('officialPaper');
       if (!wrap || !btn) return;
       const open = wrap.style.display === 'none';
       wrap.style.display = open ? 'block' : 'none';
       btn.textContent = open ? 'Sembunyikan Pratinjau PDF' : 'Tampilkan Pratinjau PDF';
+      if (officialPaper) {
+        officialPaper.style.display = open ? 'none' : '';
+      }
+    }
+
+    async function loadPdfAttachmentSafely(doc, pdfUrl) {
+      const openBtn = document.getElementById('btnOpenOriginalPdf');
+      const dlBtn = document.getElementById('btnDownloadOriginalPdf');
+      const toggleBtn = document.getElementById('btnTogglePdfPreview');
+      const wrap = document.getElementById('pdfPreviewWrapper');
+      const frame = document.getElementById('pdfPreviewFrame');
+      const notice = document.getElementById('uploadedPdfStatusNotice');
+      const officialPaper = document.getElementById('officialPaper');
+
+      if (notice) {
+        notice.style.display = 'block';
+        notice.style.color = '#1e3a8a';
+        notice.style.background = '#eff6ff';
+        notice.style.borderColor = '#bfdbfe';
+        notice.textContent = 'Memeriksa ketersediaan berkas PDF asli dari server...';
+      }
+
+      const safeFileName = (doc.attachmentName || 'surat_permohonan.pdf').replace(/[^\w.\- ()]/g, '_');
+      const expectedDocId = doc.id;
+      try {
+        const res = await fetch(pdfUrl, { method: 'GET' });
+        if (currentReviewDocId && currentReviewDocId !== expectedDocId) return;
+        const ctype = (res.headers.get('content-type') || '').toLowerCase();
+        if (!res.ok || !ctype.includes('pdf')) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+        const blob = await res.blob();
+        if (currentReviewDocId && currentReviewDocId !== expectedDocId) return;
+        revokeActivePdfBlob();
+        __activePdfBlobUrl = URL.createObjectURL(blob);
+        if (openBtn) {
+          openBtn.href = __activePdfBlobUrl;
+          openBtn.style.display = 'inline-flex';
+        }
+        if (dlBtn) {
+          dlBtn.href = __activePdfBlobUrl;
+          dlBtn.download = safeFileName;
+          dlBtn.style.display = 'inline-flex';
+        }
+        if (toggleBtn) {
+          toggleBtn.style.display = 'inline-flex';
+          toggleBtn.textContent = 'Sembunyikan Pratinjau PDF';
+        }
+        if (wrap) wrap.style.display = 'block';
+        if (frame) frame.src = __activePdfBlobUrl;
+        if (officialPaper) officialPaper.style.display = 'none';
+        if (notice) notice.style.display = 'none';
+      } catch (_) {
+        if (openBtn) openBtn.style.display = 'none';
+        if (dlBtn) dlBtn.style.display = 'none';
+        if (toggleBtn) toggleBtn.style.display = 'none';
+        if (wrap) wrap.style.display = 'none';
+        if (frame) frame.removeAttribute('src');
+        if (officialPaper) officialPaper.style.display = '';
+        if (notice) {
+          notice.style.display = 'block';
+          notice.style.color = '#92400e';
+          notice.style.background = '#fffbeb';
+          notice.style.borderColor = '#fde68a';
+          notice.textContent = 'Berkas biner PDF asli tidak tersedia di server (penyimpanan sementara sudah kadaluwarsa atau belum tersinkron). Lembar surat resmi sistem ditampilkan di bawah ini.';
+        }
+      }
     }
 
     function renderReviewView() {
@@ -531,8 +728,8 @@
       // Meta & Titles
       document.getElementById('breadDocNumber').textContent = doc.regNumber;
       document.getElementById('pageDocTitle').textContent = doc.title;
-      document.getElementById('paperRegNumber').textContent = doc.regNumber;
-      document.getElementById('paperSubject').textContent = doc.title || doc.type.split('/')[0].trim();
+      document.getElementById('paperRegNumber').textContent = doc.regNumber || '-';
+      document.getElementById('paperSubject').textContent = doc.title || String(doc.type || 'Permohonan').split('/')[0].trim();
       document.getElementById('paperDateLocation').textContent = `Magelang, ${doc.createdAt || formatTodayID()}`;
       document.getElementById('paperDestination').innerHTML = escapeHtml(doc.destination || 'Yth. Dekan Fakultas Teknik di Universitas Tidar').replace(' di ', '<br>di ');
       document.getElementById('paperEventNameText').textContent = doc.eventName;
@@ -591,14 +788,11 @@
         }
       }
 
-      // Uploaded PDF panel (auto-show original PDF preview when uploaded)
+      // Uploaded PDF panel (auto-show original PDF preview when available)
       const pdfPanel = document.getElementById('uploadedPdfPanel');
       const officialPaper = document.getElementById('officialPaper');
       if (pdfPanel && doc.attachmentName) {
         pdfPanel.style.display = 'block';
-        if (officialPaper && doc.hasAttachmentFile) {
-          officialPaper.style.display = 'none';
-        }
         const sizeLbl = doc.attachmentSizeBytes
           ? (doc.attachmentSizeBytes >= 1024 * 1024
               ? `${(doc.attachmentSizeBytes / (1024 * 1024)).toFixed(1)} MB`
@@ -608,24 +802,36 @@
           ? `${doc.attachmentName} (${sizeLbl})`
           : doc.attachmentName;
         const openBtn = document.getElementById('btnOpenOriginalPdf');
+        const dlBtn = document.getElementById('btnDownloadOriginalPdf');
         const toggleBtn = document.getElementById('btnTogglePdfPreview');
         const wrap = document.getElementById('pdfPreviewWrapper');
         const frame = document.getElementById('pdfPreviewFrame');
+        const notice = document.getElementById('uploadedPdfStatusNotice');
         if (doc.hasAttachmentFile) {
           const pdfUrl = `${API_BASE_URL}/documents/${encodeURIComponent(doc.id)}/attachment`;
-          openBtn.href = pdfUrl;
-          openBtn.style.display = 'inline-flex';
-          toggleBtn.style.display = 'inline-flex';
-          toggleBtn.textContent = 'Sembunyikan Pratinjau PDF';
-          wrap.style.display = 'block';
-          frame.src = pdfUrl;
+          loadPdfAttachmentSafely(doc, pdfUrl);
         } else {
-          openBtn.style.display = 'none';
-          toggleBtn.style.display = 'none';
-          wrap.style.display = 'none';
+          revokeActivePdfBlob();
+          if (openBtn) openBtn.style.display = 'none';
+          if (dlBtn) dlBtn.style.display = 'none';
+          if (toggleBtn) toggleBtn.style.display = 'none';
+          if (wrap) wrap.style.display = 'none';
+          if (frame) frame.removeAttribute('src');
+          if (officialPaper) officialPaper.style.display = '';
+          if (notice) {
+            notice.style.display = 'block';
+            notice.style.color = '#475569';
+            notice.style.background = '#f8fafc';
+            notice.style.borderColor = '#e2e8f0';
+            notice.textContent = doc._attachmentOfflineOmitted
+              ? 'Berkas PDF asli tidak diunggah ke server karena diajukan saat mode offline. Gunakan lembar surat resmi sistem di bawah ini.'
+              : 'Lampiran ini merupakan arsip referensi/contoh tanpa berkas PDF biner di server. Gunakan lembar surat resmi sistem di bawah ini.';
+          }
         }
       } else if (pdfPanel) {
+        revokeActivePdfBlob();
         pdfPanel.style.display = 'none';
+        if (officialPaper) officialPaper.style.display = '';
       }
 
       // Disposition handwritten note (Yellow box)
@@ -642,7 +848,7 @@
       const signSecretary = document.getElementById('signSecretarySpace');
       if (doc.secretaryApproval) {
         signSecretary.innerHTML = `
-          <div style="font-family: 'Brush Script MT', cursive, sans-serif; font-size: 1.45rem; color: #1e3a8a; font-style: italic;">${escapeHtml(formatShortSign(secName))}</div>
+          <div class="signature-script" style="font-size: 1.45rem; color: #1e3a8a; font-style: italic;">${escapeHtml(formatShortSign(secName))}</div>
           <div style="font-size: 0.65rem; color: #0284c7; font-weight: 700; margin-top: -2px;">(Paraf: ${escapeHtml(doc.secretaryApproval.at)})</div>
         `;
       } else {
@@ -654,7 +860,7 @@
       if (doc.pelaksanaApproval) {
         signPelaksana.innerHTML = `
           <div class="stamp-round-himatif" style="border-style: dotted; font-size: 0.52rem; width: 62px; height: 62px; border-color: #2563eb; color: #2563eb;">PANITIA<br>PELAKSANA</div>
-          <div style="font-family: 'Brush Script MT', cursive, sans-serif; font-size: 1.4rem; color: #1e3a8a; z-index: 2; font-style: italic;">${escapeHtml(formatShortSign(subName))}</div>
+          <div class="signature-script" style="font-size: 1.4rem; color: #1e3a8a; z-index: 2; font-style: italic;">${escapeHtml(formatShortSign(subName))}</div>
         `;
       } else {
         signPelaksana.innerHTML = `<span style="font-size: 0.72rem; color: #a1a1aa; font-style: italic;">Menunggu tanda tangan</span>`;
@@ -665,7 +871,7 @@
       if (doc.status === 'menunggu_pembina' || doc.status === 'disetujui' || doc.ketuaApproval) {
         signKetua.innerHTML = `
           <div class="stamp-round-himatif">HIMATIF<br>UNTIDAR</div>
-          <div style="font-family: 'Brush Script MT', cursive, sans-serif; font-size: 1.45rem; color: #1e3a8a; z-index: 2; font-style: italic;">${escapeHtml(formatShortSign(ketName))}</div>
+          <div class="signature-script" style="font-size: 1.45rem; color: #1e3a8a; z-index: 2; font-style: italic;">${escapeHtml(formatShortSign(ketName))}</div>
         `;
       } else {
         signKetua.innerHTML = `<span style="font-size: 0.72rem; color: #a1a1aa; font-style: italic;">Menunggu persetujuan</span>`;
@@ -677,16 +883,16 @@
       if (doc.status === 'disetujui') {
         signPembina.innerHTML = `
           <div class="stamp-round-fakultas">FAKULTAS<br>TEKNIK</div>
-          <div style="font-family: 'Brush Script MT', cursive, sans-serif; font-size: 1.45rem; color: #1e3a8a; z-index: 2; font-style: italic;">${escapeHtml(formatShortSign(pembinaName))}</div>
+          <div class="signature-script" style="font-size: 1.45rem; color: #1e3a8a; z-index: 2; font-style: italic;">${escapeHtml(formatShortSign(pembinaName))}</div>
         `;
         qrSeal.style.display = 'flex';
-        document.getElementById('paperQrTokenText').textContent = `UUID: ${doc.qrToken}`;
+        document.getElementById('paperQrTokenText').textContent = `UUID: ${doc.qrToken || doc.id}`;
         const qrContainer = document.getElementById('paperQrCodeGraphic');
         if (qrContainer && typeof qrcode === 'function') {
           const qr = qrcode(0, 'M');
-          qr.addData(`${window.location.origin}/verify.html?token=${doc.qrToken || doc.id}`);
+          qr.addData(getPublicVerifyUrl(doc));
           qr.make();
-          qrContainer.innerHTML = qr.createSvgTag({ scalable: true, margin: 0 });
+          qrContainer.innerHTML = qr.createSvgTag({ scalable: true, margin: 2 });
         }
       } else {
         signPembina.innerHTML = `<span style="font-size: 0.72rem; color: #a1a1aa; font-style: italic;">Menunggu pengesahan</span>`;
@@ -782,7 +988,7 @@
             <div style="font-size: 0.8rem; color: #92400e; margin-top: 6px; line-height: 1.45;">
               <strong>Catatan dari Peninjau:</strong>
               <div style="background: #fef3c7; border-left: 3px solid #d97706; padding: 6px 10px; margin-top: 4px; border-radius: 3px; font-style: italic;">
-                "${doc.revisionNotes || 'Harap perbaiki rincian ruangan kelas dan jadwal pelaksanaan kegiatan.'}"
+                "${escapeHtml(doc.revisionNotes || 'Harap perbaiki rincian ruangan kelas dan jadwal pelaksanaan kegiatan.')}"
               </div>
             </div>
             <div style="font-size: 0.74rem; color: #b45309; margin-top: 8px;">
@@ -1175,7 +1381,22 @@
       };
 
       const wasRevision = (activeDoc.status === 'revisi');
-      const res = await syncUpdateDoc(activeDoc.id, payload);
+      const saveBtn = document.getElementById('btnSaveDocEdits');
+      const prevBtnText = saveBtn ? saveBtn.textContent : '';
+      if (saveBtn) {
+        saveBtn.disabled = true;
+        saveBtn.textContent = 'Menyimpan...';
+      }
+
+      let res;
+      try {
+        res = await syncUpdateDoc(activeDoc.id, payload);
+      } finally {
+        if (saveBtn) {
+          saveBtn.disabled = false;
+          saveBtn.textContent = prevBtnText;
+        }
+      }
       if (!res.ok) {
         if (!res.networkError) {
           alert(res.message || 'Perubahan surat ditolak oleh server.');

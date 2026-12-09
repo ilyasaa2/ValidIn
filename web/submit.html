@@ -4,6 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Ajukan Surat Peminjaman - ValidIn UNTIDAR</title>
+  <link rel="icon" type="image/png" href="assets/img/logo_untidar.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="css/main.css">
   <style>
     .template-selector-box {
@@ -283,7 +286,6 @@
 
   <footer class="site-footer" id="siteFooter"></footer>
 
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="js/shared.js"></script>
   <script>
     let hasAttachment = false;
@@ -292,10 +294,32 @@
     let attachedFileSizeBytes = 0;
     let attachedBase64 = '';
     let extractedLetterDate = '';
+    let __pdfJsLoadPromise = null;
 
-    if (window.pdfjsLib) {
-      window.pdfjsLib.GlobalWorkerOptions.workerSrc =
-        'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    function ensurePdfJsLoaded() {
+      if (window.pdfjsLib) {
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+          'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+        return Promise.resolve(true);
+      }
+      if (__pdfJsLoadPromise) return __pdfJsLoadPromise;
+      __pdfJsLoadPromise = new Promise((resolve) => {
+        const script = document.createElement('script');
+        script.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+        script.defer = true;
+        script.onload = () => {
+          if (window.pdfjsLib) {
+            window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+              'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+            resolve(true);
+          } else {
+            resolve(false);
+          }
+        };
+        script.onerror = () => resolve(false);
+        document.body.appendChild(script);
+      });
+      return __pdfJsLoadPromise;
     }
 
     function formatTodayID() {
@@ -319,6 +343,16 @@
 
       const form = document.getElementById('submitUntidarForm');
       form.addEventListener('submit', handleFormSubmit);
+
+      const scheduleIdle = window.requestIdleCallback || ((cb) => setTimeout(cb, 700));
+      scheduleIdle(() => { ensurePdfJsLoaded(); });
+    });
+
+    window.addEventListener('pageshow', (e) => {
+      if (e.persisted) {
+        renderHeader('submit');
+        adaptToLoggedInUser();
+      }
     });
 
     function adaptToLoggedInUser() {
@@ -552,6 +586,7 @@
     }
 
     async function extractPdfLines(arrayBuffer) {
+      await ensurePdfJsLoaded();
       if (!window.pdfjsLib) return { text: '', numPages: 0 };
       const pdf = await window.pdfjsLib.getDocument({ data: arrayBuffer }).promise;
       if (!pdf || pdf.numPages < 1) {
@@ -938,81 +973,89 @@
       contactInput.value = contactPerson;
 
       const btn = document.getElementById('btnSubmitForm');
+      const prevBtnLabel = btn.textContent;
       btn.disabled = true;
       btn.textContent = 'Mengunggah ke Server...';
 
-      const nowMs = Date.now();
-      const code = docType.includes('Kegiatan') ? 'PH' : 'PM';
-      const seqSuffix = String(nowMs % 10000).padStart(4, '0');
-      const newId = `DOC-UNTIDAR-${nowMs.toString(36).toUpperCase()}`;
-      const newReg = customReg || `${seqSuffix}/E/${code}/HIMATIF/UNTIDAR/${new Date().getFullYear()}`;
-      const todayID = extractedLetterDate || formatTodayID();
-
-      const newUUID = (typeof crypto !== 'undefined' && crypto.randomUUID)
-        ? crypto.randomUUID()
-        : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
-            const r = Math.random() * 16 | 0, v = c === 'x' ? r : (r & 0x3 | 0x8);
-            return v.toString(16);
-          });
-
-      let calculatedHash = 'pending-hash';
+      let syncedDoc = null;
       try {
-        if (typeof crypto !== 'undefined' && crypto.subtle) {
-          const payload = `${newReg}|${docTitle}|${eventName}|${location}|${newUUID}`;
-          const msgBuffer = new TextEncoder().encode(payload);
-          const hashBuffer = await crypto.subtle.digest('SHA-256', msgBuffer);
-          calculatedHash = Array.from(new Uint8Array(hashBuffer))
-            .map(b => b.toString(16).padStart(2, '0'))
-            .join('');
-        }
-      } catch (_) {}
+        const nowMs = Date.now();
+        const code = docType.includes('Kegiatan') ? 'PH' : 'PM';
+        const seqSuffix = String(nowMs % 10000).padStart(4, '0');
+        const newId = `DOC-UNTIDAR-${nowMs.toString(36).toUpperCase()}`;
+        const newReg = customReg || `${seqSuffix}/E/${code}/HIMATIF/UNTIDAR/${new Date().getFullYear()}`;
+        const todayID = extractedLetterDate || formatTodayID();
 
-      const newDoc = {
-        id: newId,
-        regNumber: newReg,
-        title: docTitle,
-        type: docType,
-        eventName,
-        organization: 'Himpunan Mahasiswa Teknologi Informasi (HIMATIF UNTIDAR)',
-        destination,
-        submitterName,
-        submitterNim,
-        submitterRole: 'Ketua Pelaksana',
-        secretaryName,
-        secretaryNim,
-        participantName: document.getElementById('participantName').value.trim(),
-        participantNim: document.getElementById('participantNim').value.trim(),
-        requiresKetua: document.getElementById('requiresKetuaInput').checked,
-        requiresPembina: document.getElementById('requiresPembinaInput').checked,
-        eventDate,
-        eventTime,
-        location,
-        borrowedItems,
-        contactPerson,
-        contactName: document.getElementById('contactName').value.trim(),
-        status: 'menunggu_pelaksana',
-        createdAt: todayID,
-        secretaryApproval: {
-          by: secretaryName,
-          npm: secretaryNim,
-          at: todayID
-        },
-        pelaksanaApproval: null,
-        ketuaApproval: null,
-        pembinaApproval: null,
-        dispositionNote: '',
-        revisionNotes: '',
-        attachmentName: attachedFileName,
-        attachmentSizeBytes: attachedFileSizeBytes,
-        hasAttachmentFile: Boolean(attachedBase64),
-        attachmentBase64: attachedBase64 || undefined,
-        qrToken: newUUID,
-        hashSha256: calculatedHash
-      };
+        const newUUID = (typeof crypto !== 'undefined' && crypto.randomUUID)
+          ? crypto.randomUUID()
+          : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+              const r = Math.random() * 16 | 0, v = c === 'x' ? r : (r & 0x3 | 0x8);
+              return v.toString(16);
+            });
 
-      const syncedDoc = await syncSubmitDoc(newDoc);
-      btn.disabled = false;
-      btn.textContent = 'Simpan & Daftarkan Surat Resmi →';
+        let calculatedHash = 'pending-hash';
+        try {
+          if (typeof crypto !== 'undefined' && crypto.subtle) {
+            const payload = `${newReg}|${docTitle}|${eventName}|${location}|${newUUID}`;
+            const msgBuffer = new TextEncoder().encode(payload);
+            const hashBuffer = await crypto.subtle.digest('SHA-256', msgBuffer);
+            calculatedHash = Array.from(new Uint8Array(hashBuffer))
+              .map(b => b.toString(16).padStart(2, '0'))
+              .join('');
+          }
+        } catch (_) {}
+
+        const newDoc = {
+          id: newId,
+          regNumber: newReg,
+          title: docTitle,
+          type: docType,
+          eventName,
+          organization: 'Himpunan Mahasiswa Teknologi Informasi (HIMATIF UNTIDAR)',
+          destination,
+          submitterName,
+          submitterNim,
+          submitterRole: 'Ketua Pelaksana',
+          secretaryName,
+          secretaryNim,
+          participantName: document.getElementById('participantName').value.trim(),
+          participantNim: document.getElementById('participantNim').value.trim(),
+          requiresKetua: document.getElementById('requiresKetuaInput').checked,
+          requiresPembina: document.getElementById('requiresPembinaInput').checked,
+          eventDate,
+          eventTime,
+          location,
+          borrowedItems,
+          contactPerson,
+          contactName: document.getElementById('contactName').value.trim(),
+          status: 'menunggu_pelaksana',
+          createdAt: todayID,
+          secretaryApproval: {
+            by: secretaryName,
+            npm: secretaryNim,
+            at: todayID
+          },
+          pelaksanaApproval: null,
+          ketuaApproval: null,
+          pembinaApproval: null,
+          dispositionNote: '',
+          revisionNotes: '',
+          attachmentName: attachedFileName,
+          attachmentSizeBytes: attachedFileSizeBytes,
+          hasAttachmentFile: Boolean(attachedBase64),
+          attachmentBase64: attachedBase64 || undefined,
+          qrToken: newUUID,
+          hashSha256: calculatedHash
+        };
+
+        syncedDoc = await syncSubmitDoc(newDoc);
+      } catch (err) {
+        showToast('Terjadi kendala saat memproses pengajuan surat.', 'error');
+        return;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = prevBtnLabel;
+      }
 
       if (syncedDoc && syncedDoc._syncError) {
         alert(syncedDoc.message || 'Gagal mendaftarkan surat ke server.');

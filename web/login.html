@@ -4,6 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Masuk ke Portal - ValidIn UNTIDAR</title>
+  <link rel="icon" type="image/png" href="assets/img/logo_untidar.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="css/main.css">
   <style>
     .login-shell {
@@ -385,10 +388,32 @@
       loginBtn.textContent = submitting ? 'Memeriksa kredensial...' : 'Masuk ke Portal';
     }
 
+    function getSafeReturnTarget(user) {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const rawNext = String(params.get('next') || '').trim();
+        if (!rawNext || rawNext.startsWith('http://') || rawNext.startsWith('https://') || rawNext.startsWith('//') || rawNext.includes('\\')) {
+          return '';
+        }
+        const cleanFile = rawNext.split('?')[0].split('#')[0];
+        const allowedPages = ['index.html', 'review.html', 'submit.html', 'archive.html', 'profile.html', 'verify.html', 'admin.html'];
+        if (!allowedPages.includes(cleanFile)) return '';
+        const role = user && user.role;
+        if (cleanFile === 'admin.html' && role !== 'admin') return '';
+        if (cleanFile === 'submit.html' && role === 'satpam') return '';
+        return rawNext;
+      } catch (_) {
+        return '';
+      }
+    }
+
     function redirectAfterLogin(user) {
-      let target = 'index.html';
-      if (user && user.role === 'admin') target = 'admin.html';
-      else if (user && user.role === 'satpam') target = 'verify.html';
+      let target = getSafeReturnTarget(user);
+      if (!target) {
+        target = 'index.html';
+        if (user && user.role === 'admin') target = 'admin.html';
+        else if (user && user.role === 'satpam') target = 'verify.html';
+      }
 
       const prof = getUserProfileByRole(user ? user.role : getCurrentRole());
       showToast(`Masuk sebagai: ${prof.name} (${prof.roleLabel})`);
@@ -406,8 +431,15 @@
       const pinVal = document.getElementById('loginPasswordInput').value;
 
       setSubmittingState(true);
-      const res = await loginWithCredentials(idVal, pinVal);
-      setSubmittingState(false);
+      let res;
+      try {
+        res = await loginWithCredentials(idVal, pinVal);
+      } catch (_) {
+        showAuthError('Terjadi kendala saat menghubungi server login.');
+        return;
+      } finally {
+        setSubmittingState(false);
+      }
 
       if (!res.ok) {
         showAuthError(res.message, res.fieldErrors, res.retryAfter || 0);

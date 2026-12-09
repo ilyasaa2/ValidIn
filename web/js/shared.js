@@ -16,10 +16,6 @@ function isValidNPM(val) {
   return /^[0-9]{10}$/.test(String(val).trim());
 }
 
-function isValidNIP(val) {
-  return /^[0-9]{18}$/.test(String(val).trim());
-}
-
 function sanitizePhoneDigits(val) {
   return String(val ?? '').replace(/\D/g, '');
 }
@@ -93,21 +89,49 @@ function bindWhatsAppNumericInput(inputEl, maxLength = 15) {
   }
 }
 
-function isValidUUID(val) {
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(val).trim());
+// ── Safe LocalStorage + In-Memory Fallback Handler ────────────────────────────
+const __memoryStorageFallback = Object.create(null);
+let __storageWarningShown = false;
+
+function notifyStorageFailureOnce() {
+  if (__storageWarningShown) return;
+  __storageWarningShown = true;
+  if (typeof showToast === 'function') {
+    showToast('Penyimpanan browser dibatasi atau penuh; menggunakan memori sementara tab ini.', 'warning');
+  }
 }
 
-// ── Safe LocalStorage Handler ───────────────────────────────────────────────
-function safeStorageSet(key, val) {
+function safeStorageGet(key) {
   try {
-    localStorage.setItem(key, val);
+    const val = localStorage.getItem(key);
+    if (val !== null) return val;
+  } catch (err) {
+    console.warn('localStorage.getItem failed, using memory fallback:', err);
+  }
+  return Object.prototype.hasOwnProperty.call(__memoryStorageFallback, key)
+    ? __memoryStorageFallback[key]
+    : null;
+}
+
+function safeStorageSet(key, val) {
+  const strVal = String(val);
+  __memoryStorageFallback[key] = strVal;
+  try {
+    localStorage.setItem(key, strVal);
     return true;
   } catch (err) {
     console.error('Storage quota exceeded or storage disabled:', err);
-    if (typeof showToast === 'function') {
-      showToast('Peringatan: Gagal menyimpan data (penyimpanan browser penuh/dinonaktifkan).');
-    }
+    notifyStorageFailureOnce();
     return false;
+  }
+}
+
+function safeStorageRemove(key) {
+  delete __memoryStorageFallback[key];
+  try {
+    localStorage.removeItem(key);
+  } catch (err) {
+    console.warn('localStorage.removeItem failed:', err);
   }
 }
 
@@ -303,11 +327,13 @@ const DEFAULT_UNTIDAR_DOCUMENTS = [
 ];
 
 const STORAGE_KEY = 'validin_untidar_docs_v3';
+const DOCS_INITIALIZED_KEY = 'validin_docs_init_v3';
 const ROLE_KEY = 'validin_active_role_untidar_v3';
 const TOKEN_KEY = 'validin_auth_token_v3';
 const AUTH_USER_KEY = 'validin_auth_user_v3';
 const LOCAL_USERS_KEY = 'validin_local_users_v3';
 const GUEST_MODE_KEY = 'validin_guest_mode_v3';
+const PUBLIC_WEB_ORIGIN = 'https://validin-ten.vercel.app';
 const API_BASE_URL = (
   window.location.hostname === 'localhost' ||
   window.location.hostname === '127.0.0.1' ||
@@ -316,6 +342,21 @@ const API_BASE_URL = (
   ? 'http://localhost:8000/api/v1'
   : `${window.location.origin}/api/v1`;
 let isApiOnline = false;
+
+function getPublicVerifyUrl(docOrToken) {
+  const token = (docOrToken && typeof docOrToken === 'object')
+    ? (docOrToken.qrToken || docOrToken.id || '')
+    : String(docOrToken || '');
+  const isLocalOrigin = (
+    window.location.hostname === 'localhost' ||
+    window.location.hostname === '127.0.0.1' ||
+    window.location.protocol === 'file:' ||
+    !window.location.origin ||
+    window.location.origin === 'null'
+  );
+  const origin = isLocalOrigin ? PUBLIC_WEB_ORIGIN : window.location.origin;
+  return `${origin}/verify.html?token=${encodeURIComponent(token.trim())}`;
+}
 
 const DEFAULT_WEB_USERS = [
   {
@@ -381,51 +422,63 @@ const DEFAULT_WEB_USERS = [
 ];
 
 function getAuthToken() {
-  return localStorage.getItem(TOKEN_KEY) || '';
+  return safeStorageGet(TOKEN_KEY) || '';
 }
 
 function getAuthUser() {
   try {
-    const raw = localStorage.getItem(AUTH_USER_KEY);
-    return raw ? JSON.parse(raw) : null;
+    const raw = safeStorageGet(AUTH_USER_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && typeof parsed.role === 'string' && parsed.role.trim()) {
+      return parsed;
+    }
+    safeStorageRemove(AUTH_USER_KEY);
+    return null;
   } catch (_) {
+    safeStorageRemove(AUTH_USER_KEY);
     return null;
   }
 }
 
 function setAuthSession(token, user) {
-  localStorage.removeItem(GUEST_MODE_KEY);
+  safeStorageRemove(GUEST_MODE_KEY);
   if (token) {
     safeStorageSet(TOKEN_KEY, token);
   } else {
-    localStorage.removeItem(TOKEN_KEY);
+    safeStorageRemove(TOKEN_KEY);
   }
   if (user) {
     safeStorageSet(AUTH_USER_KEY, JSON.stringify(user));
     if (user.role) setCurrentRole(user.role);
   }
+  broadcastStateChange('auth_changed', { role: user && user.role });
 }
 
 function clearAuthSession() {
-  localStorage.removeItem(TOKEN_KEY);
-  localStorage.removeItem(AUTH_USER_KEY);
+  safeStorageRemove(TOKEN_KEY);
+  safeStorageRemove(AUTH_USER_KEY);
+  safeStorageRemove(ROLE_KEY);
 }
 
 function enterGuestVerifyMode() {
   clearAuthSession();
-  localStorage.setItem(GUEST_MODE_KEY, '1');
+  safeStorageSet(GUEST_MODE_KEY, '1');
 }
 
 function isGuestVerifyMode() {
-  return localStorage.getItem(GUEST_MODE_KEY) === '1';
+  return safeStorageGet(GUEST_MODE_KEY) === '1';
 }
 
 function getRegisteredLocalUsers() {
   try {
-    const raw = localStorage.getItem(LOCAL_USERS_KEY);
+    const raw = safeStorageGet(LOCAL_USERS_KEY);
     const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed : [];
+    return Array.isArray(parsed)
+      ? parsed.filter((u) => u && typeof u === 'object' && typeof u.idNum === 'string' && typeof u.role === 'string')
+      : [];
   } catch (_) {
+    safeStorageRemove(LOCAL_USERS_KEY);
     return [];
   }
 }
@@ -720,19 +773,65 @@ async function deleteAdminUser(userId) {
 
 async function logoutAccount() {
   const token = getAuthToken();
-  if (token) {
-    await apiRequestDetailed('/auth/logout', { method: 'POST' }, 2000);
-  }
   clearAuthSession();
-  localStorage.removeItem(GUEST_MODE_KEY);
-  window.location.href = 'login.html';
+  safeStorageRemove(GUEST_MODE_KEY);
+  if (typeof broadcastStateChange === 'function') {
+    broadcastStateChange('auth_changed', { loggedOut: true });
+  }
+  if (token) {
+    try {
+      await apiRequestDetailed('/auth/logout', {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${token}` }
+      }, 1200);
+    } catch (_) {}
+  }
+  window.location.replace('login.html');
+}
+
+let __syncChannel = null;
+function getSyncChannel() {
+  if (__syncChannel || typeof BroadcastChannel !== 'function') return __syncChannel;
+  try {
+    __syncChannel = new BroadcastChannel('validin_state_sync_v3');
+  } catch (_) {
+    __syncChannel = null;
+  }
+  return __syncChannel;
+}
+
+function broadcastStateChange(type, payload = {}) {
+  const ch = getSyncChannel();
+  if (!ch) return;
+  try {
+    ch.postMessage({ type, payload, ts: Date.now() });
+  } catch (_) {}
+}
+
+function registerDocsSyncListener(callback) {
+  if (typeof window === 'undefined' || typeof callback !== 'function') return;
+  window.__validinOnDocsSync = callback;
+}
+
+function enableFocusApiSync(onSynced, minIntervalMs = 5000) {
+  if (typeof document === 'undefined') return;
+  let lastSyncAt = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    const now = Date.now();
+    if (now - lastSyncAt < minIntervalMs) return;
+    lastSyncAt = now;
+    syncDocsFromApi(onSynced);
+  });
 }
 
 async function syncDocsFromApi(onUpdated) {
   const json = await apiRequest('/documents');
-  if (json && Array.isArray(json.data) && json.data.length > 0) {
-    safeStorageSet(STORAGE_KEY, JSON.stringify(json.data));
-    if (typeof onUpdated === 'function') onUpdated(json.data);
+  if (json && Array.isArray(json.data)) {
+    const cleaned = json.data.map(sanitizeDocRecord).filter(Boolean);
+    safeStorageSet(DOCS_INITIALIZED_KEY, '1');
+    safeStorageSet(STORAGE_KEY, JSON.stringify(cleaned));
+    if (typeof onUpdated === 'function') onUpdated(cleaned);
     return true;
   }
   return false;
@@ -759,9 +858,13 @@ async function syncSubmitDoc(newDoc) {
     return {
       _syncError: true,
       status: res.status,
-      message: (res.data && res.data.message) || 'Pengajuan ditolak oleh server.'
+      message: res.status === 413
+        ? 'Ukuran berkas PDF (Base64) melebihi batas payload server (~3.3 MB). Kompres file PDF terlebih dahulu.'
+        : ((res.data && res.data.message) || 'Pengajuan ditolak oleh server.')
     };
   }
+  localClean.hasAttachmentFile = false;
+  localClean._attachmentOfflineOmitted = Boolean(newDoc.hasAttachmentFile);
   saveDocOrPrepend(localClean, localClean.id);
   return { ...localClean, _localOnly: true };
 }
@@ -772,6 +875,7 @@ function saveDocOrPrepend(serverDoc, tempId) {
   if (idx !== -1) docs[idx] = serverDoc;
   else docs.unshift(serverDoc);
   safeStorageSet(STORAGE_KEY, JSON.stringify(docs));
+  broadcastStateChange('docs_updated', { id: serverDoc.id });
 }
 
 async function syncApproveDoc(docId, role, dispositionNote, signerInfo = {}) {
@@ -865,32 +969,93 @@ async function syncDeleteDoc(docId) {
 }
 
 async function syncVerifyQrToken(token) {
-  const json = await apiRequest(`/verification/${encodeURIComponent(token)}`);
-  if (json && json.data) return json.data;
-  return null;
+  const res = await apiRequestDetailed(
+    `/verification/${encodeURIComponent(token)}`,
+    { method: 'GET' },
+    10000
+  );
+  if (!res.networkError) {
+    if (res.ok && res.data && res.data.data) {
+      return {
+        ok: true,
+        networkError: false,
+        status: res.status,
+        data: res.data.data
+      };
+    }
+    return {
+      ok: false,
+      networkError: false,
+      status: res.status,
+      serverStatus: (res.data && res.data.status) || 'invalid',
+      message: (res.data && res.data.message) || 'Token QR tidak terdaftar atau belum disahkan.'
+    };
+  }
+  return {
+    ok: false,
+    networkError: true,
+    status: 0,
+    message: 'Server verifikasi tidak terjangkau.'
+  };
 }
 
-// Initialize storage cleanly
+function cloneDefaultDocs() {
+  return DEFAULT_UNTIDAR_DOCUMENTS.map((d) => ({ ...d }));
+}
+
+function sanitizeDocRecord(doc) {
+  if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return null;
+  if (typeof doc.id !== 'string' || !doc.id.trim()) return null;
+  return {
+    ...doc,
+    regNumber: typeof doc.regNumber === 'string' && doc.regNumber.trim() ? doc.regNumber : '-',
+    title: typeof doc.title === 'string' && doc.title.trim() ? doc.title : 'Surat Permohonan',
+    status: typeof doc.status === 'string' && doc.status.trim() ? doc.status : 'menunggu_sekretaris'
+  };
+}
+
+// Initialize storage cleanly without throwing when storage is full/disabled
 function initStorage() {
-  if (!localStorage.getItem(STORAGE_KEY)) {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(DEFAULT_UNTIDAR_DOCUMENTS));
+  const existingDocs = safeStorageGet(STORAGE_KEY);
+  const initialized = safeStorageGet(DOCS_INITIALIZED_KEY) === '1';
+  if (!existingDocs && !initialized) {
+    safeStorageSet(STORAGE_KEY, JSON.stringify(cloneDefaultDocs()));
+    safeStorageSet(DOCS_INITIALIZED_KEY, '1');
   }
-  if (!localStorage.getItem(ROLE_KEY)) {
-    localStorage.setItem(ROLE_KEY, 'sekretaris');
+  if (!safeStorageGet(ROLE_KEY)) {
+    safeStorageSet(ROLE_KEY, 'sekretaris');
   }
 }
 
 function getDocs() {
   initStorage();
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed) && parsed.length > 0) {
-      return parsed;
+    const raw = safeStorageGet(STORAGE_KEY);
+    if (!raw) {
+      if (safeStorageGet(DOCS_INITIALIZED_KEY) === '1') return [];
+      const defaults = cloneDefaultDocs();
+      safeStorageSet(STORAGE_KEY, JSON.stringify(defaults));
+      safeStorageSet(DOCS_INITIALIZED_KEY, '1');
+      return defaults;
     }
-    return DEFAULT_UNTIDAR_DOCUMENTS;
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      throw new Error('Stored docs payload is not an array');
+    }
+    if (parsed.length === 0) {
+      return [];
+    }
+    const cleaned = parsed.map(sanitizeDocRecord).filter(Boolean);
+    if (cleaned.length === 0) {
+      throw new Error('All stored doc entries were invalid');
+    }
+    return cleaned;
   } catch (e) {
-    return DEFAULT_UNTIDAR_DOCUMENTS;
+    console.warn('Recovering corrupt docs storage:', e);
+    const defaults = cloneDefaultDocs();
+    safeStorageSet(STORAGE_KEY, JSON.stringify(defaults));
+    safeStorageSet(DOCS_INITIALIZED_KEY, '1');
+    return defaults;
   }
 }
 
@@ -905,6 +1070,7 @@ function saveDoc(updatedDoc) {
   if (index !== -1) {
     docs[index] = updatedDoc;
     safeStorageSet(STORAGE_KEY, JSON.stringify(docs));
+    broadcastStateChange('docs_updated', { id: updatedDoc.id });
   }
 }
 
@@ -912,18 +1078,22 @@ function addDoc(newDoc) {
   const docs = getDocs();
   docs.unshift(newDoc);
   safeStorageSet(STORAGE_KEY, JSON.stringify(docs));
+  broadcastStateChange('docs_updated', { id: newDoc.id });
 }
 
 function deleteDoc(id) {
   const docs = getDocs();
   const filtered = docs.filter(d => d.id !== id);
   safeStorageSet(STORAGE_KEY, JSON.stringify(filtered));
+  broadcastStateChange('docs_updated', { id, deleted: true });
   return filtered;
 }
 
 // Reset docs to clean initial demo state if needed
 function resetDemoData() {
-  safeStorageSet(STORAGE_KEY, JSON.stringify(DEFAULT_UNTIDAR_DOCUMENTS));
+  safeStorageSet(STORAGE_KEY, JSON.stringify(cloneDefaultDocs()));
+  safeStorageSet(DOCS_INITIALIZED_KEY, '1');
+  broadcastStateChange('docs_updated', { reset: true });
   showToast('Data percontohan UNTIDAR berhasil dimuat ulang!');
   setTimeout(() => window.location.reload(), 400);
 }
@@ -931,7 +1101,7 @@ function resetDemoData() {
 // Normalize role names to the 4 official UNTIDAR officers
 function getCurrentRole() {
   initStorage();
-  const r = localStorage.getItem(ROLE_KEY) || 'sekretaris';
+  const r = safeStorageGet(ROLE_KEY) || 'sekretaris';
   if (r === 'mahasiswa') return 'ketua_pelaksana';
   if (r === 'ketua') return 'ketua_himatif';
   if (r === 'pembina') return 'wadek';
@@ -939,7 +1109,7 @@ function getCurrentRole() {
 }
 
 function setCurrentRole(role) {
-  localStorage.setItem(ROLE_KEY, role);
+  safeStorageSet(ROLE_KEY, role);
 }
 
 // Complete metadata for each of the 4 Official Officers
@@ -1093,6 +1263,47 @@ function getUserProfileByRole(role) {
   return base;
 }
 
+function buildLoginRedirectUrl() {
+  const pathParts = String(window.location.pathname || '').split('/');
+  const file = pathParts[pathParts.length - 1] || 'index.html';
+  if (!file || file === 'login.html') return 'login.html';
+  const rel = `${file}${window.location.search || ''}`;
+  return `login.html?next=${encodeURIComponent(rel)}`;
+}
+
+let __sessionValidatedThisLoad = false;
+async function verifyActiveSessionInBackground(activePage) {
+  if (__sessionValidatedThisLoad) return;
+  __sessionValidatedThisLoad = true;
+  const token = getAuthToken();
+  const authUser = getAuthUser();
+  if (!token || !authUser || authUser._localFallback) return;
+
+  const res = await apiRequestDetailed('/auth/me', { method: 'GET' }, 4000);
+  // Batalkan update sesi apabila user sudah logout / berganti token saat request berjalan
+  if (getAuthToken() !== token) return;
+  if (res.networkError) return;
+  if (res.status === 401 || res.status === 403) {
+    clearAuthSession();
+    if (typeof showToast === 'function') {
+      showToast('Sesi login telah berakhir atau akun diperbarui. Silakan masuk kembali.', 'warning');
+    }
+    setTimeout(() => {
+      window.location.replace(buildLoginRedirectUrl());
+    }, 350);
+    return;
+  }
+  if (res.ok && res.data && res.data.data) {
+    const serverUser = res.data.data;
+    if (serverUser && typeof serverUser === 'object' && !Array.isArray(serverUser) && typeof serverUser.role === 'string') {
+      if (serverUser.role !== authUser.role || serverUser.name !== authUser.name || serverUser.idNum !== authUser.idNum) {
+        setAuthSession(token, serverUser);
+        window.location.reload();
+      }
+    }
+  }
+}
+
 // Master Header Generator with Strict Auth Session Guard & Multi-Tab Sync
 function renderHeader(activePage = 'dashboard') {
   const headerElem = document.getElementById('siteHeader');
@@ -1103,24 +1314,52 @@ function renderHeader(activePage = 'dashboard') {
   const guestMode = activePage === 'verify' && (isGuestVerifyMode() || !authUser);
   if (!guestMode && (!authUser || (!token && !authUser._localFallback))) {
     clearAuthSession();
-    window.location.replace('login.html');
+    window.location.replace(buildLoginRedirectUrl());
     return;
   }
+
+  if (!guestMode) {
+    verifyActiveSessionInBackground(activePage);
+  }
+
+function handleCrossTabAuthChange(activePage) {
+  const latestUser = getAuthUser();
+  const latestToken = getAuthToken();
+  const isPublicVerify = activePage === 'verify' && (isGuestVerifyMode() || !latestUser);
+  if (!isPublicVerify && (!latestUser || (!latestToken && !latestUser._localFallback))) {
+    window.location.replace(buildLoginRedirectUrl());
+  } else {
+    window.location.reload();
+  }
+}
+
+function handleCrossTabDocsChange() {
+  if (typeof window !== 'undefined' && typeof window.__validinOnDocsSync === 'function') {
+    window.__validinOnDocsSync(getDocs());
+  }
+}
 
   if (typeof window !== 'undefined' && !window.__validinStorageSyncBound) {
     window.__validinStorageSyncBound = true;
     window.addEventListener('storage', (e) => {
-      if (e.key === TOKEN_KEY || e.key === AUTH_USER_KEY || e.key === ROLE_KEY) {
-        const latestUser = getAuthUser();
-        const latestToken = getAuthToken();
-        const isPublicVerify = activePage === 'verify' && (isGuestVerifyMode() || !latestUser);
-        if (!isPublicVerify && (!latestUser || (!latestToken && !latestUser._localFallback))) {
-          window.location.replace('login.html');
-        } else {
-          window.location.reload();
-        }
+      if (e.key === null || e.key === TOKEN_KEY || e.key === AUTH_USER_KEY || e.key === ROLE_KEY || e.key === GUEST_MODE_KEY) {
+        handleCrossTabAuthChange(activePage);
+      } else if (e.key === STORAGE_KEY) {
+        handleCrossTabDocsChange();
       }
     });
+    const ch = getSyncChannel();
+    if (ch) {
+      ch.addEventListener('message', (ev) => {
+        const msg = ev && ev.data;
+        if (!msg || !msg.type) return;
+        if (msg.type === 'auth_changed') {
+          handleCrossTabAuthChange(activePage);
+        } else if (msg.type === 'docs_updated') {
+          handleCrossTabDocsChange();
+        }
+      });
+    }
   }
 
   if (authUser && authUser.role && getCurrentRole() !== authUser.role) {
@@ -1135,7 +1374,7 @@ function renderHeader(activePage = 'dashboard') {
       </div>
       <div class="header-container">
         <a href="verify.html" class="header-brand">
-          <img src="assets/img/logo_untidar.png" alt="Logo UNTIDAR" style="width: 34px; height: 34px; object-fit: contain;">
+          <img src="assets/img/logo_untidar.png" alt="Logo UNTIDAR" decoding="async" style="width: 34px; height: 34px; object-fit: contain;">
           <div class="brand-text">
             <span class="brand-title">ValidIn UNTIDAR</span>
             <span class="brand-subtitle">Verifikasi QR Surat Publik</span>
@@ -1212,7 +1451,7 @@ function renderHeader(activePage = 'dashboard') {
     </div>
     <div class="header-container">
       <a href="${currentRole === 'admin' ? 'admin.html' : 'index.html'}" class="header-brand">
-        <img src="assets/img/logo_untidar.png" alt="Logo UNTIDAR" style="width: 34px; height: 34px; object-fit: contain;">
+        <img src="assets/img/logo_untidar.png" alt="Logo UNTIDAR" decoding="async" style="width: 34px; height: 34px; object-fit: contain;">
         <div class="brand-text">
           <span class="brand-title">ValidIn UNTIDAR</span>
           <span class="brand-subtitle">${escapeHtml(profile.roleLabel)}</span>
@@ -1288,6 +1527,33 @@ function renderHeader(activePage = 'dashboard') {
       logoutAccount();
     });
   }
+
+  installImageFallbacks();
+}
+
+function installImageFallbacks(root = document) {
+  if (!root || !root.querySelectorAll) return;
+  root.querySelectorAll('img').forEach((img) => {
+    if (img.dataset.fallbackBound === '1') return;
+    img.dataset.fallbackBound = '1';
+    const handleBroken = () => {
+      img.style.visibility = 'hidden';
+      img.setAttribute('aria-hidden', 'true');
+    };
+    const handleLoaded = () => {
+      img.style.visibility = '';
+      img.removeAttribute('aria-hidden');
+    };
+    img.addEventListener('error', handleBroken);
+    img.addEventListener('load', handleLoaded);
+    if (img.complete && img.naturalWidth === 0) {
+      handleBroken();
+    }
+  });
+}
+
+if (typeof document !== 'undefined') {
+  document.addEventListener('DOMContentLoaded', () => installImageFallbacks());
 }
 
 // Master Footer
@@ -1308,7 +1574,10 @@ function renderFooter() {
 }
 
 // Global Toast System
-function showToast(message) {
+function showToast(message, variant = 'info') {
+  if (typeof document === 'undefined' || !document.body || typeof document.createElement !== 'function') {
+    return;
+  }
   let toastContainer = document.getElementById('toastContainer');
   if (!toastContainer) {
     toastContainer = document.createElement('div');
@@ -1317,7 +1586,7 @@ function showToast(message) {
   }
 
   const toast = document.createElement('div');
-  toast.className = 'toast-box';
+  toast.className = variant && variant !== 'info' ? `toast-box toast-${variant}` : 'toast-box';
   toast.innerHTML = `
     <svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
     <span>${escapeHtml(message)}</span>

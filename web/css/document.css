@@ -18,6 +18,7 @@
   background-color: #27272a;
   border-radius: var(--radius-md);
   padding: 32px 16px;
+  min-height: 680px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -119,19 +120,18 @@
   line-height: 1.35;
 }
 
-/* Handwritten Disposition Note Box (Top Right, authentic like photo!) */
+/* Handwritten Disposition Note Box (Right-aligned below Kop Surat, no overlap) */
 .disposition-stamp-box {
-  position: absolute;
-  top: 155px;
-  right: 50px;
-  max-width: 260px;
+  position: relative;
+  margin: 0 0 16px auto;
+  max-width: 280px;
   background-color: #fefce8;
   border: 1.5px dashed #ca8a04;
   border-radius: var(--radius-xs);
   padding: 8px 12px;
-  transform: rotate(-1.5deg);
+  transform: rotate(-1deg);
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
-  z-index: 10;
+  z-index: 2;
 }
 
 .disposition-header {
@@ -222,6 +222,8 @@
 .sign-row-1 {
   display: flex;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 20px;
 }
 
 .sign-col {
@@ -318,14 +320,6 @@
   display: flex;
   align-items: center;
   gap: 14px;
-}
-
-.qr-matrix-seal {
-  width: 64px;
-  height: 64px;
-  background: repeating-conic-gradient(#15803d 0% 25%, #ffffff 0% 50%) 50% / 8px 8px;
-  border: 1px solid var(--seal-green);
-  flex-shrink: 0;
 }
 
 /* =========================================================
@@ -476,9 +470,78 @@
 }
 
 @media (max-width: 680px) {
-  .certificate-body {
+  .desk-viewport {
+    padding: 16px 10px;
+  }
+
+  .official-paper {
+    padding: 24px 18px;
+    min-height: auto;
+  }
+
+  .untidar-letterhead {
+    grid-template-columns: 44px 1fr 44px;
+    gap: 8px;
+    padding-bottom: 10px;
+    margin-bottom: 18px;
+  }
+
+  .emblem-untidar,
+  .emblem-untidar-wrapper,
+  .emblem-himatif,
+  .emblem-himatif-wrapper,
+  .letterhead-logo-img {
+    width: 44px;
+    height: 44px;
+  }
+
+  .letterhead-org-title {
+    font-size: 0.78rem;
+  }
+
+  .letterhead-univ-title {
+    font-size: 0.86rem;
+  }
+
+  .disposition-stamp-box {
+    max-width: 100%;
+    transform: none;
+  }
+
+  .doc-meta-grid {
     grid-template-columns: 1fr;
-    padding: 24px 20px;
+    gap: 8px;
+  }
+
+  .meta-date {
+    text-align: left;
+  }
+
+  .sign-col {
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .qr-seal-box {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .side-panel {
+    position: static;
+    padding: 18px 16px;
+  }
+
+  .certificate-body {
+    grid-template-columns: 1fr !important;
+    padding: 20px 18px !important;
+  }
+
+  .certificate-footer {
+    padding: 16px 18px !important;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
   }
 }
 
@@ -526,7 +589,24 @@
 }
 
 /* Print Optimization for Physical Letters & QR Passes */
+@page {
+  size: A4;
+  margin: 15mm;
+}
+
+#paperQrCodeGraphic svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  shape-rendering: crispEdges;
+}
+
 @media print {
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
   .site-header,
   .site-footer,
   .gov-ribbon,
@@ -535,12 +615,19 @@
   .side-panel,
   .page-header-row,
   .btn,
+  .verify-no-print,
   #toastContainer,
   #dispositionModal,
   #editDocModal,
-  .revision-banner,
-  #revisionAlertCallout {
+  #revisionAlertCallout,
+  #uploadedPdfPanel,
+  #paperLoadingBanner,
+  #docNotFoundState {
     display: none !important;
+  }
+
+  #officialPaper {
+    display: block !important;
   }
 
   body {
@@ -568,9 +655,20 @@
 
   .official-paper {
     max-width: 100% !important;
+    min-height: 0 !important;
     box-shadow: none !important;
     border: none !important;
-    padding: 20px 25px !important;
+    padding: 0 !important;
+  }
+
+  .disposition-stamp-box,
+  .signatures-matrix,
+  .sign-row-1,
+  .qr-seal-box,
+  .details-table tr,
+  .contact-person-footer {
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
 
   .verification-certificate {

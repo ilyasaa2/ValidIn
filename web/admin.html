@@ -4,6 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Manajemen Akun Admin - ValidIn UNTIDAR</title>
+  <link rel="icon" type="image/png" href="assets/img/logo_untidar.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="css/main.css">
   <style>
     .admin-grid {
@@ -299,9 +302,17 @@
       const btn = document.getElementById('btnCreateAccount');
       btn.disabled = true;
       btn.textContent = 'Mendaftarkan akun...';
-      const res = await adminCreateUserAccount(payload);
-      btn.disabled = false;
-      btn.textContent = '+ Daftarkan Akun Baru';
+      let res;
+      try {
+        res = await adminCreateUserAccount(payload);
+      } catch (_) {
+        errBox.textContent = 'Terjadi kesalahan jaringan saat mendaftarkan akun.';
+        errBox.style.display = 'block';
+        return;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '+ Daftarkan Akun Baru';
+      }
 
       if (!res.ok) {
         errBox.textContent = res.message || 'Gagal mendaftarkan akun.';
@@ -324,15 +335,24 @@
       await loadUsersList();
     }
 
+    let isDeletingUser = false;
     async function handleDeleteUser(id, name) {
+      if (isDeletingUser) return;
       if (!confirm(`Hapus akun "${name}"? Akun tersebut tidak akan bisa login lagi.`)) return;
-      const res = await deleteAdminUser(id);
-      if (!res.ok) {
-        showToast(res.message || 'Gagal menghapus akun.');
-        return;
+      isDeletingUser = true;
+      try {
+        const res = await deleteAdminUser(id);
+        if (!res.ok) {
+          showToast(res.message || 'Gagal menghapus akun.', 'error');
+          return;
+        }
+        showToast(res.message, 'success');
+        await loadUsersList();
+      } catch (_) {
+        showToast('Gagal menghubungi server saat menghapus akun.', 'error');
+      } finally {
+        isDeletingUser = false;
       }
-      showToast(res.message);
-      await loadUsersList();
     }
   </script>
 </body>

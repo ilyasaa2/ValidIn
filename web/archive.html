@@ -4,6 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Arsip Dokumen Resmi - ValidIn UNTIDAR</title>
+  <link rel="icon" type="image/png" href="assets/img/logo_untidar.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="css/main.css">
   <style>
     .archive-tabs-bar {
@@ -113,12 +116,32 @@
       renderFooter();
       renderTabs();
       loadArchive();
+      registerDocsSyncListener(() => {
+        renderTabs();
+        loadArchive();
+      });
+      enableFocusApiSync(() => {
+        renderTabs();
+        loadArchive();
+      });
       syncDocsFromApi(() => {
         renderTabs();
         loadArchive();
       });
 
       document.getElementById('archiveSearch').addEventListener('input', loadArchive);
+    });
+
+    window.addEventListener('pageshow', (e) => {
+      if (e.persisted) {
+        renderHeader('archive');
+        renderTabs();
+        loadArchive();
+        syncDocsFromApi(() => {
+          renderTabs();
+          loadArchive();
+        });
+      }
     });
 
     function renderTabs() {
@@ -153,6 +176,12 @@
       activeArchiveTab = tabVal;
       renderTabs();
       loadArchive();
+      const tbody = document.getElementById('archiveTableBody');
+      if (tbody) {
+        tbody.classList.remove('panel-fade-in');
+        void tbody.offsetWidth;
+        tbody.classList.add('panel-fade-in');
+      }
     }
 
     function loadArchive() {
@@ -235,16 +264,25 @@
       }
     }
 
+    let isDeletingArchiveDoc = false;
     async function confirmDeleteDoc(id, regNumber) {
+      if (isDeletingArchiveDoc) return;
       if (confirm(`Hapus Berkas Surat?\n\nApakah Anda yakin ingin menghapus berkas surat "${regNumber}" dari arsip ValidIn? Data yang dihapus tidak dapat dipulihkan.`)) {
-        const res = await syncDeleteDoc(id);
-        if (!res.ok) {
-          alert(res.message || 'Penghapusan berkas ditolak oleh server.');
-          return;
+        isDeletingArchiveDoc = true;
+        try {
+          const res = await syncDeleteDoc(id);
+          if (!res.ok) {
+            alert(res.message || 'Penghapusan berkas ditolak oleh server.');
+            return;
+          }
+          showToast(`Berkas surat ${regNumber} berhasil dihapus.`);
+          renderTabs();
+          loadArchive();
+        } catch (_) {
+          showToast('Gagal menghapus berkas karena gangguan jaringan.', 'error');
+        } finally {
+          isDeletingArchiveDoc = false;
         }
-        showToast(`Berkas surat ${regNumber} berhasil dihapus.`);
-        renderTabs();
-        loadArchive();
       }
     }
 
