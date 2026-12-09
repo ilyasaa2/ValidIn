@@ -1897,13 +1897,11 @@ function handleCrossTabDocsChange() {
 
   // Nav items per role
   let navItems = '';
-  const templateNavItem = `<a href="template.html" class="nav-link ${activePage === 'template' ? 'active' : ''}">Template</a>`;
   if (currentRole === 'sekretaris') {
     navItems = `
       <a href="index.html" class="nav-link ${activePage === 'dashboard' ? 'active' : ''}">Draf & Surat Panitia</a>
       <a href="submit.html" class="nav-link ${activePage === 'submit' ? 'active' : ''}">+ Buat Surat Baru</a>
       <a href="archive.html" class="nav-link ${activePage === 'archive' ? 'active' : ''}">Arsip Surat</a>
-      ${templateNavItem}
       <a href="profile.html" class="nav-link ${activePage === 'profile' ? 'active' : ''}">Profil & Paraf</a>
       <a href="verify.html" class="nav-link ${activePage === 'verify' ? 'active' : ''}">Cek QR Validasi</a>
     `;
@@ -1911,7 +1909,6 @@ function handleCrossTabDocsChange() {
     navItems = `
       <a href="index.html" class="nav-link ${activePage === 'dashboard' ? 'active' : ''}">Persetujuan Pelaksana</a>
       <a href="archive.html" class="nav-link ${activePage === 'archive' ? 'active' : ''}">Arsip Surat Panitia</a>
-      ${templateNavItem}
       <a href="profile.html" class="nav-link ${activePage === 'profile' ? 'active' : ''}">Profil & Cap Panitia</a>
       <a href="verify.html" class="nav-link ${activePage === 'verify' ? 'active' : ''}">Cek QR Validasi</a>
     `;
@@ -1919,7 +1916,6 @@ function handleCrossTabDocsChange() {
     navItems = `
       <a href="index.html" class="nav-link ${activePage === 'dashboard' ? 'active' : ''}">Antrean Surat HIMATIF</a>
       <a href="archive.html" class="nav-link ${activePage === 'archive' ? 'active' : ''}">Arsip Surat Ormawa</a>
-      ${templateNavItem}
       <a href="profile.html" class="nav-link ${activePage === 'profile' ? 'active' : ''}">Profil & Cap HIMATIF</a>
       <a href="verify.html" class="nav-link ${activePage === 'verify' ? 'active' : ''}">Cek QR Validasi</a>
     `;
@@ -1927,7 +1923,6 @@ function handleCrossTabDocsChange() {
     navItems = `
       <a href="index.html" class="nav-link ${activePage === 'dashboard' ? 'active' : ''}">Meja Disposisi Wadek FT</a>
       <a href="archive.html" class="nav-link ${activePage === 'archive' ? 'active' : ''}">Arsip Fakultas Teknik</a>
-      ${templateNavItem}
       <a href="profile.html" class="nav-link ${activePage === 'profile' ? 'active' : ''}">Segel &amp; Otoritas Wadek FT</a>
       <a href="verify.html" class="nav-link ${activePage === 'verify' ? 'active' : ''}">Cek QR Validasi</a>
     `;
@@ -1936,7 +1931,6 @@ function handleCrossTabDocsChange() {
       <a href="verify.html" class="nav-link ${activePage === 'verify' ? 'active' : ''}">Pindai QR Satpam</a>
       <a href="index.html" class="nav-link ${activePage === 'dashboard' ? 'active' : ''}">Daftar Izin Disahkan</a>
       <a href="archive.html" class="nav-link ${activePage === 'archive' ? 'active' : ''}">Buku Tamu / Register</a>
-      ${templateNavItem}
       <a href="profile.html" class="nav-link ${activePage === 'profile' ? 'active' : ''}">Profil Petugas</a>
     `;
   } else if (currentRole === 'admin') {
@@ -1944,7 +1938,6 @@ function handleCrossTabDocsChange() {
       <a href="admin.html" class="nav-link ${activePage === 'admin' ? 'active' : ''}">Manajemen Akun</a>
       <a href="index.html" class="nav-link ${activePage === 'dashboard' ? 'active' : ''}">Pantau Surat</a>
       <a href="archive.html" class="nav-link ${activePage === 'archive' ? 'active' : ''}">Arsip Surat</a>
-      ${templateNavItem}
       <a href="verify.html" class="nav-link ${activePage === 'verify' ? 'active' : ''}">Cek QR Validasi</a>
       <a href="profile.html" class="nav-link ${activePage === 'profile' ? 'active' : ''}">Profil Admin</a>
     `;

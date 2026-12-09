@@ -330,9 +330,6 @@
         <h1>Formulir Pengajuan Surat & Perizinan HIMATIF</h1>
         <p>Unggah PDF surat Anda untuk pengisian otomatis, atau isi formulir di bawah ini sesuai kebutuhan surat resmi.</p>
       </div>
-      <div>
-        <a href="index.html" class="btn btn-outline">&larr; Batal & Kembali</a>
-      </div>
     </div>
 
     <!-- Non-Secretary Role Alert -->
@@ -630,35 +627,6 @@
 
       bindWhatsAppNumericInput(document.getElementById('contactPerson'));
       initPdfDropzone();
-
-      const urlParams = new URLSearchParams(window.location.search);
-      const customTplId = urlParams.get('customTemplate');
-      const presetTpl = urlParams.get('template');
-      if (customTplId) {
-        try {
-          const raw = localStorage.getItem('validin_custom_templates_v1');
-          const list = raw ? JSON.parse(raw) : [];
-          const found = Array.isArray(list) ? list.find((t) => t.id === customTplId) : null;
-          if (found) {
-            const typeMap = {
-              tempat: 'Peminjaman Tempat / Gedung',
-              alat: 'Peminjaman Fasilitas / Alat',
-              kegiatan: 'Izin Kegiatan Mahasiswa'
-            };
-            if (document.getElementById('docType') && typeMap[found.category]) {
-              document.getElementById('docType').value = typeMap[found.category];
-            }
-            if (found.docTitle && document.getElementById('docTitle')) document.getElementById('docTitle').value = found.docTitle;
-            if (found.eventName && document.getElementById('eventName')) document.getElementById('eventName').value = found.eventName;
-            if (found.location && document.getElementById('location')) document.getElementById('location').value = found.location;
-            if (found.location && document.getElementById('borrowedItems')) document.getElementById('borrowedItems').value = found.location;
-            if (found.destination && document.getElementById('destination')) document.getElementById('destination').value = found.destination;
-            if (typeof showToast === 'function') showToast(`Template "${found.name}" diterapkan ke formulir.`);
-          }
-        } catch (_) {}
-      } else if (presetTpl && typeof fillDemoSample === 'function') {
-        fillDemoSample(presetTpl);
-      }
 
       const form = document.getElementById('submitUntidarForm');
       form.addEventListener('submit', handleFormSubmit);
