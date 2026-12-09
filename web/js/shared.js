@@ -1665,7 +1665,9 @@ function handleCrossTabDocsChange() {
               <div class="user-chip-name">${escapeHtml(profile.name)}</div>
               <div class="user-chip-role">${escapeHtml(profile.roleLabel)}</div>
             </div>
-            <span class="user-chip-caret" aria-hidden="true">&#9662;</span>
+            <span class="user-chip-caret" aria-hidden="true">
+              <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+            </span>
           </button>
           <div id="headerAccountDropdown" class="user-dropdown-menu" role="menu" aria-labelledby="headerAccountToggle">
             <div class="user-dropdown-header">

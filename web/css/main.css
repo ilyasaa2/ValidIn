@@ -219,8 +219,10 @@ body {
 }
 
 .user-chip-caret {
-  font-size: 0.68rem;
-  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-tertiary);
   margin-left: 2px;
   transition: transform 0.15s ease;
 }
