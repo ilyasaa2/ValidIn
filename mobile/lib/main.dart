@@ -20,6 +20,7 @@ import 'state/security_logs_controller.dart';
 import 'state/submission_controller.dart';
 import 'theme/app_theme.dart';
 import 'ui/widgets/state_view.dart';
+import 'utils/schedule_validator.dart';
 
 void main() {
   if (!kReleaseMode) {
@@ -240,9 +241,10 @@ class _MainShellState extends State<MainShell> {
     showDialog(
       context: context,
       builder: (ctx) => Dialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 420),
-          child: Padding(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.all(20),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -436,6 +438,8 @@ class _MainShellState extends State<MainShell> {
                     isExpanded: true,
                     decoration: const InputDecoration(
                       labelText: 'Peran Akun',
+                      labelStyle: TextStyle(fontSize: 13),
+                      isDense: true,
                       border: OutlineInputBorder(),
                     ),
                     items: const [
@@ -480,6 +484,8 @@ class _MainShellState extends State<MainShell> {
                     controller: nameCtrl,
                     decoration: const InputDecoration(
                       labelText: 'Nama Lengkap *',
+                      labelStyle: TextStyle(fontSize: 13),
+                      isDense: true,
                       border: OutlineInputBorder(),
                     ),
                   ),
@@ -490,6 +496,8 @@ class _MainShellState extends State<MainShell> {
                       labelText: isStudent
                           ? 'NPM Mahasiswa (10 Digit) *'
                           : 'NIP / ID Resmi *',
+                      labelStyle: const TextStyle(fontSize: 13),
+                      isDense: true,
                       border: const OutlineInputBorder(),
                     ),
                   ),
@@ -498,6 +506,8 @@ class _MainShellState extends State<MainShell> {
                     controller: pinCtrl,
                     decoration: const InputDecoration(
                       labelText: 'PIN / Kata Sandi Awal (Min. 6) *',
+                      labelStyle: TextStyle(fontSize: 13),
+                      isDense: true,
                       border: OutlineInputBorder(),
                     ),
                   ),
@@ -1147,22 +1157,28 @@ class _LetterCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final role = context.watch<AuthController>().currentRole;
+    final auth = context.watch<AuthController>();
+    final role = auth.currentRole;
+    final currentUserId = auth.user?.idNum.trim() ?? '';
     final canDelete = !doc.isApproved &&
         ['menunggu_sekretaris', 'menunggu_pelaksana', 'revisi', 'perlu_revisi']
             .contains(doc.status) &&
-        role == 'sekretaris';
+        role == 'sekretaris' &&
+        (doc.secretaryNim.trim().isEmpty ||
+            currentUserId.isEmpty ||
+            currentUserId == doc.secretaryNim.trim());
 
+    final isStopped = doc.isRevision || doc.status == 'dicabut';
     final s1 = doc.secretaryApproval != null ? 'done' : 'waiting';
     final s2 = doc.pelaksanaApproval != null
         ? 'done'
-        : (doc.secretaryApproval != null ? 'active' : 'waiting');
+        : (!isStopped && doc.secretaryApproval != null ? 'active' : 'waiting');
     final s3 = doc.ketuaApproval != null
         ? 'done'
-        : (doc.pelaksanaApproval != null ? 'active' : 'waiting');
+        : (!isStopped && doc.pelaksanaApproval != null ? 'active' : 'waiting');
     final s4 = doc.pembinaApproval != null
         ? 'done'
-        : (doc.ketuaApproval != null ? 'active' : 'waiting');
+        : (!isStopped && doc.ketuaApproval != null ? 'active' : 'waiting');
 
     return Card(
       child: Padding(
@@ -1229,7 +1245,7 @@ class _LetterCard extends StatelessWidget {
                           ? s4
                           : (doc.pembinaApproval != null
                               ? 'done'
-                              : (doc.pelaksanaApproval != null
+                              : (!isStopped && doc.pelaksanaApproval != null
                                   ? 'active'
                                   : 'waiting')),
                       sub: doc.pembinaApproval != null
@@ -2645,11 +2661,16 @@ class _ScanTabState extends State<ScanTab> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text(log.docId,
-                              style: const TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w800,
-                                  color: AppTheme.navy900)),
+                          Expanded(
+                            child: Text(log.docId,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppTheme.navy900)),
+                          ),
+                          const SizedBox(width: 8),
                           Text(timeStr,
                               style: const TextStyle(
                                   fontSize: 10,
@@ -2701,15 +2722,45 @@ class _ScanTabState extends State<ScanTab> {
   }
 
   Widget _buildResultCard(LetterDocument doc, bool isSatpam) {
-    final ok = doc.isApproved;
+    final isRevoked = doc.status == 'dicabut';
+    final isExpired =
+        ScheduleValidator.isDocumentExpired(doc.status, doc.eventDate);
+    final ok = doc.isApproved && !isExpired && !isRevoked;
+
+    final Color cardBg = ok
+        ? const Color(0xFFF0FDF4)
+        : (isRevoked ? const Color(0xFFFEF2F2) : const Color(0xFFFFFBEB));
+    final Color cardBorder = ok
+        ? const Color(0xFF86EFAC)
+        : (isRevoked ? const Color(0xFFFECACA) : const Color(0xFFFDE68A));
+    final Color accentColor = ok
+        ? AppTheme.sealGreen
+        : (isRevoked ? AppTheme.sealRed : const Color(0xFFD97706));
+    final IconData statusIcon = ok
+        ? Icons.verified
+        : (isRevoked ? Icons.cancel : Icons.warning_amber_rounded);
+    final String headline = ok
+        ? 'SURAT RESMI & SAH (IZIN DISETUJUI)'
+        : (isRevoked
+            ? 'IZIN & QR CODE DICABUT / DIBATALKAN'
+            : (isExpired
+                ? 'IZIN SAH — MASA KEGIATAN KEDALUWARSA'
+                : 'DOKUMEN BELUM SAH / BELUM DISELESAIKAN'));
+    final String subtitle = ok
+        ? 'Petugas Satpam berwenang membuka ruangan sesuai jadwal'
+        : (isRevoked
+            ? 'Izin telah dibatalkan oleh pihak berwenang. Jangan membuka ruangan.'
+            : (isExpired
+                ? 'Tanggal kegiatan telah berlalu. Izin ruangan sudah berakhir.'
+                : 'Jangan membuka gedung sebelum surat disahkan'));
 
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: ok ? const Color(0xFFF0FDF4) : const Color(0xFFFFFBEB),
+        color: cardBg,
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
-          color: ok ? const Color(0xFF86EFAC) : const Color(0xFFFDE68A),
+          color: cardBorder,
           width: 1.5,
         ),
       ),
@@ -2719,8 +2770,8 @@ class _ScanTabState extends State<ScanTab> {
           Row(
             children: [
               Icon(
-                ok ? Icons.verified : Icons.warning_amber_rounded,
-                color: ok ? AppTheme.sealGreen : const Color(0xFFD97706),
+                statusIcon,
+                color: accentColor,
                 size: 24,
               ),
               const SizedBox(width: 8),
@@ -2729,20 +2780,19 @@ class _ScanTabState extends State<ScanTab> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      ok
-                          ? 'SURAT RESMI & SAH (IZIN DISETUJUI)'
-                          : 'DOKUMEN BELUM SAH / BELUM DISELESAIKAN',
+                      headline,
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w900,
-                        color:
-                            ok ? AppTheme.sealGreen : const Color(0xFFB45309),
+                        color: ok
+                            ? AppTheme.sealGreen
+                            : (isRevoked
+                                ? AppTheme.sealRed
+                                : const Color(0xFFB45309)),
                       ),
                     ),
                     Text(
-                      ok
-                          ? 'Petugas Satpam berwenang membuka ruangan sesuai jadwal'
-                          : 'Jangan membuka gedung sebelum surat disahkan',
+                      subtitle,
                       style: const TextStyle(
                           fontSize: 10, color: AppTheme.textSecondary),
                     ),
@@ -2783,11 +2833,13 @@ class _ScanTabState extends State<ScanTab> {
                       Icon(Icons.assignment_turned_in,
                           size: 14, color: Color(0xFF92400E)),
                       SizedBox(width: 4),
-                      Text('Instruksi Disposisi Wakil Dekan I FT:',
-                          style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w800,
-                              color: Color(0xFF92400E))),
+                      Expanded(
+                        child: Text('Instruksi Disposisi Wakil Dekan I FT:',
+                            style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w800,
+                                color: Color(0xFF92400E))),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 4),

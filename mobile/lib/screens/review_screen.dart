@@ -714,6 +714,7 @@ class _OfficialPaperCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Expanded(
+                      flex: 3,
                       child: Table(
                         columnWidths: const {
                           0: IntrinsicColumnWidth(),
@@ -731,11 +732,15 @@ class _OfficialPaperCard extends StatelessWidget {
                         ],
                       ),
                     ),
-                    const SizedBox(width: 12),
-                    Text(
-                      'Magelang, ${doc.createdAt.isNotEmpty ? doc.createdAt : (doc.secretaryApproval?.at ?? '-')}',
-                      style: const TextStyle(
-                          fontSize: 11, color: AppTheme.textSecondary),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      flex: 2,
+                      child: Text(
+                        'Magelang, ${doc.createdAt.isNotEmpty ? doc.createdAt : (doc.secretaryApproval?.at ?? '-')}',
+                        textAlign: TextAlign.right,
+                        style: const TextStyle(
+                            fontSize: 10, color: AppTheme.textSecondary),
+                      ),
                     ),
                   ],
                 ),
@@ -1286,6 +1291,7 @@ class _AuditTrailCard extends StatelessWidget {
     final hasPelaksana = doc.pelaksanaApproval != null;
     final hasKetua = doc.ketuaApproval != null;
     final isApproved = doc.isApproved;
+    final isStopped = doc.isRevision || doc.status == 'dicabut';
 
     return Card(
       child: Padding(
@@ -1296,11 +1302,14 @@ class _AuditTrailCard extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text('Alur Pengesahan Berjenjang',
-                    style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                        color: AppTheme.navy900)),
+                const Expanded(
+                  child: Text('Alur Pengesahan Berjenjang',
+                      style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          color: AppTheme.navy900)),
+                ),
+                const SizedBox(width: 8),
                 _StatusBadge(doc.status),
               ],
             ),
@@ -1313,7 +1322,7 @@ class _AuditTrailCard extends StatelessWidget {
                     ? 'Diparaf (${doc.secretaryApproval!.at})'
                     : 'Menunggu Paraf',
                 hasSecretary,
-                !hasSecretary),
+                !isStopped && !hasSecretary),
             _auditStep(
                 '2',
                 'Tanda Tangan Ketua Pelaksana',
@@ -1322,7 +1331,7 @@ class _AuditTrailCard extends StatelessWidget {
                     ? 'Ditandatangani (${doc.pelaksanaApproval!.at})'
                     : 'Menunggu',
                 hasPelaksana,
-                hasSecretary && !hasPelaksana),
+                !isStopped && hasSecretary && !hasPelaksana),
             if (doc.requiresKetua)
               _auditStep(
                   '3',
@@ -1332,7 +1341,7 @@ class _AuditTrailCard extends StatelessWidget {
                       ? 'Diparaf (${doc.ketuaApproval!.at})'
                       : 'Menunggu Peninjauan Ormawa',
                   hasKetua,
-                  hasPelaksana && !hasKetua),
+                  !isStopped && hasPelaksana && !hasKetua),
             if (doc.requiresPembina)
               _auditStep(
                   doc.requiresKetua ? '4' : '3',
@@ -1342,7 +1351,9 @@ class _AuditTrailCard extends StatelessWidget {
                       ? 'Disahkan (${doc.pembinaApproval?.at ?? '-'})'
                       : 'Menunggu Disposisi Fakultas',
                   isApproved,
-                  (doc.requiresKetua ? hasKetua : hasPelaksana) && !isApproved),
+                  !isStopped &&
+                      (doc.requiresKetua ? hasKetua : hasPelaksana) &&
+                      !isApproved),
             _auditStep(
                 '★',
                 'Penerbitan QR Code Verifikasi',
@@ -1447,6 +1458,17 @@ class _ActionPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final currentUserId =
+        context.watch<AuthController>().user?.idNum.trim() ?? '';
+    final canDelete =
+        !ScheduleValidator.isDocumentExpired(doc.status, doc.eventDate) &&
+            ['menunggu_sekretaris', 'menunggu_pelaksana', 'revisi', 'perlu_revisi']
+                .contains(doc.status) &&
+            role == 'sekretaris' &&
+            (doc.secretaryNim.trim().isEmpty ||
+                currentUserId.isEmpty ||
+                currentUserId == doc.secretaryNim.trim());
+
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -1460,10 +1482,7 @@ class _ActionPanel extends StatelessWidget {
                     color: AppTheme.navy900)),
             const SizedBox(height: 12),
             _buildActions(context),
-            if (!ScheduleValidator.isDocumentExpired(doc.status, doc.eventDate) &&
-                ['menunggu_sekretaris', 'menunggu_pelaksana', 'revisi', 'perlu_revisi']
-                    .contains(doc.status) &&
-                role == 'sekretaris') ...[
+            if (canDelete) ...[
               const Divider(height: 24),
               SizedBox(
                 width: double.infinity,
@@ -1821,6 +1840,7 @@ class _DispositionModalState extends State<_DispositionModal> {
   @override
   Widget build(BuildContext context) {
     return Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 520),
         child: SingleChildScrollView(
@@ -1855,35 +1875,54 @@ class _DispositionModalState extends State<_DispositionModal> {
                 controller: _ctrl,
                 maxLines: 3,
                 decoration: const InputDecoration(
-                  labelText: 'Teks Catatan Disposisi:',
+                  labelText: 'Teks Catatan Disposisi',
+                  labelStyle: TextStyle(fontSize: 12),
+                  floatingLabelStyle: TextStyle(fontSize: 12),
+                  alignLabelWithHint: true,
+                  isDense: true,
                   hintText: 'Tuliskan catatan instruksi satpam...',
+                  hintStyle: TextStyle(fontSize: 12),
                   border: OutlineInputBorder(),
                   contentPadding:
-                      EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                      EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                 ),
                 style: const TextStyle(fontSize: 12),
               ),
-              const SizedBox(height: 14),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(context),
-                    child: const Text('Batal'),
-                  ),
-                  const SizedBox(width: 8),
-                  ElevatedButton(
-                    onPressed: () {
-                      widget.onConfirm(_ctrl.text);
-                      Navigator.pop(context);
-                    },
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppTheme.sealGreen,
-                      foregroundColor: Colors.white,
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                child: Wrap(
+                  alignment: WrapAlignment.end,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(context),
+                      child: const Text('Batal'),
                     ),
-                    child: const Text('Sahkan & Terbitkan QR Code'),
-                  ),
-                ],
+                    ElevatedButton(
+                      onPressed: () {
+                        widget.onConfirm(_ctrl.text);
+                        Navigator.pop(context);
+                      },
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppTheme.sealGreen,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 16, vertical: 12),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8)),
+                      ),
+                      child: const Text(
+                        'Sahkan & Terbitkan QR Code',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                            fontSize: 12, fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
@@ -2060,6 +2099,7 @@ class _RevisionRequestModalState extends State<_RevisionRequestModal> {
     text:
         'Mohon lengkapi surat pengantar proposal dan rincian penanggung jawab ruangan.',
   );
+  String? _errorText;
 
   @override
   void dispose() {
@@ -2070,6 +2110,7 @@ class _RevisionRequestModalState extends State<_RevisionRequestModal> {
   @override
   Widget build(BuildContext context) {
     return Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 480),
         child: SingleChildScrollView(
@@ -2089,37 +2130,63 @@ class _RevisionRequestModalState extends State<_RevisionRequestModal> {
               TextField(
                 controller: _ctrl,
                 maxLines: 3,
-                decoration: const InputDecoration(
-                  labelText: 'Catatan Perbaikan:',
-                  border: OutlineInputBorder(),
-                  contentPadding:
-                      EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                onChanged: (_) {
+                  if (_errorText != null) setState(() => _errorText = null);
+                },
+                decoration: InputDecoration(
+                  labelText: 'Catatan Perbaikan',
+                  labelStyle: const TextStyle(fontSize: 12),
+                  floatingLabelStyle: const TextStyle(fontSize: 12),
+                  alignLabelWithHint: true,
+                  isDense: true,
+                  errorText: _errorText,
+                  border: const OutlineInputBorder(),
+                  contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12, vertical: 10),
                 ),
                 style: const TextStyle(fontSize: 12),
               ),
-              const SizedBox(height: 14),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(context),
-                    child: const Text('Batal'),
-                  ),
-                  const SizedBox(width: 8),
-                  ElevatedButton(
-                    onPressed: () {
-                      final reason = _ctrl.text.trim();
-                      if (reason.isEmpty) return;
-                      widget.onConfirm(reason);
-                      Navigator.pop(context);
-                    },
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppTheme.sealAmber,
-                      foregroundColor: Colors.white,
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                child: Wrap(
+                  alignment: WrapAlignment.end,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(context),
+                      child: const Text('Batal'),
                     ),
-                    child: const Text('Kirim Permintaan Revisi'),
-                  ),
-                ],
+                    ElevatedButton(
+                      onPressed: () {
+                        final reason = _ctrl.text.trim();
+                        if (reason.isEmpty) {
+                          setState(() =>
+                              _errorText = 'Catatan perbaikan wajib diisi.');
+                          return;
+                        }
+                        widget.onConfirm(reason);
+                        Navigator.pop(context);
+                      },
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppTheme.sealAmber,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 16, vertical: 12),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8)),
+                      ),
+                      child: const Text(
+                        'Kirim Permintaan Revisi',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                            fontSize: 12, fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
@@ -2178,6 +2245,7 @@ class _EditRevisionModalState extends State<_EditRevisionModal> {
   @override
   Widget build(BuildContext context) {
     return Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 520),
         child: SingleChildScrollView(
@@ -2206,37 +2274,51 @@ class _EditRevisionModalState extends State<_EditRevisionModal> {
                   hintText: '6285184709553 / 085184709553',
                 ),
                 const SizedBox(height: 12),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(context),
-                      child: const Text('Batal'),
-                    ),
-                    const SizedBox(width: 8),
-                    ElevatedButton(
-                      onPressed: () {
-                        if (!_formKey.currentState!.validate()) return;
-                        final normalizedContact =
-                            PhoneUtils.normalizeWhatsAppNumber(
-                                _contactCtrl.text);
-                        widget.onSave({
-                          'title': _titleCtrl.text.trim(),
-                          'eventName': _eventCtrl.text.trim(),
-                          'location': _locCtrl.text.trim(),
-                          'eventDate': _dateCtrl.text.trim(),
-                          'eventTime': _timeCtrl.text.trim(),
-                          'contactPerson': normalizedContact,
-                        });
-                        Navigator.pop(context);
-                      },
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppTheme.sealGreen,
-                        foregroundColor: Colors.white,
+                SizedBox(
+                  width: double.infinity,
+                  child: Wrap(
+                    alignment: WrapAlignment.end,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(context),
+                        child: const Text('Batal'),
                       ),
-                      child: const Text('Simpan & Ajukan Ulang'),
-                    ),
-                  ],
+                      ElevatedButton(
+                        onPressed: () {
+                          if (!_formKey.currentState!.validate()) return;
+                          final normalizedContact =
+                              PhoneUtils.normalizeWhatsAppNumber(
+                                  _contactCtrl.text);
+                          widget.onSave({
+                            'title': _titleCtrl.text.trim(),
+                            'eventName': _eventCtrl.text.trim(),
+                            'location': _locCtrl.text.trim(),
+                            'eventDate': _dateCtrl.text.trim(),
+                            'eventTime': _timeCtrl.text.trim(),
+                            'contactPerson': normalizedContact,
+                          });
+                          Navigator.pop(context);
+                        },
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppTheme.sealGreen,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 16, vertical: 12),
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8)),
+                        ),
+                        child: const Text(
+                          'Simpan & Ajukan Ulang',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                              fontSize: 12, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
@@ -2264,11 +2346,14 @@ class _EditRevisionModalState extends State<_EditRevisionModal> {
             (v) => (v == null || v.trim().isEmpty) ? 'Wajib diisi' : null,
         decoration: InputDecoration(
           labelText: label,
+          labelStyle: const TextStyle(fontSize: 12),
+          floatingLabelStyle: const TextStyle(fontSize: 12),
           hintText: hintText,
+          hintStyle: const TextStyle(fontSize: 12),
           border: const OutlineInputBorder(),
           isDense: true,
           contentPadding:
-              const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+              const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         ),
         style: const TextStyle(fontSize: 12),
       ),

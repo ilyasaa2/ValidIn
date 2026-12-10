@@ -520,13 +520,15 @@ class _SubmitScreenState extends State<SubmitScreen> {
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              const Text(
-                                'CONTOH ISIAN CEPAT (OPSIONAL):',
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w800,
-                                  color: AppTheme.textSecondary,
-                                  letterSpacing: 0.4,
+                              const Expanded(
+                                child: Text(
+                                  'CONTOH ISIAN CEPAT (OPSIONAL):',
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppTheme.textSecondary,
+                                    letterSpacing: 0.4,
+                                  ),
                                 ),
                               ),
                               TextButton(
