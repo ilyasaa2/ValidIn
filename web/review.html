@@ -655,17 +655,58 @@
     let __reviewCanvasMode = null;
     let __reviewCanvasDocId = null;
     let __reviewCanvasStatus = null;
+    let __reviewCanvasSigMask = '';
+
+    function getDocSignatureMask(doc) {
+      if (!doc) return '';
+      return [
+        doc.secretaryApproval ? 'S' : '-',
+        doc.pelaksanaApproval ? 'P' : '-',
+        doc.ketuaApproval ? 'K' : '-',
+        doc.pembinaApproval ? 'W' : '-',
+        doc.status === 'disetujui' ? '1' : '0'
+      ].join('');
+    }
+
+    function hasAnyDocApproval(doc) {
+      if (!doc) return false;
+      return Boolean(
+        doc.secretaryApproval ||
+        doc.pelaksanaApproval ||
+        doc.ketuaApproval ||
+        doc.pembinaApproval ||
+        doc.status === 'disetujui'
+      );
+    }
+
+    function forceLivePaperPreview(doc) {
+      if (!doc) return;
+      __reviewCanvasDocId = doc.id;
+      __reviewCanvasStatus = doc.status;
+      __reviewCanvasSigMask = getDocSignatureMask(doc);
+      __reviewCanvasMode = 'paper';
+    }
 
     function getReviewCanvasMode(doc) {
       if (!doc || !doc.hasAttachmentFile) return 'paper';
-      if (__reviewCanvasDocId !== doc.id || (__reviewCanvasStatus !== 'disetujui' && doc.status === 'disetujui')) {
+      const sigMask = getDocSignatureMask(doc);
+      const anySigned = hasAnyDocApproval(doc);
+      if (__reviewCanvasDocId !== doc.id) {
         __reviewCanvasDocId = doc.id;
         __reviewCanvasStatus = doc.status;
-        __reviewCanvasMode = doc.status === 'disetujui' ? 'paper' : 'pdf';
+        __reviewCanvasSigMask = sigMask;
+        __reviewCanvasMode = anySigned ? 'paper' : 'pdf';
       } else {
+        if (
+          (__reviewCanvasSigMask !== sigMask && anySigned) ||
+          (__reviewCanvasStatus !== 'disetujui' && doc.status === 'disetujui')
+        ) {
+          __reviewCanvasMode = 'paper';
+        }
         __reviewCanvasStatus = doc.status;
+        __reviewCanvasSigMask = sigMask;
       }
-      return __reviewCanvasMode || (doc.status === 'disetujui' ? 'paper' : 'pdf');
+      return __reviewCanvasMode || (anySigned ? 'paper' : 'pdf');
     }
 
     function applyReviewCanvasVisibility(doc) {
@@ -697,7 +738,7 @@
           toggleBtn.style.display = 'inline-flex';
           toggleBtn.textContent = doc.status === 'disetujui'
             ? 'Lihat Surat Sah & QR'
-            : 'Lihat Lembar Pengesahan';
+            : 'Lihat Lembar Pengesahan (TTD Live)';
         }
       }
     }
@@ -1157,7 +1198,6 @@
           });
         }
       } else {
-        signPembina.innerHTML = `<span style="font-size: 0.72rem; color: #a1a1aa; font-style: italic;">Menunggu pengesahan</span>`;
         qrSeal.style.display = 'none';
       }
 
@@ -1635,6 +1675,7 @@
             if (activeDoc.status === 'menunggu_sekretaris') activeDoc.status = 'menunggu_pelaksana';
             saveDoc(activeDoc);
             showToast('Tersimpan lokal (mode offline): Paraf Sekretaris dibubuhkan.');
+            forceLivePaperPreview(activeDoc);
             renderReviewView();
             return;
           }
@@ -1643,6 +1684,7 @@
         }
         activeDoc = res.doc;
         showToast('Paraf Sekretaris berhasil dibubuhkan pada draf!');
+        forceLivePaperPreview(activeDoc);
         renderReviewView();
       });
     }
@@ -1664,6 +1706,7 @@
               : (!needsKetua ? 'menunggu_pembina' : 'menunggu_ketua');
             saveDoc(activeDoc);
             showToast('Tersimpan lokal (mode offline): Tanda tangan Ketua Pelaksana berhasil.');
+            forceLivePaperPreview(activeDoc);
             renderReviewView();
             return;
           }
@@ -1672,6 +1715,7 @@
         }
         activeDoc = res.doc;
         showToast('Tanda tangan Ketua Pelaksana & Cap Panitia berhasil dibubuhkan!');
+        forceLivePaperPreview(activeDoc);
         renderReviewView();
       });
     }
@@ -1693,6 +1737,7 @@
             };
             saveDoc(activeDoc);
             showToast('Tersimpan lokal (mode offline): Paraf Ketua HIMATIF berhasil.');
+            forceLivePaperPreview(activeDoc);
             renderReviewView();
             return;
           }
@@ -1705,6 +1750,7 @@
             ? 'Surat berhasil diparaf dan diteruskan ke Dekanat FT UNTIDAR!'
             : 'Surat disahkan resmi oleh Ketua HIMATIF UNTIDAR! QR Code aktif.'
         );
+        forceLivePaperPreview(activeDoc);
         renderReviewView();
       });
     }
@@ -1756,6 +1802,7 @@
             saveDoc(activeDoc);
             closeDispositionModal();
             showToast('Tersimpan lokal (mode offline): Disposisi Wadek disimpan.');
+            forceLivePaperPreview(activeDoc);
             renderReviewView();
             return;
           }
@@ -1765,6 +1812,7 @@
         activeDoc = res.doc;
         closeDispositionModal();
         showToast('Surat resmi disahkan oleh Wadek FT! Stempel QR Code Satpam aktif.');
+        forceLivePaperPreview(activeDoc);
         renderReviewView();
       });
     }
