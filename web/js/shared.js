@@ -999,26 +999,39 @@ function enableFocusApiSync(onSynced, minIntervalMs = 5000) {
   });
 }
 
+let __syncDocsInFlight = null;
 async function syncDocsFromApi(onUpdated, opts = {}) {
-  const res = await apiRequestDetailed('/documents', { method: 'GET' }, 10000);
-  if (res && !res.networkError && res.ok && res.data && Array.isArray(res.data.data)) {
-    const cleaned = res.data.data.map(sanitizeDocRecord).filter(Boolean);
-    safeStorageSet(DOCS_INITIALIZED_KEY, '1');
-    safeStorageSet(STORAGE_KEY, JSON.stringify(cleaned));
-    setNetworkBanner(false);
-    refreshSidebarBadgeCount(cleaned);
-    if (typeof onUpdated === 'function') onUpdated(cleaned);
-    return true;
+  if (__syncDocsInFlight) {
+    const ok = await __syncDocsInFlight;
+    if (ok && typeof onUpdated === 'function') onUpdated(getDocs());
+    return ok;
   }
-  const isBrowserOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
-  if (res && res.networkError && (isBrowserOffline || hasReachedApiOnce || (opts && opts.notifyOnFail))) {
-    setNetworkBanner(
-      true,
-      'Koneksi ke server terputus atau batas waktu jaringan habis. Menampilkan data cache lokal.',
-      () => syncDocsFromApi(onUpdated, { notifyOnFail: true })
-    );
+  __syncDocsInFlight = (async () => {
+    const res = await apiRequestDetailed('/documents', { method: 'GET' }, 10000);
+    if (res && !res.networkError && res.ok && res.data && Array.isArray(res.data.data)) {
+      const cleaned = res.data.data.map(sanitizeDocRecord).filter(Boolean);
+      safeStorageSet(DOCS_INITIALIZED_KEY, '1');
+      safeStorageSet(STORAGE_KEY, JSON.stringify(cleaned));
+      setNetworkBanner(false);
+      refreshSidebarBadgeCount(cleaned);
+      if (typeof onUpdated === 'function') onUpdated(cleaned);
+      return true;
+    }
+    const isBrowserOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    if (res && res.networkError && (isBrowserOffline || hasReachedApiOnce || (opts && opts.notifyOnFail))) {
+      setNetworkBanner(
+        true,
+        'Koneksi ke server terputus atau batas waktu jaringan habis. Menampilkan data cache lokal.',
+        () => syncDocsFromApi(onUpdated, { notifyOnFail: true })
+      );
+    }
+    return false;
+  })();
+  try {
+    return await __syncDocsInFlight;
+  } finally {
+    __syncDocsInFlight = null;
   }
-  return false;
 }
 
 async function syncSubmitDoc(newDoc) {
