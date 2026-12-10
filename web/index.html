@@ -108,7 +108,7 @@
     </div>
   </div>
 
-  <script src="js/shared.js?v=0.4.9"></script>
+  <script src="js/shared.js?v=0.5.0"></script>
   <script>
     let activeFilterStatus = 'all';
     const DASHBOARD_PAGE_SIZE = 20;
@@ -376,8 +376,8 @@
           actionBtnMarkup = `<a href="review.html?id=${encodeURIComponent(doc.id)}" class="btn btn-outline btn-sm">Buka Surat</a>`;
         }
 
-        const isDraftOrRevision = ['menunggu_sekretaris', 'menunggu_pelaksana', 'revisi', 'perlu_revisi'].includes(doc.status) && !isDocumentExpiredClient(doc);
-        const canDeleteRow = role === 'sekretaris' && isDraftOrRevision;
+        const activeUser = getAuthUser();
+        const delUi = canDeleteDocumentForUser(doc, activeUser);
 
         const tr = document.createElement('tr');
         if (isNeedsMyAction) {
@@ -401,11 +401,15 @@
           <td style="text-align: right; white-space: nowrap;">
             <div style="display: inline-flex; gap: 6px; align-items: center; justify-content: flex-end;">
               ${actionBtnMarkup}
-              ${canDeleteRow ? `
-                <button type="button" class="btn btn-outline btn-sm js-delete-doc btn-delete-inline" data-doc-id="${escapeHtml(doc.id)}" data-doc-reg="${escapeHtml(doc.regNumber)}" title="Hapus Berkas Surat" aria-label="Hapus Berkas Surat">
+              ${delUi.visible ? (delUi.enabled ? `
+                <button type="button" class="btn btn-outline btn-sm js-delete-doc btn-delete-inline" data-doc-id="${escapeHtml(doc.id)}" data-doc-reg="${escapeHtml(doc.regNumber)}" title="Hapus Berkas Surat Ini" aria-label="Hapus Berkas Surat Ini">
                   ${ICON_SVG_TRASH}
                 </button>
-              ` : ''}
+              ` : `
+                <button type="button" class="btn btn-outline btn-sm btn-delete-inline" disabled style="opacity: 0.42; cursor: not-allowed;" title="${escapeHtml(delUi.reason)}" aria-label="${escapeHtml(delUi.reason)}">
+                  ${ICON_SVG_TRASH}
+                </button>
+              `) : ''}
             </div>
           </td>
         `;
@@ -434,7 +438,9 @@
         if (guard.tampered) logoutAccount();
         return;
       }
-      if (confirm(`Hapus Berkas Surat?\n\nApakah Anda yakin ingin menghapus berkas surat "${regNumber}" dari arsip ValidIn? Data yang dihapus tidak dapat dipulihkan.`)) {
+      const docTitle = (targetDoc && targetDoc.title) || 'Surat Permohonan';
+      const docReg = (targetDoc && targetDoc.regNumber) || regNumber || '-';
+      if (confirm(`Hapus Berkas Surat?\n\nNomor Surat: ${docReg}\nPerihal: ${docTitle}\n\nApakah Anda yakin ingin menghapus berkas surat ini dari arsip ValidIn? Data yang dihapus tidak dapat dipulihkan.`)) {
         isDeletingDoc = true;
         try {
           const res = await syncDeleteDoc(id);

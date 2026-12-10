@@ -254,17 +254,22 @@ class _ReviewScreenState extends State<ReviewScreen> {
         if (role != 'sekretaris') {
           return 'Akses ditolak: Hanya Sekretaris Panitia penyusun surat yang berhak menghapus berkas draf.';
         }
-        final delIdCheck = IdentityValidator.checkExactSignerIdentity(
-          doc: _doc,
-          user: user,
-          roleOverride: 'sekretaris',
-        );
-        if (!delIdCheck.ok) {
-          return delIdCheck.message;
+        final docSecNim =
+            IdentityValidator.normalizeIdNumber(_doc.secretaryNim);
+        final docSecName =
+            IdentityValidator.normalizeName(_doc.secretaryName);
+        final activeNim = IdentityValidator.normalizeIdNumber(user.idNum);
+        final activeName = IdentityValidator.normalizeName(user.name);
+        final ownerDisplay = _doc.secretaryName.trim().isNotEmpty
+            ? _doc.secretaryName.trim()
+            : 'Sekretaris lain';
+        if ((docSecNim.isEmpty && docSecName.isEmpty) ||
+            (docSecNim.isNotEmpty && docSecNim != activeNim) ||
+            (docSecName.isNotEmpty && docSecName != activeName)) {
+          return 'Gagal Menghapus: Anda tidak memiliki otoritas untuk menghapus surat milik $ownerDisplay.';
         }
-        if (!['menunggu_sekretaris', 'menunggu_pelaksana', 'revisi']
-            .contains(status)) {
-          return 'Berkas yang sudah masuk tahap pimpinan atau disahkan tidak boleh dihapus.';
+        if (['disetujui', 'dicabut'].contains(status) || isExpired) {
+          return 'Berkas yang telah disahkan secara final (QR Terbit) atau dicabut tidak boleh dihapus.';
         }
         return null;
       default:
@@ -603,7 +608,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
       builder: (ctx) => AlertDialog(
         title: const Text('Hapus Berkas Surat?'),
         content: Text(
-            'Apakah Anda yakin ingin menghapus berkas surat "${_doc.regNumber}" dari arsip ValidIn? Data yang dihapus tidak dapat dipulihkan.'),
+            'Nomor Surat: ${_doc.regNumber}\nPerihal: ${_doc.title}\n\nApakah Anda yakin ingin menghapus berkas surat ini dari arsip ValidIn? Data yang dihapus tidak dapat dipulihkan.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
@@ -1606,16 +1611,24 @@ class _ActionPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final currentUserId =
-        context.watch<AuthController>().user?.idNum.trim() ?? '';
-    final canDelete =
+    final activeUser = context.watch<AuthController>().user;
+    final activeNim =
+        IdentityValidator.normalizeIdNumber(activeUser?.idNum ?? '');
+    final activeName = IdentityValidator.normalizeName(activeUser?.name ?? '');
+    final docSecNim = IdentityValidator.normalizeIdNumber(doc.secretaryNim);
+    final docSecName = IdentityValidator.normalizeName(doc.secretaryName);
+    final isNotFinal =
         !ScheduleValidator.isDocumentExpired(doc.status, doc.eventDate) &&
-            ['menunggu_sekretaris', 'menunggu_pelaksana', 'revisi', 'perlu_revisi']
-                .contains(doc.status) &&
-            role == 'sekretaris' &&
-            (doc.secretaryNim.trim().isEmpty ||
-                currentUserId.isEmpty ||
-                currentUserId == doc.secretaryNim.trim());
+            !['disetujui', 'dicabut'].contains(doc.status);
+    final ownsAsSecretary = role == 'sekretaris' &&
+        (docSecNim.isNotEmpty || docSecName.isNotEmpty) &&
+        (docSecNim.isEmpty || (activeNim.isNotEmpty && activeNim == docSecNim)) &&
+        (docSecName.isEmpty ||
+            (activeName.isNotEmpty && activeName == docSecName));
+    final showDeleteSection = isNotFinal && role == 'sekretaris';
+    final foreignOwnerName = doc.secretaryName.trim().isNotEmpty
+        ? doc.secretaryName.trim()
+        : 'Sekretaris lain';
 
     return Card(
       child: Padding(
@@ -1630,27 +1643,47 @@ class _ActionPanel extends StatelessWidget {
                     color: AppTheme.navy900)),
             const SizedBox(height: 12),
             _buildActions(context),
-            if (canDelete) ...[
+            if (showDeleteSection) ...[
               const Divider(height: 24),
-              SizedBox(
-                width: double.infinity,
-                height: 44,
-                child: OutlinedButton.icon(
-                  onPressed: onDelete,
-                  icon: const Icon(Icons.delete_outline,
-                      size: 16, color: Color(0xFFDC2626)),
-                  label: const Text('Hapus Berkas Surat Ini',
-                      style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: Color(0xFFDC2626))),
-                  style: OutlinedButton.styleFrom(
-                    side: const BorderSide(color: Color(0xFFFCA5A5)),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(6)),
+              if (ownsAsSecretary)
+                SizedBox(
+                  width: double.infinity,
+                  height: 44,
+                  child: OutlinedButton.icon(
+                    onPressed: onDelete,
+                    icon: const Icon(Icons.delete_outline,
+                        size: 16, color: Color(0xFFDC2626)),
+                    label: const Text('Hapus Berkas Surat Ini',
+                        style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFFDC2626))),
+                    style: OutlinedButton.styleFrom(
+                      side: const BorderSide(color: Color(0xFFFCA5A5)),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(6)),
+                    ),
+                  ),
+                )
+              else
+                Tooltip(
+                  message:
+                      'Akses ditolak: Surat ini dikelola oleh $foreignOwnerName.',
+                  child: SizedBox(
+                    width: double.infinity,
+                    height: 44,
+                    child: OutlinedButton.icon(
+                      onPressed: null,
+                      icon: const Icon(Icons.lock_outline, size: 16),
+                      label: Text(
+                        'Dikelola oleh $foreignOwnerName',
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontSize: 12, fontWeight: FontWeight.w600),
+                      ),
+                    ),
                   ),
                 ),
-              ),
             ],
           ],
         ),

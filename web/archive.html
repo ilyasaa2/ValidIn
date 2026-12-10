@@ -122,7 +122,7 @@
     </div>
   </div>
 
-  <script src="js/shared.js?v=0.4.9"></script>
+  <script src="js/shared.js?v=0.5.0"></script>
   <script>
     let activeArchiveTab = 'all';
     let __lastTabsSig = '';
@@ -294,6 +294,9 @@
       const frag = document.createDocumentFragment();
 
       pagedRows.forEach(doc => {
+        const activeUser = getAuthUser();
+        const delUi = canDeleteDocumentForUser(doc, activeUser);
+        const canEditRev = doc.status === 'revisi' && role === 'sekretaris' && checkSecretaryDeleteOwnershipClient(doc, activeUser).ok;
         const tr = document.createElement('tr');
         tr.innerHTML = `
           <td><span style="font-family: var(--font-mono); font-size: 0.8rem; font-weight: 700;">${escapeHtml(doc.regNumber)}</span></td>
@@ -306,17 +309,21 @@
           <td><code style="font-family: var(--font-mono); font-size: 0.74rem; background: var(--bg-subtle); padding: 3px 6px; border-radius: var(--radius-xs);">${escapeHtml((doc.qrToken || '').substring(0, 13))}...</code></td>
           <td style="text-align: right; white-space: nowrap;">
             <div style="display: inline-flex; gap: 6px; align-items: center; justify-content: flex-end;">
-              ${doc.status === 'revisi' && role === 'sekretaris' ? `
+              ${canEditRev ? `
                 <a href="review.html?id=${encodeURIComponent(doc.id)}&action=edit" class="btn btn-warning btn-sm">${ICON_SVG_EDIT} Perbaiki</a>
               ` : `
                 <a href="review.html?id=${encodeURIComponent(doc.id)}" class="btn btn-outline btn-sm">Buka</a>
               `}
               ${doc.status === 'disetujui' ? `<a href="verify.html?token=${encodeURIComponent(doc.qrToken || '')}" class="btn btn-outline btn-sm">Cek QR</a>` : ''}
-              ${role === 'sekretaris' && ['menunggu_sekretaris', 'menunggu_pelaksana', 'revisi', 'perlu_revisi'].includes(doc.status) && !isDocumentExpiredClient(doc) ? `
-                <button type="button" class="btn btn-outline btn-sm js-delete-doc btn-delete-inline" data-doc-id="${escapeHtml(doc.id)}" data-doc-reg="${escapeHtml(doc.regNumber)}" title="Hapus Berkas Surat" aria-label="Hapus Berkas Surat">
+              ${delUi.visible ? (delUi.enabled ? `
+                <button type="button" class="btn btn-outline btn-sm js-delete-doc btn-delete-inline" data-doc-id="${escapeHtml(doc.id)}" data-doc-reg="${escapeHtml(doc.regNumber)}" title="Hapus Berkas Surat Ini" aria-label="Hapus Berkas Surat Ini">
                   ${ICON_SVG_TRASH}
                 </button>
-              ` : ''}
+              ` : `
+                <button type="button" class="btn btn-outline btn-sm btn-delete-inline" disabled style="opacity: 0.42; cursor: not-allowed;" title="${escapeHtml(delUi.reason)}" aria-label="${escapeHtml(delUi.reason)}">
+                  ${ICON_SVG_TRASH}
+                </button>
+              `) : ''}
             </div>
           </td>
         `;
@@ -345,7 +352,9 @@
         if (guard.tampered) logoutAccount();
         return;
       }
-      if (confirm(`Hapus Berkas Surat?\n\nApakah Anda yakin ingin menghapus berkas surat "${regNumber}" dari arsip ValidIn? Data yang dihapus tidak dapat dipulihkan.`)) {
+      const docTitle = (targetDoc && targetDoc.title) || 'Surat Permohonan';
+      const docReg = (targetDoc && targetDoc.regNumber) || regNumber || '-';
+      if (confirm(`Hapus Berkas Surat?\n\nNomor Surat: ${docReg}\nPerihal: ${docTitle}\n\nApakah Anda yakin ingin menghapus berkas surat ini dari arsip ValidIn? Data yang dihapus tidak dapat dipulihkan.`)) {
         isDeletingArchiveDoc = true;
         try {
           const res = await syncDeleteDoc(id);

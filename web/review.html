@@ -502,7 +502,7 @@
   <footer class="site-footer" id="siteFooter"></footer>
 
   <script src="js/qrcode.js?v=0.4.6"></script>
-  <script src="js/shared.js?v=0.4.9"></script>
+  <script src="js/shared.js?v=0.5.0"></script>
   <script>
     let activeDoc = null;
     let currentReviewDocId = '';
@@ -876,11 +876,23 @@
       const calloutEditBtn = document.getElementById('btnCalloutEditDoc');
       const topDeleteBtn = document.getElementById('btnDeleteDoc');
       const isExpiredDoc = isDocumentExpiredClient(doc);
+      const activeUserObj = getAuthUser();
+      const ownsDocAsSecretary = role === 'sekretaris' && checkSecretaryDeleteOwnershipClient(doc, activeUserObj).ok;
       const canEditStatus = !isExpiredDoc && (doc.status === 'revisi' || doc.status === 'menunggu_sekretaris' || doc.status === 'menunggu_pelaksana');
-      const canSecEdit = role === 'sekretaris' && canEditStatus;
-      const canDeleteThis = !isExpiredDoc && role === 'sekretaris' && ['menunggu_sekretaris', 'menunggu_pelaksana', 'revisi', 'perlu_revisi'].includes(doc.status);
+      const canSecEdit = ownsDocAsSecretary && canEditStatus;
+      const delUi = canDeleteDocumentForUser(doc, activeUserObj);
 
-      if (topDeleteBtn) topDeleteBtn.style.display = canDeleteThis ? 'inline-flex' : 'none';
+      if (topDeleteBtn) {
+        if (!delUi.visible) {
+          topDeleteBtn.style.display = 'none';
+        } else {
+          topDeleteBtn.style.display = 'inline-flex';
+          topDeleteBtn.disabled = !delUi.enabled;
+          topDeleteBtn.style.opacity = delUi.enabled ? '' : '0.45';
+          topDeleteBtn.style.cursor = delUi.enabled ? 'pointer' : 'not-allowed';
+          topDeleteBtn.title = delUi.reason || 'Hapus Berkas Surat';
+        }
+      }
       if (calloutEditBtn) calloutEditBtn.style.display = canSecEdit ? 'inline-flex' : 'none';
       if (topEditBtn) {
         topEditBtn.textContent = doc.status === 'menunggu_pelaksana'
@@ -2215,13 +2227,15 @@
       if (!activeDoc) return;
       return runLockedAction(async () => {
         if (!requireDocActionGuard('delete')) return;
-        if (confirm(`Hapus Berkas Surat?\n\nApakah Anda yakin ingin menghapus berkas surat "${activeDoc.regNumber}" dari sistem ValidIn?\nTindakan ini permanen dan tidak dapat dipulihkan.`)) {
+        const docReg = activeDoc.regNumber || '-';
+        const docTitle = activeDoc.title || 'Surat Permohonan';
+        if (confirm(`Hapus Berkas Surat?\n\nNomor Surat: ${docReg}\nPerihal: ${docTitle}\n\nTindakan ini permanen dan tidak dapat dipulihkan.`)) {
           const res = await syncDeleteDoc(activeDoc.id);
           if (!res.ok) {
             alert(res.message || 'Penghapusan berkas ditolak oleh server.');
             return;
           }
-          alert(`Berkas surat ${activeDoc.regNumber} telah dihapus.`);
+          alert(`Berkas surat ${docReg} telah dihapus.`);
           window.location.href = 'index.html';
         }
       });

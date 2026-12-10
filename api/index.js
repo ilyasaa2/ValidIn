@@ -1152,6 +1152,55 @@ function getExpectedSignerFromDoc(doc, role) {
   }
 }
 
+function checkSecretaryOwnership(doc, user) {
+  if (!doc || typeof doc !== 'object' || !user) {
+    return { ok: false, message: 'Gagal Menghapus: Data dokumen atau sesi pengguna tidak valid.' };
+  }
+  const userId = String(user.sub || user.id || '').trim();
+  const userNim = normalizeIdNumber(user.idNum);
+  const userName = normalizeName(user.name);
+  const docOwnerId = String(doc.ownerId || '').trim();
+  const docSecNim = normalizeIdNumber(doc.secretaryNim);
+  const docSecName = String(doc.secretaryName || '').trim();
+  const docSecNameNorm = normalizeName(docSecName);
+  const ownerDisplay = docSecName || (docSecNim ? `Sekretaris (${docSecNim})` : 'Sekretaris lain');
+
+  if (docSecNim) {
+    if (!userNim || docSecNim !== userNim) {
+      return {
+        ok: false,
+        ownerName: ownerDisplay,
+        message: `Gagal Menghapus: Anda tidak memiliki otoritas untuk menghapus surat milik ${ownerDisplay} (berkas milik panitia lain).`
+      };
+    }
+  }
+  if (docSecNameNorm) {
+    if (!userName || docSecNameNorm !== userName) {
+      return {
+        ok: false,
+        ownerName: ownerDisplay,
+        message: `Gagal Menghapus: Anda tidak memiliki otoritas untuk menghapus surat milik ${ownerDisplay} (berkas milik panitia lain).`
+      };
+    }
+  }
+  if (!docSecNim && !docSecNameNorm) {
+    if (!docOwnerId || !userId || docOwnerId !== userId) {
+      return {
+        ok: false,
+        ownerName: ownerDisplay,
+        message: `Gagal Menghapus: Anda tidak memiliki otoritas untuk menghapus surat milik ${ownerDisplay} (berkas milik panitia lain).`
+      };
+    }
+  } else if (docOwnerId && userId && docOwnerId !== userId && doc.createdByRole === 'sekretaris') {
+    return {
+      ok: false,
+      ownerName: ownerDisplay,
+      message: `Gagal Menghapus: Anda tidak memiliki otoritas untuk menghapus surat milik ${ownerDisplay} (berkas milik panitia lain).`
+    };
+  }
+  return { ok: true, ownerName: user.name || ownerDisplay };
+}
+
 function assertExactSignerIdentity(doc, user, role, users = null) {
   const expected = getExpectedSignerFromDoc(doc, role);
   const activeName = String(user?.name || '').trim();
@@ -1948,7 +1997,9 @@ app.post('/api/v1/documents', authenticateIfPresent, async (req, res) => {
     attachmentName: body.attachmentName || 'surat_permohonan_untidar.pdf',
     attachmentSizeBytes: pdfCheck.buffer ? pdfCheck.buffer.length : (body.attachmentSizeBytes || null),
     hasAttachmentFile: Boolean(pdfCheck.base64),
-    ownerId: req.authUser?.sub || null,
+    ownerId: (secOfficial && secOfficial.id) || req.authUser?.sub || null,
+    createdById: req.authUser?.sub || null,
+    createdByRole: req.authUser?.role || null,
     status: 'menunggu_pelaksana',
     createdAt: dateStr,
     createdAtIso: nowIso,
@@ -1983,25 +2034,11 @@ app.put('/api/v1/documents/:id', authenticateIfPresent, async (req, res) => {
       message: 'Hanya Sekretaris Panitia yang berhak merevisi draf surat.'
     });
   }
-  if (doc.ownerId && doc.ownerId !== req.authUser.sub) {
+  const editOwnership = checkSecretaryOwnership(doc, req.authUser);
+  if (!editOwnership.ok) {
     return res.status(403).json({
       status: 'error',
-      message: 'Anda tidak memiliki akses untuk mengubah berkas surat milik panitia lain.'
-    });
-  }
-  if (!doc.ownerId && doc.secretaryNim && normalizeIdNumber(req.authUser.idNum) !== normalizeIdNumber(doc.secretaryNim)) {
-    return res.status(403).json({
-      status: 'error',
-      message: 'Anda tidak memiliki akses untuk mengubah berkas surat milik panitia lain.'
-    });
-  }
-  if (
-    doc.secretaryName &&
-    normalizeName(doc.secretaryName) !== normalizeName(req.authUser.name)
-  ) {
-    return res.status(403).json({
-      status: 'error',
-      message: `Identitas Sekretaris pada surat (${doc.secretaryName}) tidak sesuai dengan akun aktif Anda (${req.authUser.name}).`
+      message: editOwnership.message
     });
   }
   if (doc.status === 'disetujui' || doc.status === 'dicabut' || doc.status === 'menunggu_ketua' || doc.status === 'menunggu_pembina') {
@@ -2616,27 +2653,23 @@ app.delete('/api/v1/documents/:id', authenticateIfPresent, async (req, res) => {
 
   const doc = store.docs[idx];
   if (req.authUser.role !== 'sekretaris') {
-    return res.status(403).json({ status: 'error', message: 'Akses ditolak: Hanya Sekretaris Panitia penyusun surat yang berhak menghapus berkas draf.' });
-  }
-  if (doc.ownerId && doc.ownerId !== req.authUser.sub) {
     return res.status(403).json({
       status: 'error',
-      message: 'Anda tidak memiliki akses untuk menghapus berkas surat milik panitia lain.'
+      message: 'Akses ditolak: Hanya Sekretaris Panitia penyusun surat yang berhak menghapus berkas draf.'
     });
   }
-  if (!doc.ownerId && req.authUser.role === 'sekretaris' && doc.secretaryNim && String(req.authUser.idNum).trim() !== String(doc.secretaryNim).trim()) {
+  const delOwnership = checkSecretaryOwnership(doc, req.authUser);
+  if (!delOwnership.ok) {
     return res.status(403).json({
       status: 'error',
-      message: 'Anda tidak memiliki akses untuk menghapus berkas surat milik panitia lain.'
+      message: delOwnership.message
     });
   }
-  const deletableStatuses = ['menunggu_sekretaris', 'menunggu_pelaksana', 'revisi', 'perlu_revisi'];
-  if (!deletableStatuses.includes(doc.status)) {
+  const nonDeletableFinal = ['disetujui', 'dicabut'];
+  if (nonDeletableFinal.includes(doc.status)) {
     return res.status(403).json({
       status: 'error',
-      message: doc.status === 'disetujui' || doc.status === 'dicabut'
-        ? 'Berkas yang telah disahkan atau dicabut bersifat arsip resmi dan tidak boleh dihapus.'
-        : 'Berkas yang sedang berada pada tahap peninjauan pimpinan (Ketua HIMATIF / Wadek FT) tidak dapat dihapus langsung.'
+      message: 'Berkas yang telah disahkan (QR Terbit) atau dicabut bersifat arsip resmi permanen dan tidak boleh dihapus.'
     });
   }
 

@@ -900,3 +900,116 @@ test('22. Role-to-Person Binding, Gelar Akademik, & Struktur Digit NIP/NPM (422)
   assert.equal(badNpmChar.status, 422);
   assert.match(badNpmChar.json.errors.submitterName[0], /tidak boleh mengandung huruf/);
 });
+
+test('23. Otorisasi Hapus Multi-Sekretaris: Hanif vs Rayfal & status belum disahkan final', async () => {
+  const admin = await loginAs('ADMIN01', '123456');
+  const rayfalNpm = `2477${String(Date.now()).slice(-6)}`;
+  const regRayfal = await apiRequest('/api/v1/admin/users', {
+    method: 'POST',
+    token: admin.token,
+    body: {
+      name: 'Rayfal Sekretaris Panitia',
+      idNum: rayfalNpm,
+      password: 'password123',
+      role: 'sekretaris'
+    }
+  });
+  assert.equal(regRayfal.status, 201);
+
+  const hanif = await loginAs('2420506041', '123456');
+  const rayfal = await loginAs(rayfalNpm, 'password123');
+  const pelaksana = await loginAs('2505060012', '123456');
+  const romanMonths = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
+  const now = new Date();
+  const romanNow = romanMonths[now.getMonth()];
+  const yearNow = now.getFullYear();
+
+  // 1. Rayfal membuat surat atas nama Rayfal
+  const rayfalDoc = await apiRequest('/api/v1/documents', {
+    method: 'POST',
+    token: rayfal.token,
+    body: {
+      client_ref: crypto.randomUUID(),
+      regNumber: `915/E/PH/HIMATIF/UNTIDAR/${romanNow}/${yearNow}`,
+      title: 'Surat Permohonan Izin Seminar Rayfal 2027',
+      type: 'Permohonan Izin Kegiatan',
+      eventName: 'Seminar Mahasiswa FT Rayfal',
+      destination: 'Yth. Dekan Fakultas Teknik di Universitas Tidar',
+      location: 'Auditorium Gedung FT 01 Lantai 3',
+      borrowedItems: 'Auditorium Gedung FT 01 dan fasilitas audio',
+      eventDate: testDate,
+      eventTime: '08.00 - 11.00 WIB',
+      secretaryName: 'Rayfal Sekretaris Panitia',
+      secretaryNim: rayfalNpm,
+      submitterName: 'Emannuel Henji Pratama Putra',
+      submitterNim: '2505060012',
+      contactPerson: '6285184709553',
+      checkConflict: false
+    }
+  });
+  assert.equal(rayfalDoc.status, 201);
+
+  // Hanif tidak bisa menghapus surat milik Rayfal -> 403
+  const hanifDeletesRayfal = await apiRequest(`/api/v1/documents/${rayfalDoc.json.data.id}`, {
+    method: 'DELETE',
+    token: hanif.token
+  });
+  assert.equal(hanifDeletesRayfal.status, 403);
+  assert.match(hanifDeletesRayfal.json.message, /Gagal Menghapus.*Rayfal/);
+
+  // 2. Ketua Pelaksana mengajukan surat yang mencantumkan Hanif sebagai Sekretaris, lalu TTD ke menunggu_ketua
+  const hanifDocViaPelaksana = await apiRequest('/api/v1/documents', {
+    method: 'POST',
+    token: pelaksana.token,
+    body: {
+      client_ref: crypto.randomUUID(),
+      regNumber: `916/E/PH/HIMATIF/UNTIDAR/${romanNow}/${yearNow}`,
+      title: 'Surat Permohonan Izin Kegiatan Hanif 2027',
+      type: 'Permohonan Izin Kegiatan',
+      eventName: 'Workshop DigitalWave Hanif',
+      destination: 'Yth. Dekan Fakultas Teknik di Universitas Tidar',
+      location: 'Auditorium Gedung FT 01 Lantai 3',
+      borrowedItems: 'Auditorium Gedung FT 01 dan sound system',
+      eventDate: testDate,
+      eventTime: '12.00 - 15.00 WIB',
+      secretaryName: 'Hanif Abdillah Alatas',
+      secretaryNim: '2420506041',
+      submitterName: 'Emannuel Henji Pratama Putra',
+      submitterNim: '2505060012',
+      contactPerson: '6285184709553',
+      checkConflict: false
+    }
+  });
+  assert.equal(hanifDocViaPelaksana.status, 201);
+
+  // Pelaksana approve -> menunggu_ketua
+  const pelApp = await apiRequest(`/api/v1/documents/${hanifDocViaPelaksana.json.data.id}/approve`, {
+    method: 'POST',
+    token: pelaksana.token,
+    body: {}
+  });
+  assert.equal(pelApp.status, 200);
+  assert.equal(pelApp.json.data.status, 'menunggu_ketua');
+
+  // Rayfal tetap ditolak menghapus surat Hanif -> 403
+  const rayfalDeletesHanif = await apiRequest(`/api/v1/documents/${hanifDocViaPelaksana.json.data.id}`, {
+    method: 'DELETE',
+    token: rayfal.token
+  });
+  assert.equal(rayfalDeletesHanif.status, 403);
+  assert.match(rayfalDeletesHanif.json.message, /Gagal Menghapus.*Hanif Abdillah Alatas/);
+
+  // Hanif BISA menghapus suratnya sendiri selama belum disahkan final (meski sudah menunggu_ketua) -> 200
+  const hanifDeletesOwn = await apiRequest(`/api/v1/documents/${hanifDocViaPelaksana.json.data.id}`, {
+    method: 'DELETE',
+    token: hanif.token
+  });
+  assert.equal(hanifDeletesOwn.status, 200);
+
+  // Rayfal bisa menghapus miliknya sendiri
+  const rayfalDeletesOwn = await apiRequest(`/api/v1/documents/${rayfalDoc.json.data.id}`, {
+    method: 'DELETE',
+    token: rayfal.token
+  });
+  assert.equal(rayfalDeletesOwn.status, 200);
+});
