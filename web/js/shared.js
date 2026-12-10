@@ -2208,13 +2208,13 @@ function guardDocumentAction(doc, action) {
   const isExpiredFinal = isDocumentExpiredClient(doc);
   const isFinalStatus = normalizedStatus === 'disetujui' || normalizedStatus === 'dicabut' || isExpiredFinal;
 
-  if (isFinalStatus && action !== 'revoke') {
+  if (isFinalStatus && !['revoke', 'delete', 'edit', 'edit:reset'].includes(action)) {
     const finalLabel = isExpiredFinal
       ? 'Kedaluwarsa'
       : (normalizedStatus === 'dicabut' ? 'Izin & QR Dicabut' : 'Telah Disahkan (QR Terbit)');
     return {
       ok: false,
-      message: `Proteksi status final: Surat berstatus "${finalLabel}" terkunci permanen dan tidak dapat diedit, diparaf ulang, dikembalikan ke draf, atau dihapus.`
+      message: `Proteksi status final: Surat berstatus "${finalLabel}" terkunci permanen dan tidak dapat diparaf ulang atau dikembalikan ke revisi.`
     };
   }
 
@@ -2361,37 +2361,108 @@ function guardDocumentAction(doc, action) {
     if (!editOwn.ok) {
       return { ok: false, message: `Akses ditolak: Surat ini dikelola oleh ${editOwn.ownerName}.` };
     }
-    if (!['revisi', 'menunggu_sekretaris', 'menunggu_pelaksana'].includes(normalizedStatus)) {
-      return { ok: false, message: 'Immutability pasca-TTD: Surat yang telah masuk peninjauan pimpinan atau sudah disahkan tidak dapat diedit.' };
-    }
     const hasAnySignature = Boolean(
       doc.secretaryApproval || doc.pelaksanaApproval || doc.ketuaApproval || doc.pembinaApproval
     );
-    if (action === 'edit' && normalizedStatus !== 'revisi' && (hasAnySignature || normalizedStatus === 'menunggu_pelaksana')) {
+    if (
+      action === 'edit' &&
+      normalizedStatus !== 'revisi' &&
+      (hasAnySignature || normalizedStatus !== 'menunggu_sekretaris')
+    ) {
       return {
         ok: false,
         requiresWorkflowReset: true,
-        message: 'Immutability pasca-TTD: Data inti dan PDF surat terkunci setelah diparaf. Konfirmasi pengulangan alur (reset seluruh TTD) untuk mengedit.'
+        message: 'Immutability pasca-TTD: Data inti dan PDF surat terkunci setelah diparaf/disahkan. Konfirmasi pengulangan alur (reset seluruh TTD) untuk mengedit.'
       };
     }
     return { ok: true, session };
   }
 
   if (action === 'delete') {
-    if (role !== 'sekretaris') {
-      return { ok: false, message: 'Akses ditolak: Hanya Sekretaris Panitia penyusun surat yang berhak menghapus berkas.' };
-    }
-    const ownCheck = checkSecretaryDeleteOwnershipClient(doc, session);
+    const ownCheck = checkDocumentCreatorOwnershipClient(doc, session);
     if (!ownCheck.ok) {
       return { ok: false, ownerName: ownCheck.ownerName, message: ownCheck.errorMessage };
-    }
-    if (['disetujui', 'dicabut'].includes(normalizedStatus) || isExpiredFinal) {
-      return { ok: false, message: 'Berkas yang telah disahkan secara final (QR Terbit) atau dicabut tidak boleh dihapus.' };
     }
     return { ok: true, session };
   }
 
   return { ok: false, message: 'Aksi dokumen tidak dikenali.' };
+}
+
+function checkDocumentCreatorOwnershipClient(doc, activeUser) {
+  if (!doc || typeof doc !== 'object') {
+    return { ok: false, ownerName: 'Tidak diketahui', tooltipMessage: 'Dokumen tidak ditemukan.', errorMessage: 'Gagal Menghapus: Dokumen tidak valid.' };
+  }
+  const userObj = activeUser || getAuthUser() || {};
+  const userRole = normalizeRoleKey(userObj.role || getCurrentRole());
+  const userSub = String(userObj.sub || userObj.id || '').trim();
+  const userNim = normalizeIdNumber(userObj.idNum || '');
+  const userName = normalizeName(userObj.name || '');
+
+  const docCreatorId = String(doc.createdById || '').trim();
+  const docOwnerId = String(doc.ownerId || '').trim();
+  const docSecNim = normalizeIdNumber(doc.secretaryNim || '');
+  const docSecName = String(doc.secretaryName || '').trim();
+  const docSecNameNorm = normalizeName(docSecName);
+  const ownerDisplay = String(doc.createdByName || '').trim() || docSecName || (docSecNim ? `Sekretaris (${docSecNim})` : 'akun lain');
+
+  if (docCreatorId) {
+    if (!userSub || docCreatorId !== userSub) {
+      return {
+        ok: false,
+        ownerName: ownerDisplay,
+        tooltipMessage: `Akses ditolak: Surat ini dibuat/dikelola oleh ${ownerDisplay}.`,
+        errorMessage: `Gagal Menghapus: Anda tidak memiliki otoritas untuk menghapus surat milik ${ownerDisplay}.`
+      };
+    }
+    return { ok: true, ownerName: userObj.name || ownerDisplay, tooltipMessage: '', errorMessage: '' };
+  }
+
+  if (docOwnerId) {
+    if (!userSub || docOwnerId !== userSub) {
+      return {
+        ok: false,
+        ownerName: ownerDisplay,
+        tooltipMessage: `Akses ditolak: Surat ini dikelola oleh ${ownerDisplay}.`,
+        errorMessage: `Gagal Menghapus: Anda tidak memiliki otoritas untuk menghapus surat milik ${ownerDisplay}.`
+      };
+    }
+    if (userRole === 'sekretaris' && docSecNim && userNim && docSecNim !== userNim) {
+      return {
+        ok: false,
+        ownerName: ownerDisplay,
+        tooltipMessage: `Akses ditolak: Surat ini dikelola oleh ${ownerDisplay}.`,
+        errorMessage: `Gagal Menghapus: Anda tidak memiliki otoritas untuk menghapus surat milik ${ownerDisplay}.`
+      };
+    }
+    return { ok: true, ownerName: userObj.name || ownerDisplay, tooltipMessage: '', errorMessage: '' };
+  }
+
+  if (userRole !== 'sekretaris') {
+    return {
+      ok: false,
+      ownerName: ownerDisplay,
+      tooltipMessage: `Akses ditolak: Surat ini dikelola oleh ${ownerDisplay}.`,
+      errorMessage: `Gagal Menghapus: Anda tidak memiliki otoritas untuk menghapus surat milik ${ownerDisplay}.`
+    };
+  }
+  if ((docSecNim && (!userNim || docSecNim !== userNim)) || (docSecNameNorm && (!userName || docSecNameNorm !== userName))) {
+    return {
+      ok: false,
+      ownerName: ownerDisplay,
+      tooltipMessage: `Akses ditolak: Surat ini dikelola oleh ${ownerDisplay}.`,
+      errorMessage: `Gagal Menghapus: Anda tidak memiliki otoritas untuk menghapus surat milik ${ownerDisplay}.`
+    };
+  }
+  if (!docSecNim && !docSecNameNorm) {
+    return {
+      ok: false,
+      ownerName: ownerDisplay,
+      tooltipMessage: `Akses ditolak: Surat ini dikelola oleh ${ownerDisplay}.`,
+      errorMessage: `Gagal Menghapus: Anda tidak memiliki otoritas untuk menghapus surat milik ${ownerDisplay}.`
+    };
+  }
+  return { ok: true, ownerName: userObj.name || ownerDisplay, tooltipMessage: '', errorMessage: '' };
 }
 
 function checkSecretaryDeleteOwnershipClient(doc, activeUser) {
@@ -2409,62 +2480,52 @@ function checkSecretaryDeleteOwnershipClient(doc, activeUser) {
   const docOwnerId = String(doc.ownerId || '').trim();
   const ownerDisplay = docSecName || (docSecNim ? `Sekretaris (${docSecNim})` : 'Sekretaris lain');
 
-  if (docSecNim) {
-    if (!userNim || docSecNim !== userNim) {
-      return {
-        ok: false,
-        ownerName: ownerDisplay,
-        tooltipMessage: `Akses ditolak: Surat ini dikelola oleh ${ownerDisplay}.`,
-        errorMessage: `Gagal Menghapus: Anda tidak memiliki otoritas untuk menghapus surat milik ${ownerDisplay}.`
-      };
-    }
+  if (docSecNim && (!userNim || docSecNim !== userNim)) {
+    return {
+      ok: false,
+      ownerName: ownerDisplay,
+      tooltipMessage: `Akses ditolak: Surat ini dikelola oleh ${ownerDisplay}.`,
+      errorMessage: `Gagal Menghapus: Anda tidak memiliki otoritas untuk menghapus surat milik ${ownerDisplay}.`
+    };
   }
-  if (docSecNameNorm) {
-    if (!userName || docSecNameNorm !== userName) {
-      return {
-        ok: false,
-        ownerName: ownerDisplay,
-        tooltipMessage: `Akses ditolak: Surat ini dikelola oleh ${ownerDisplay}.`,
-        errorMessage: `Gagal Menghapus: Anda tidak memiliki otoritas untuk menghapus surat milik ${ownerDisplay}.`
-      };
-    }
+  if (docSecNameNorm && (!userName || docSecNameNorm !== userName)) {
+    return {
+      ok: false,
+      ownerName: ownerDisplay,
+      tooltipMessage: `Akses ditolak: Surat ini dikelola oleh ${ownerDisplay}.`,
+      errorMessage: `Gagal Menghapus: Anda tidak memiliki otoritas untuk menghapus surat milik ${ownerDisplay}.`
+    };
   }
-  if (!docSecNim && !docSecNameNorm) {
-    if (!docOwnerId || !userSub || docOwnerId !== userSub) {
-      return {
-        ok: false,
-        ownerName: ownerDisplay,
-        tooltipMessage: `Akses ditolak: Surat ini dikelola oleh ${ownerDisplay}.`,
-        errorMessage: `Gagal Menghapus: Anda tidak memiliki otoritas untuk menghapus surat milik ${ownerDisplay}.`
-      };
-    }
+  if (!docSecNim && !docSecNameNorm && (!docOwnerId || !userSub || docOwnerId !== userSub)) {
+    return {
+      ok: false,
+      ownerName: ownerDisplay,
+      tooltipMessage: `Akses ditolak: Surat ini dikelola oleh ${ownerDisplay}.`,
+      errorMessage: `Gagal Menghapus: Anda tidak memiliki otoritas untuk menghapus surat milik ${ownerDisplay}.`
+    };
   }
-  return {
-    ok: true,
-    ownerName: userObj.name || ownerDisplay,
-    tooltipMessage: '',
-    errorMessage: ''
-  };
+  return { ok: true, ownerName: userObj.name || ownerDisplay, tooltipMessage: '', errorMessage: '' };
 }
 
 function canDeleteDocumentForUser(doc, activeUser) {
   if (!doc || typeof doc !== 'object') return { visible: false, enabled: false, reason: '' };
   const userObj = activeUser || getAuthUser();
-  const role = normalizeRoleKey((userObj && userObj.role) || getCurrentRole());
-  const normalizedStatus = doc.status === 'perlu_revisi' ? 'revisi' : doc.status;
-  const isFinal = ['disetujui', 'dicabut'].includes(normalizedStatus) || isDocumentExpiredClient(doc);
-  if (isFinal || role !== 'sekretaris') {
+  if (!userObj || isGuestVerifyMode()) {
     return { visible: false, enabled: false, reason: '' };
   }
-  const ownCheck = checkSecretaryDeleteOwnershipClient(doc, userObj);
+  const role = normalizeRoleKey(userObj.role || getCurrentRole());
+  const ownCheck = checkDocumentCreatorOwnershipClient(doc, userObj);
   if (!ownCheck.ok) {
-    return {
-      visible: true,
-      enabled: false,
-      isForeignOwner: true,
-      ownerName: ownCheck.ownerName,
-      reason: ownCheck.tooltipMessage
-    };
+    if (role === 'sekretaris' || role === 'ketua_pelaksana') {
+      return {
+        visible: true,
+        enabled: false,
+        isForeignOwner: true,
+        ownerName: ownCheck.ownerName,
+        reason: ownCheck.tooltipMessage
+      };
+    }
+    return { visible: false, enabled: false, reason: '' };
   }
   return {
     visible: true,
@@ -2472,6 +2533,29 @@ function canDeleteDocumentForUser(doc, activeUser) {
     isForeignOwner: false,
     ownerName: ownCheck.ownerName,
     reason: 'Hapus Berkas Surat Ini'
+  };
+}
+
+function canEditDocumentForUser(doc, activeUser) {
+  if (!doc || typeof doc !== 'object') return { visible: false, enabled: false, reason: '' };
+  const userObj = activeUser || getAuthUser();
+  if (!userObj || isGuestVerifyMode()) return { visible: false, enabled: false, reason: '' };
+  const role = normalizeRoleKey(userObj.role || getCurrentRole());
+  if (role !== 'sekretaris') return { visible: false, enabled: false, reason: '' };
+  const ownCheck = checkSecretaryDeleteOwnershipClient(doc, userObj);
+  if (!ownCheck.ok) {
+    return {
+      visible: true,
+      enabled: false,
+      ownerName: ownCheck.ownerName,
+      reason: `Akses ditolak: Surat ini dikelola oleh ${ownCheck.ownerName}.`
+    };
+  }
+  return {
+    visible: true,
+    enabled: true,
+    ownerName: ownCheck.ownerName,
+    reason: 'Edit Data Surat'
   };
 }
 

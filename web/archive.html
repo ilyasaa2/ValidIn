@@ -122,7 +122,7 @@
     </div>
   </div>
 
-  <script src="js/shared.js?v=0.5.0"></script>
+  <script src="js/shared.js?v=0.5.1"></script>
   <script>
     let activeArchiveTab = 'all';
     let __lastTabsSig = '';
@@ -296,7 +296,7 @@
       pagedRows.forEach(doc => {
         const activeUser = getAuthUser();
         const delUi = canDeleteDocumentForUser(doc, activeUser);
-        const canEditRev = doc.status === 'revisi' && role === 'sekretaris' && checkSecretaryDeleteOwnershipClient(doc, activeUser).ok;
+        const editUi = canEditDocumentForUser(doc, activeUser);
         const tr = document.createElement('tr');
         tr.innerHTML = `
           <td><span style="font-family: var(--font-mono); font-size: 0.8rem; font-weight: 700;">${escapeHtml(doc.regNumber)}</span></td>
@@ -309,11 +309,16 @@
           <td><code style="font-family: var(--font-mono); font-size: 0.74rem; background: var(--bg-subtle); padding: 3px 6px; border-radius: var(--radius-xs);">${escapeHtml((doc.qrToken || '').substring(0, 13))}...</code></td>
           <td style="text-align: right; white-space: nowrap;">
             <div style="display: inline-flex; gap: 6px; align-items: center; justify-content: flex-end;">
-              ${canEditRev ? `
+              ${editUi.visible && editUi.enabled && doc.status === 'revisi' ? `
                 <a href="review.html?id=${encodeURIComponent(doc.id)}&action=edit" class="btn btn-warning btn-sm">${ICON_SVG_EDIT} Perbaiki</a>
               ` : `
                 <a href="review.html?id=${encodeURIComponent(doc.id)}" class="btn btn-outline btn-sm">Buka</a>
               `}
+              ${editUi.visible && doc.status !== 'revisi' ? (editUi.enabled ? `
+                <a href="review.html?id=${encodeURIComponent(doc.id)}&action=edit" class="btn btn-outline btn-sm" title="Edit Data Surat" aria-label="Edit Data Surat">${ICON_SVG_EDIT}</a>
+              ` : `
+                <button type="button" class="btn btn-outline btn-sm" disabled style="opacity: 0.42; cursor: not-allowed;" title="${escapeHtml(editUi.reason)}" aria-label="${escapeHtml(editUi.reason)}">${ICON_SVG_EDIT}</button>
+              `) : ''}
               ${doc.status === 'disetujui' ? `<a href="verify.html?token=${encodeURIComponent(doc.qrToken || '')}" class="btn btn-outline btn-sm">Cek QR</a>` : ''}
               ${delUi.visible ? (delUi.enabled ? `
                 <button type="button" class="btn btn-outline btn-sm js-delete-doc btn-delete-inline" data-doc-id="${escapeHtml(doc.id)}" data-doc-reg="${escapeHtml(doc.regNumber)}" title="Hapus Berkas Surat Ini" aria-label="Hapus Berkas Surat Ini">

@@ -91,7 +91,8 @@ class _ReviewScreenState extends State<ReviewScreen> {
     final status = _doc.status == 'perlu_revisi' ? 'revisi' : _doc.status;
     final isExpired =
         ScheduleValidator.isDocumentExpired(_doc.status, _doc.eventDate);
-    if (status == 'disetujui' || status == 'dicabut' || isExpired) {
+    if ((status == 'disetujui' || status == 'dicabut' || isExpired) &&
+        !['delete', 'edit', 'edit:reset', 'revoke'].contains(action)) {
       return 'Proteksi status final: Surat berstatus ${isExpired ? "Kedaluwarsa" : (status == "dicabut" ? "Dicabut" : "Telah Disahkan")} terkunci permanen.';
     }
 
@@ -236,24 +237,17 @@ class _ReviewScreenState extends State<ReviewScreen> {
         if (!editIdCheck.ok) {
           return editIdCheck.message;
         }
-        if (!['revisi', 'menunggu_sekretaris', 'menunggu_pelaksana']
-            .contains(status)) {
-          return 'Immutability pasca-TTD: Surat yang sudah masuk peninjauan pimpinan atau disahkan tidak dapat diubah.';
-        }
         final hasAnySignature = _doc.secretaryApproval != null ||
             _doc.pelaksanaApproval != null ||
             _doc.ketuaApproval != null ||
             _doc.pembinaApproval != null;
         if (action == 'edit' &&
             status != 'revisi' &&
-            (hasAnySignature || status == 'menunggu_pelaksana')) {
-          return 'Immutability pasca-TTD: Surat sudah diparaf sehingga terkunci. Ulangi alur (reset TTD) jika ingin mengubah isinya.';
+            (hasAnySignature || status != 'menunggu_sekretaris')) {
+          return 'Immutability pasca-TTD: Surat sudah diparaf/disahkan sehingga terkunci. Ulangi alur (reset TTD) jika ingin mengubah isinya.';
         }
         return null;
       case 'delete':
-        if (role != 'sekretaris') {
-          return 'Akses ditolak: Hanya Sekretaris Panitia penyusun surat yang berhak menghapus berkas draf.';
-        }
         final docSecNim =
             IdentityValidator.normalizeIdNumber(_doc.secretaryNim);
         final docSecName =
@@ -262,14 +256,12 @@ class _ReviewScreenState extends State<ReviewScreen> {
         final activeName = IdentityValidator.normalizeName(user.name);
         final ownerDisplay = _doc.secretaryName.trim().isNotEmpty
             ? _doc.secretaryName.trim()
-            : 'Sekretaris lain';
-        if ((docSecNim.isEmpty && docSecName.isEmpty) ||
+            : 'akun lain';
+        if (role != 'sekretaris' ||
+            (docSecNim.isEmpty && docSecName.isEmpty) ||
             (docSecNim.isNotEmpty && docSecNim != activeNim) ||
             (docSecName.isNotEmpty && docSecName != activeName)) {
           return 'Gagal Menghapus: Anda tidak memiliki otoritas untuk menghapus surat milik $ownerDisplay.';
-        }
-        if (['disetujui', 'dicabut'].contains(status) || isExpired) {
-          return 'Berkas yang telah disahkan secara final (QR Terbit) atau dicabut tidak boleh dihapus.';
         }
         return null;
       default:
@@ -469,7 +461,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
         _doc.ketuaApproval != null ||
         _doc.pembinaApproval != null;
     final needsReset = normalizedStatus != 'revisi' &&
-        (hasPriorSig || normalizedStatus == 'menunggu_pelaksana');
+        (hasPriorSig || normalizedStatus != 'menunggu_sekretaris');
 
     final guardErr = _guardStageAction(needsReset ? 'edit:reset' : 'edit');
     if (guardErr != null) {
@@ -1617,15 +1609,12 @@ class _ActionPanel extends StatelessWidget {
     final activeName = IdentityValidator.normalizeName(activeUser?.name ?? '');
     final docSecNim = IdentityValidator.normalizeIdNumber(doc.secretaryNim);
     final docSecName = IdentityValidator.normalizeName(doc.secretaryName);
-    final isNotFinal =
-        !ScheduleValidator.isDocumentExpired(doc.status, doc.eventDate) &&
-            !['disetujui', 'dicabut'].contains(doc.status);
     final ownsAsSecretary = role == 'sekretaris' &&
         (docSecNim.isNotEmpty || docSecName.isNotEmpty) &&
         (docSecNim.isEmpty || (activeNim.isNotEmpty && activeNim == docSecNim)) &&
         (docSecName.isEmpty ||
             (activeName.isNotEmpty && activeName == docSecName));
-    final showDeleteSection = isNotFinal && role == 'sekretaris';
+    final showSecretaryManageSection = role == 'sekretaris';
     final foreignOwnerName = doc.secretaryName.trim().isNotEmpty
         ? doc.secretaryName.trim()
         : 'Sekretaris lain';
@@ -1643,9 +1632,27 @@ class _ActionPanel extends StatelessWidget {
                     color: AppTheme.navy900)),
             const SizedBox(height: 12),
             _buildActions(context),
-            if (showDeleteSection) ...[
+            if (showSecretaryManageSection) ...[
               const Divider(height: 24),
-              if (ownsAsSecretary)
+              if (ownsAsSecretary) ...[
+                if (!doc.isRevision) ...[
+                  SizedBox(
+                    width: double.infinity,
+                    height: 44,
+                    child: OutlinedButton.icon(
+                      onPressed: onEditRevision,
+                      icon: const Icon(Icons.edit_outlined, size: 16),
+                      label: Text(
+                        doc.status == 'menunggu_sekretaris'
+                            ? 'Edit Data Surat'
+                            : 'Edit Data & Reset TTD',
+                        style: const TextStyle(
+                            fontSize: 12, fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                ],
                 SizedBox(
                   width: double.infinity,
                   height: 44,
@@ -1664,8 +1671,8 @@ class _ActionPanel extends StatelessWidget {
                           borderRadius: BorderRadius.circular(6)),
                     ),
                   ),
-                )
-              else
+                ),
+              ] else
                 Tooltip(
                   message:
                       'Akses ditolak: Surat ini dikelola oleh $foreignOwnerName.',

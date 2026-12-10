@@ -502,7 +502,7 @@
   <footer class="site-footer" id="siteFooter"></footer>
 
   <script src="js/qrcode.js?v=0.4.6"></script>
-  <script src="js/shared.js?v=0.5.0"></script>
+  <script src="js/shared.js?v=0.5.1"></script>
   <script>
     let activeDoc = null;
     let currentReviewDocId = '';
@@ -877,10 +877,12 @@
       const topDeleteBtn = document.getElementById('btnDeleteDoc');
       const isExpiredDoc = isDocumentExpiredClient(doc);
       const activeUserObj = getAuthUser();
-      const ownsDocAsSecretary = role === 'sekretaris' && checkSecretaryDeleteOwnershipClient(doc, activeUserObj).ok;
-      const canEditStatus = !isExpiredDoc && (doc.status === 'revisi' || doc.status === 'menunggu_sekretaris' || doc.status === 'menunggu_pelaksana');
-      const canSecEdit = ownsDocAsSecretary && canEditStatus;
+      const editUi = canEditDocumentForUser(doc, activeUserObj);
+      const canSecEdit = editUi.visible && editUi.enabled;
       const delUi = canDeleteDocumentForUser(doc, activeUserObj);
+      const hasAnySigUi = Boolean(
+        doc.secretaryApproval || doc.pelaksanaApproval || doc.ketuaApproval || doc.pembinaApproval
+      );
 
       if (topDeleteBtn) {
         if (!delUi.visible) {
@@ -895,18 +897,25 @@
       }
       if (calloutEditBtn) calloutEditBtn.style.display = canSecEdit ? 'inline-flex' : 'none';
       if (topEditBtn) {
-        topEditBtn.textContent = doc.status === 'menunggu_pelaksana'
-          ? 'Edit & Reset TTD'
-          : 'Edit Data Surat';
+        if (!editUi.visible) {
+          topEditBtn.style.display = 'none';
+        } else {
+          topEditBtn.style.display = 'inline-flex';
+          topEditBtn.disabled = !editUi.enabled;
+          topEditBtn.style.opacity = editUi.enabled ? '' : '0.45';
+          topEditBtn.style.cursor = editUi.enabled ? 'pointer' : 'not-allowed';
+          topEditBtn.title = editUi.reason || 'Edit Data Surat';
+          topEditBtn.textContent = (doc.status !== 'revisi' && (hasAnySigUi || doc.status !== 'menunggu_sekretaris'))
+            ? 'Edit & Reset TTD'
+            : 'Edit Data Surat';
+        }
       }
 
       if (doc.status === 'revisi') {
         if (revCallout) revCallout.style.display = 'block';
         if (revText) revText.textContent = doc.revisionNotes || 'Harap perbaiki rincian ruangan kelas dan jadwal pelaksanaan kegiatan.';
-        if (topEditBtn) topEditBtn.style.display = canSecEdit ? 'inline-flex' : 'none';
       } else {
         if (revCallout) revCallout.style.display = 'none';
-        if (topEditBtn) topEditBtn.style.display = canSecEdit ? 'inline-flex' : 'none';
       }
 
       const secSeal = resolveVerifiedApprovalRenderClient(doc, 'sekretaris');
@@ -1910,10 +1919,10 @@
       const hasPriorSig = Boolean(
         activeDoc && (activeDoc.secretaryApproval || activeDoc.pelaksanaApproval || activeDoc.ketuaApproval || activeDoc.pembinaApproval)
       );
-      if (activeDoc && normalizedCur !== 'revisi' && (hasPriorSig || normalizedCur === 'menunggu_pelaksana')) {
+      if (activeDoc && normalizedCur !== 'revisi' && (hasPriorSig || normalizedCur !== 'menunggu_sekretaris')) {
         if (!requireDocActionGuard('edit:reset')) return;
         const confirmedReset = confirm(
-          'Immutability Pasca-TTD:\n\nSurat ini sudah diparaf sehingga data inti dan berkas terkunci. Mengedit surat akan MERESET seluruh paraf/TTD dan mengulang alur dari awal (Menunggu Paraf Sekretaris).\n\nLanjutkan?'
+          'Immutability Pasca-TTD:\n\nSurat ini sudah memiliki paraf/TTD/QR sehingga data inti terkunci. Mengedit surat akan MERESET seluruh paraf/TTD/QR dan mengulang alur dari awal (Menunggu Paraf Sekretaris).\n\nLanjutkan?'
         );
         if (!confirmedReset) return;
         __pendingResetWorkflow = true;
@@ -2181,6 +2190,11 @@
           activeDoc.ketuaApproval = null;
           activeDoc.pembinaApproval = null;
           activeDoc.dispositionNote = '';
+          activeDoc.revokedReason = '';
+          activeDoc.revokedBy = '';
+          activeDoc.revokedRole = '';
+          activeDoc.revokedAt = '';
+          activeDoc.revokedAtIso = null;
           activeDoc.hashSha256 = '';
         } else if (wasRevision) {
           if (!activeDoc.revisionHistory) activeDoc.revisionHistory = [];

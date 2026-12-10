@@ -108,7 +108,7 @@
     </div>
   </div>
 
-  <script src="js/shared.js?v=0.5.0"></script>
+  <script src="js/shared.js?v=0.5.1"></script>
   <script>
     let activeFilterStatus = 'all';
     const DASHBOARD_PAGE_SIZE = 20;
@@ -378,6 +378,7 @@
 
         const activeUser = getAuthUser();
         const delUi = canDeleteDocumentForUser(doc, activeUser);
+        const editUi = canEditDocumentForUser(doc, activeUser);
 
         const tr = document.createElement('tr');
         if (isNeedsMyAction) {
@@ -401,6 +402,15 @@
           <td style="text-align: right; white-space: nowrap;">
             <div style="display: inline-flex; gap: 6px; align-items: center; justify-content: flex-end;">
               ${actionBtnMarkup}
+              ${editUi.visible ? (editUi.enabled ? `
+                <a href="review.html?id=${encodeURIComponent(doc.id)}&action=edit" class="btn btn-outline btn-sm" title="${doc.status === 'revisi' || doc.status === 'menunggu_sekretaris' ? 'Edit Data Surat' : 'Edit Data & Reset TTD'}" aria-label="Edit Data Surat">
+                  ${ICON_SVG_EDIT}
+                </a>
+              ` : `
+                <button type="button" class="btn btn-outline btn-sm" disabled style="opacity: 0.42; cursor: not-allowed;" title="${escapeHtml(editUi.reason)}" aria-label="${escapeHtml(editUi.reason)}">
+                  ${ICON_SVG_EDIT}
+                </button>
+              `) : ''}
               ${delUi.visible ? (delUi.enabled ? `
                 <button type="button" class="btn btn-outline btn-sm js-delete-doc btn-delete-inline" data-doc-id="${escapeHtml(doc.id)}" data-doc-reg="${escapeHtml(doc.regNumber)}" title="Hapus Berkas Surat Ini" aria-label="Hapus Berkas Surat Ini">
                   ${ICON_SVG_TRASH}

@@ -901,7 +901,7 @@ test('22. Role-to-Person Binding, Gelar Akademik, & Struktur Digit NIP/NPM (422)
   assert.match(badNpmChar.json.errors.submitterName[0], /tidak boleh mengandung huruf/);
 });
 
-test('23. Otorisasi Hapus Multi-Sekretaris: Hanif vs Rayfal & status belum disahkan final', async () => {
+test('23. Otorisasi Hapus Pembuat Surat (termasuk sudah disahkan) & Edit-Reset Sekretaris: Hanif vs Rayfal', async () => {
   const admin = await loginAs('ADMIN01', '123456');
   const rayfalNpm = `2477${String(Date.now()).slice(-6)}`;
   const regRayfal = await apiRequest('/api/v1/admin/users', {
@@ -919,6 +919,7 @@ test('23. Otorisasi Hapus Multi-Sekretaris: Hanif vs Rayfal & status belum disah
   const hanif = await loginAs('2420506041', '123456');
   const rayfal = await loginAs(rayfalNpm, 'password123');
   const pelaksana = await loginAs('2505060012', '123456');
+  const wadek = await loginAs('197510302021211005', '197510');
   const romanMonths = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
   const now = new Date();
   const romanNow = romanMonths[now.getMonth()];
@@ -957,10 +958,10 @@ test('23. Otorisasi Hapus Multi-Sekretaris: Hanif vs Rayfal & status belum disah
   assert.equal(hanifDeletesRayfal.status, 403);
   assert.match(hanifDeletesRayfal.json.message, /Gagal Menghapus.*Rayfal/);
 
-  // 2. Ketua Pelaksana mengajukan surat yang mencantumkan Hanif sebagai Sekretaris, lalu TTD ke menunggu_ketua
-  const hanifDocViaPelaksana = await apiRequest('/api/v1/documents', {
+  // 2. Hanif membuat surat & disahkan penuh sampai disetujui (QR terbit)
+  const hanifDoc = await apiRequest('/api/v1/documents', {
     method: 'POST',
-    token: pelaksana.token,
+    token: hanif.token,
     body: {
       client_ref: crypto.randomUUID(),
       regNumber: `916/E/PH/HIMATIF/UNTIDAR/${romanNow}/${yearNow}`,
@@ -977,36 +978,56 @@ test('23. Otorisasi Hapus Multi-Sekretaris: Hanif vs Rayfal & status belum disah
       submitterName: 'Emannuel Henji Pratama Putra',
       submitterNim: '2505060012',
       contactPerson: '6285184709553',
+      requiresKetua: false,
+      requiresPembina: true,
       checkConflict: false
     }
   });
-  assert.equal(hanifDocViaPelaksana.status, 201);
+  assert.equal(hanifDoc.status, 201);
 
-  // Pelaksana approve -> menunggu_ketua
-  const pelApp = await apiRequest(`/api/v1/documents/${hanifDocViaPelaksana.json.data.id}/approve`, {
+  const pelApp = await apiRequest(`/api/v1/documents/${hanifDoc.json.data.id}/approve`, {
     method: 'POST',
     token: pelaksana.token,
     body: {}
   });
   assert.equal(pelApp.status, 200);
-  assert.equal(pelApp.json.data.status, 'menunggu_ketua');
+  const wadekApp = await apiRequest(`/api/v1/documents/${hanifDoc.json.data.id}/approve`, {
+    method: 'POST',
+    token: wadek.token,
+    body: { dispositionNote: 'ACC Uji Edit/Hapus' }
+  });
+  assert.equal(wadekApp.status, 200);
+  assert.equal(wadekApp.json.data.status, 'disetujui');
+
+  // Sekretaris pemilik BISA edit dengan resetWorkflow=true -> mereset ke menunggu_sekretaris
+  const hanifEditReset = await apiRequest(`/api/v1/documents/${hanifDoc.json.data.id}`, {
+    method: 'PUT',
+    token: hanif.token,
+    body: {
+      title: 'Surat Permohonan Izin Kegiatan Hanif Revisi 2027',
+      resetWorkflow: true
+    }
+  });
+  assert.equal(hanifEditReset.status, 200);
+  assert.equal(hanifEditReset.json.data.status, 'menunggu_sekretaris');
+  assert.equal(hanifEditReset.json.data.pembinaApproval, null);
 
   // Rayfal tetap ditolak menghapus surat Hanif -> 403
-  const rayfalDeletesHanif = await apiRequest(`/api/v1/documents/${hanifDocViaPelaksana.json.data.id}`, {
+  const rayfalDeletesHanif = await apiRequest(`/api/v1/documents/${hanifDoc.json.data.id}`, {
     method: 'DELETE',
     token: rayfal.token
   });
   assert.equal(rayfalDeletesHanif.status, 403);
   assert.match(rayfalDeletesHanif.json.message, /Gagal Menghapus.*Hanif Abdillah Alatas/);
 
-  // Hanif BISA menghapus suratnya sendiri selama belum disahkan final (meski sudah menunggu_ketua) -> 200
-  const hanifDeletesOwn = await apiRequest(`/api/v1/documents/${hanifDocViaPelaksana.json.data.id}`, {
+  // Hanif sebagai pembuat BISA menghapus surat miliknya sendiri -> 200
+  const hanifDeletesOwn = await apiRequest(`/api/v1/documents/${hanifDoc.json.data.id}`, {
     method: 'DELETE',
     token: hanif.token
   });
   assert.equal(hanifDeletesOwn.status, 200);
 
-  // Rayfal bisa menghapus miliknya sendiri
+  // Rayfal bisa menghapus surat buatannya sendiri -> 200
   const rayfalDeletesOwn = await apiRequest(`/api/v1/documents/${rayfalDoc.json.data.id}`, {
     method: 'DELETE',
     token: rayfal.token
