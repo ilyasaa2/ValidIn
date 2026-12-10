@@ -4,6 +4,8 @@
 .studio-split-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
+  flex: 1;
+  min-height: 0;
   height: calc(100vh - 57px);
   height: calc(100dvh - 57px);
   overflow: hidden;
@@ -90,6 +92,8 @@
 /* Review Workspace (Canvas + Docked Right Inspector) */
 .review-workspace {
   display: flex;
+  flex: 1;
+  min-height: 0;
   height: calc(100vh - 57px);
   height: calc(100dvh - 57px);
   overflow: hidden;
