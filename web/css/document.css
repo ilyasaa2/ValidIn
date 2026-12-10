@@ -20,8 +20,9 @@
 .studio-preview-pane {
   display: block;
   overflow-y: auto;
+  overflow-x: auto;
   background-color: #f3f4f6;
-  padding: 24px 24px 48px;
+  padding: 20px 24px 48px;
   min-width: 0;
 }
 
@@ -29,8 +30,42 @@
   min-height: auto;
   height: auto;
   margin: 0 auto;
-  padding: 36px 40px;
-  font-size: 0.84rem;
+  padding: 38px 42px;
+  font-size: 0.85rem;
+}
+
+.doc-canvas-pane {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  background-color: #f3f4f6;
+  overflow-y: auto;
+  overflow-x: auto;
+  padding: 20px 24px 48px;
+}
+
+@media (min-width: 1081px) {
+  .studio-preview-pane .official-paper {
+    width: 740px;
+    max-width: none;
+    zoom: 0.72;
+  }
+
+  .doc-canvas-pane .official-paper {
+    width: 740px;
+    max-width: none;
+    zoom: 0.88;
+  }
+}
+
+@media (min-width: 1081px) and (max-width: 1360px) {
+  .studio-preview-pane .official-paper {
+    zoom: 0.62;
+  }
+
+  .doc-canvas-pane .official-paper {
+    zoom: 0.78;
+  }
 }
 
 @media (max-width: 1080px) {
@@ -59,15 +94,6 @@
   height: calc(100dvh - 57px);
   overflow: hidden;
   background-color: var(--bg-surface);
-}
-
-.doc-canvas-pane {
-  display: block;
-  flex: 1;
-  min-width: 0;
-  background-color: #f3f4f6;
-  overflow-y: auto;
-  padding: 20px 24px 48px;
 }
 
 .canvas-toolbar {
@@ -134,35 +160,12 @@
   }
 }
 
-.review-grid {
-  display: grid;
-  grid-template-columns: 1fr 390px;
-  gap: 28px;
-  align-items: start;
-}
-
-@media (max-width: 1040px) {
-  .review-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
 /* Standalone Public Verification Pass */
 .verify-pass-wrap {
   max-width: 720px;
   width: 100%;
   margin: 0 auto;
   padding: 28px 18px 56px;
-}
-
-.verify-pass-card {
-  max-width: 680px;
-  margin: 0 auto;
-  background-color: var(--bg-surface);
-  border: 1px solid var(--border-light);
-  border-top: 3px solid var(--seal-green);
-  border-radius: var(--radius-md);
-  overflow: hidden;
 }
 
 .verify-kv-grid {
@@ -200,18 +203,7 @@
   }
 }
 
-/* Desk backdrop framing the paper sheet cleanly */
-.desk-viewport {
-  background-color: #f3f4f6;
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-md);
-  padding: 24px 16px;
-  min-height: 680px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-
+/* Document Toolbar & Official Document Paper */
 .desk-controls {
   width: 100%;
   max-width: 740px;
@@ -514,18 +506,8 @@
 }
 
 /* =========================================================
-   SIDE PANEL & AUDIT TRAIL TIMELINE (RESTORED & ENHANCED)
+   AUDIT TRAIL TIMELINE
    ========================================================= */
-.side-panel {
-  background-color: var(--bg-surface);
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-md);
-  padding: 24px;
-  box-shadow: var(--shadow-card);
-  position: sticky;
-  top: 90px;
-}
-
 .panel-section-title {
   font-size: 0.8rem;
   font-weight: 800;
@@ -712,19 +694,7 @@
   color: var(--text-secondary);
 }
 
-.certificate-body {
-  padding: 28px 32px;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 20px 28px;
-  background-color: #ffffff;
-}
-
 @media (max-width: 680px) {
-  .desk-viewport {
-    padding: 16px 10px;
-  }
-
   .official-paper {
     padding: 24px 18px;
     min-height: auto;
@@ -778,53 +748,12 @@
     align-items: flex-start;
   }
 
-  .side-panel {
-    position: static;
-    padding: 18px 16px;
-  }
-
-  .certificate-body {
-    grid-template-columns: 1fr !important;
-    padding: 20px 18px !important;
-  }
-
   .certificate-footer {
     padding: 16px 18px !important;
     flex-direction: column;
     align-items: stretch;
     gap: 10px;
   }
-}
-
-.cert-field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.cert-field.full {
-  grid-column: 1 / -1;
-}
-
-.cert-label {
-  font-size: 0.74rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--text-tertiary);
-}
-
-.cert-value {
-  font-size: 0.94rem;
-  font-weight: 600;
-  color: var(--text-primary);
-  line-height: 1.45;
-}
-
-.cert-value.mono {
-  font-family: var(--font-mono);
-  font-size: 0.84rem;
-  word-break: break-all;
 }
 
 .certificate-footer {
@@ -862,15 +791,10 @@
   .sidebar-backdrop,
   .workspace-topbar,
   .public-topbar,
-  .site-header,
   .site-footer,
-  .gov-ribbon,
-  .breadcrumbs,
   .desk-controls,
   .canvas-toolbar,
   .inspector-dock,
-  .side-panel,
-  .page-header-row,
   .btn,
   .verify-no-print,
   #toastContainer,
@@ -914,19 +838,12 @@
     margin: 0 !important;
   }
 
-  .review-grid {
-    display: block !important;
-  }
-
-  .desk-viewport {
-    background: transparent !important;
-    padding: 0 !important;
-    box-shadow: none !important;
-  }
-
   .official-paper {
+    width: 100% !important;
     max-width: 100% !important;
     min-height: 0 !important;
+    zoom: 1 !important;
+    transform: none !important;
     box-shadow: none !important;
     border: none !important;
     padding: 0 !important;

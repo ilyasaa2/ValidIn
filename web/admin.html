@@ -224,6 +224,16 @@
       document.getElementById('adminWorkspace').style.display = 'grid';
       updateIdPlaceholder();
       loadUsersList();
+
+      window.addEventListener('validin:role-changed', () => {
+        const currentAuth = getAuthUser();
+        const isAdmin = Boolean(currentAuth && currentAuth.role === 'admin');
+        const gateEl = document.getElementById('nonAdminGate');
+        const wsEl = document.getElementById('adminWorkspace');
+        if (gateEl) gateEl.style.display = isAdmin ? 'none' : 'block';
+        if (wsEl) wsEl.style.display = isAdmin ? 'grid' : 'none';
+        if (isAdmin) loadUsersList();
+      });
     });
 
     function updateIdPlaceholder() {

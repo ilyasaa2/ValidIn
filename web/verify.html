@@ -368,28 +368,35 @@
         });
       }
 
-      document.getElementById('btnCheckToken').addEventListener('click', () => {
-        verifyToken(searchInput.value.trim(), { syncUrl: true });
-      });
-
-      searchInput.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') {
-          e.preventDefault();
+      const btnCheck = document.getElementById('btnCheckToken');
+      if (btnCheck && searchInput) {
+        btnCheck.addEventListener('click', () => {
           verifyToken(searchInput.value.trim(), { syncUrl: true });
-        }
-      });
+        });
+      }
+
+      if (searchInput) {
+        searchInput.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            verifyToken(searchInput.value.trim(), { syncUrl: true });
+          }
+        });
+      }
     });
 
     window.addEventListener('popstate', () => {
       const t = (new URLSearchParams(window.location.search).get('token') || '').trim();
-      document.getElementById('tokenSearchInput').value = t;
+      const el = document.getElementById('tokenSearchInput');
+      if (el) el.value = t;
       if (t) verifyToken(t, { syncUrl: false });
     });
 
     window.addEventListener('pageshow', (e) => {
       if (e.persisted) {
         renderHeader('verify');
-        const t = (new URLSearchParams(window.location.search).get('token') || document.getElementById('tokenSearchInput').value || '').trim();
+        const el = document.getElementById('tokenSearchInput');
+        const t = (new URLSearchParams(window.location.search).get('token') || (el && el.value) || '').trim();
         if (t) verifyToken(t, { syncUrl: false });
       }
     });
@@ -526,8 +533,9 @@
             }
           }
         } else {
-          // Offline fallback only when server is truly unreachable
-          isOfflineFallback = true;
+          // Only mark offline fallback when browser is truly offline or backend dropped after active connection
+          const isBrowserOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+          isOfflineFallback = isBrowserOffline || (typeof hasReachedApiOnce !== 'undefined' && hasReachedApiOnce === true);
           doc = findLocalMatch(getDocs());
         }
       } finally {

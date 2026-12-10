@@ -114,6 +114,7 @@
     const DASHBOARD_PAGE_SIZE = 20;
     let dashboardPage = 1;
     let __lastMetricsSig = '';
+    let __lastTableSig = '';
 
     document.addEventListener('DOMContentLoaded', () => {
       renderHeader('dashboard');
@@ -124,29 +125,38 @@
         loadDashboardData();
       });
       enableFocusApiSync(() => loadDashboardData());
-      syncDocsFromApi(() => loadDashboardData()).then((ok) => {
-        if (ok === false) {
-          showToast('Gagal menyinkronkan data terbaru dari server. Menampilkan data cache lokal.', 'warning');
-        }
+      syncDocsFromApi(() => loadDashboardData());
+
+      window.addEventListener('validin:role-changed', () => {
+        __lastMetricsSig = '';
+        __lastTableSig = '';
+        dashboardPage = 1;
+        applyRolePerspective();
+        loadDashboardData();
       });
 
-      let searchTimeout;
-      document.getElementById('searchInput').addEventListener('input', () => {
-        clearTimeout(searchTimeout);
-        searchTimeout = setTimeout(() => {
+      const searchEl = document.getElementById('searchInput');
+      if (searchEl) {
+        searchEl.addEventListener('input', debounce(() => {
           dashboardPage = 1;
           loadDashboardData();
-        }, 180);
-      });
-      document.getElementById('typeFilter').addEventListener('change', () => {
-        dashboardPage = 1;
-        loadDashboardData();
-      });
-      document.getElementById('statusFilter').addEventListener('change', (e) => {
-        activeFilterStatus = e.target.value;
-        dashboardPage = 1;
-        loadDashboardData();
-      });
+        }, 180));
+      }
+      const typeEl = document.getElementById('typeFilter');
+      if (typeEl) {
+        typeEl.addEventListener('change', () => {
+          dashboardPage = 1;
+          loadDashboardData();
+        });
+      }
+      const statusEl = document.getElementById('statusFilter');
+      if (statusEl) {
+        statusEl.addEventListener('change', (e) => {
+          activeFilterStatus = e.target.value;
+          dashboardPage = 1;
+          loadDashboardData();
+        });
+      }
     });
 
     window.addEventListener('pageshow', (e) => {
@@ -155,30 +165,45 @@
         applyRolePerspective();
         loadDashboardData();
         syncDocsFromApi(() => loadDashboardData());
+
+      window.addEventListener('validin:role-changed', () => {
+        __lastMetricsSig = '';
+        __lastTableSig = '';
+        dashboardPage = 1;
+        applyRolePerspective();
+        loadDashboardData();
+      });
       }
     });
 
     function applyRolePerspective() {
       const role = getCurrentRole();
       const profile = getUserProfileByRole(role);
-
-      document.getElementById('breadRoleTitle').textContent = profile.roleLabel;
-      document.getElementById('bannerOfficerSubtitle').textContent = `${profile.roleLabel} · ${profile.dept}`;
-      document.getElementById('bannerOfficerName').textContent = `${profile.name} (${profile.idNum})`;
-      document.getElementById('bannerOfficerDuty').textContent = profile.dutyDesc;
+      const setTxt = (id, v) => {
+        const el = document.getElementById(id);
+        if (el && el.textContent !== v) el.textContent = v;
+      };
+      setTxt('breadRoleTitle', profile.roleLabel);
+      setTxt('bannerOfficerSubtitle', `${profile.roleLabel} · ${profile.dept}`);
+      setTxt('bannerOfficerName', `${profile.name} (${profile.idNum})`);
+      setTxt('bannerOfficerDuty', profile.dutyDesc);
     }
 
     function setStatusFilter(statusVal) {
       activeFilterStatus = statusVal;
       dashboardPage = 1;
-      document.getElementById('statusFilter').value = statusVal;
+      const statusEl = document.getElementById('statusFilter');
+      if (statusEl) statusEl.value = statusVal;
       loadDashboardData();
     }
 
     function resetFilters() {
-      document.getElementById('searchInput').value = '';
-      document.getElementById('typeFilter').value = 'all';
-      document.getElementById('statusFilter').value = 'all';
+      const searchEl = document.getElementById('searchInput');
+      const typeEl = document.getElementById('typeFilter');
+      const statusEl = document.getElementById('statusFilter');
+      if (searchEl) searchEl.value = '';
+      if (typeEl) typeEl.value = 'all';
+      if (statusEl) statusEl.value = 'all';
       activeFilterStatus = 'all';
       dashboardPage = 1;
       loadDashboardData();
@@ -261,8 +286,10 @@
       }
 
       // Filter Data
-      const q = document.getElementById('searchInput').value.trim().toLowerCase();
-      const type = document.getElementById('typeFilter').value;
+      const searchEl = document.getElementById('searchInput');
+      const typeEl = document.getElementById('typeFilter');
+      const q = (searchEl ? searchEl.value : '').trim().toLowerCase();
+      const type = typeEl ? typeEl.value : 'all';
       const status = activeFilterStatus;
       const str = (v) => String(v ?? '').toLowerCase();
 
@@ -286,6 +313,19 @@
       });
 
       const tbody = document.getElementById('documentsTableBody');
+      if (!tbody) return;
+
+      const rowsSig = filtered
+        .map(d => `${d.id}:${d.status}:${d.title}:${d.regNumber}:${d.revisionNotes || ''}:${isDocumentExpiredClient(d) ? 1 : 0}`)
+        .join(';');
+      const tableSig = `${role}|${q}|${type}|${status}|${dashboardPage}|${rowsSig}`;
+      if (tableSig === __lastTableSig) {
+        if (typeof refreshSidebarBadgeCount === 'function') refreshSidebarBadgeCount(docs);
+        return;
+      }
+      __lastTableSig = tableSig;
+      if (typeof refreshSidebarBadgeCount === 'function') refreshSidebarBadgeCount(docs);
+
       tbody.innerHTML = '';
 
       if (filtered.length === 0) {

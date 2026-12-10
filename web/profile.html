@@ -245,6 +245,10 @@
       renderHeader('profile');
       renderFooter();
       loadProfileData(getCurrentRole());
+
+      window.addEventListener('validin:role-changed', () => {
+        loadProfileData(getCurrentRole());
+      });
     });
 
     async function syncProfileFromServer() {
