@@ -95,6 +95,35 @@ class _ReviewScreenState extends State<ReviewScreen> {
       return 'Proteksi status final: Surat berstatus ${isExpired ? "Kedaluwarsa" : (status == "dicabut" ? "Dicabut" : "Telah Disahkan")} terkunci permanen.';
     }
 
+    String? validateApproveContent() {
+      final regCheck = ScheduleValidator.validateOfficialRegNumber(
+        _doc.regNumber,
+        letterDate: _doc.createdAt,
+      );
+      if (!regCheck.ok) {
+        return 'Validasi Surat Ditolak sebelum TTD: ${regCheck.message}';
+      }
+      final scheduleGuard = ScheduleValidator.validateEventSchedule(
+        _doc.eventDate,
+        _doc.eventTime,
+        letterDate: _doc.createdAt,
+      );
+      if (!scheduleGuard.ok) {
+        return 'Validasi Jadwal Ditolak sebelum TTD: ${scheduleGuard.message} Harap edit atau kembalikan surat untuk revisi.';
+      }
+      final formalGuard = ScheduleValidator.validateFormalLetterFields(
+        title: _doc.title,
+        eventName: _doc.eventName,
+        destination: _doc.destination,
+        location: _doc.location,
+        borrowedItems: _doc.borrowedItems,
+      );
+      if (!formalGuard.ok) {
+        return 'Validasi Konten Resmi Ditolak sebelum TTD: ${formalGuard.message} Harap edit atau kembalikan surat untuk revisi.';
+      }
+      return null;
+    }
+
     switch (action) {
       case 'approve:sekretaris':
         if (role != 'sekretaris') {
@@ -111,7 +140,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
         if (status != 'menunggu_sekretaris' || _doc.secretaryApproval != null) {
           return 'Tahap Paraf Sekretaris sudah selesai atau surat sudah berpindah tahap.';
         }
-        return null;
+        return validateApproveContent();
       case 'approve:ketua_pelaksana':
         if (role != 'ketua_pelaksana') {
           return 'Akses ditolak: Hanya Ketua Pelaksana yang berhak menandatangani tahap ini.';
@@ -130,7 +159,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
         if (status != 'menunggu_pelaksana' || _doc.pelaksanaApproval != null) {
           return 'Surat tidak berada pada tahap Ketua Pelaksana atau sudah ditandatangani.';
         }
-        return null;
+        return validateApproveContent();
       case 'approve:ketua_himatif':
         if (role != 'ketua_himatif') {
           return 'Akses ditolak: Hanya Ketua HIMATIF yang berhak memaraf tahap ini.';
@@ -152,7 +181,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
         if (status != 'menunggu_ketua' || _doc.ketuaApproval != null) {
           return 'Surat tidak berada pada tahap Ketua HIMATIF atau sudah ditandatangani.';
         }
-        return null;
+        return validateApproveContent();
       case 'approve:wadek':
         if (role != 'wadek') {
           return 'Akses ditolak: Hanya Wakil Dekan FT yang berhak memberi disposisi akhir.';
@@ -175,7 +204,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
         if (status != 'menunggu_pembina' || _doc.pembinaApproval != null) {
           return 'Surat tidak berada pada tahap disposisi Wakil Dekan FT atau sudah disahkan.';
         }
-        return null;
+        return validateApproveContent();
       case 'reject':
         final expected = <String, String>{
           'ketua_pelaksana': 'menunggu_pelaksana',
@@ -474,6 +503,17 @@ class _ReviewScreenState extends State<ReviewScreen> {
           final recheck = _guardStageAction(needsReset ? 'edit:reset' : 'edit');
           if (recheck != null) {
             _showGuardError(recheck);
+            return;
+          }
+          final formalCheck = ScheduleValidator.validateFormalLetterFields(
+            title: (editedFields['title'] ?? '').toString(),
+            eventName: (editedFields['eventName'] ?? '').toString(),
+            destination: _doc.destination,
+            location: (editedFields['location'] ?? '').toString(),
+            borrowedItems: _doc.borrowedItems,
+          );
+          if (!formalCheck.ok) {
+            _showGuardError(formalCheck.message);
             return;
           }
           final scheduleCheck = ScheduleValidator.validateEventSchedule(
@@ -2325,6 +2365,12 @@ class _EditRevisionModalState extends State<_EditRevisionModal> {
   late final TextEditingController _timeCtrl;
   late final TextEditingController _contactCtrl;
 
+  DateTime? _selectedDate;
+  TimeOfDay _startTime = const TimeOfDay(hour: 8, minute: 0);
+  TimeOfDay _endTime = const TimeOfDay(hour: 15, minute: 0);
+  bool _untilDone = false;
+  String? _modalError;
+
   @override
   void initState() {
     super.initState();
@@ -2333,6 +2379,26 @@ class _EditRevisionModalState extends State<_EditRevisionModal> {
     _locCtrl = TextEditingController(text: widget.doc.location);
     _dateCtrl = TextEditingController(text: widget.doc.eventDate);
     _timeCtrl = TextEditingController(text: widget.doc.eventTime);
+    _selectedDate = ScheduleValidator.parseFirstDate(widget.doc.eventDate);
+    final untilDoneMatch = RegExp(
+      r'(\d{1,2})[:.](\d{2})\s*(?:WIB\s*)?(?:[-–—]|s\.?\s*d\.?)\s*selesai',
+      caseSensitive: false,
+    ).firstMatch(widget.doc.eventTime);
+    if (untilDoneMatch != null) {
+      final sh = int.tryParse(untilDoneMatch.group(1)!) ?? 8;
+      final sm = int.tryParse(untilDoneMatch.group(2)!) ?? 0;
+      if (sh <= 23 && sm <= 59) {
+        _startTime = TimeOfDay(hour: sh, minute: sm);
+        _untilDone = true;
+      }
+    } else {
+      final range = ScheduleValidator.parseTimeRangeMinutes(widget.doc.eventTime);
+      if (range != null) {
+        _startTime =
+            TimeOfDay(hour: range.start ~/ 60, minute: range.start % 60);
+        _endTime = TimeOfDay(hour: range.end ~/ 60, minute: range.end % 60);
+      }
+    }
     final sanitizedContact =
         PhoneUtils.sanitizeDigits(widget.doc.contactPerson);
     _contactCtrl = TextEditingController(
@@ -2340,6 +2406,59 @@ class _EditRevisionModalState extends State<_EditRevisionModal> {
           ? sanitizedContact.substring(0, 15)
           : sanitizedContact,
     );
+  }
+
+  void _syncEditTimeText() {
+    _timeCtrl.text = ScheduleValidator.formatTimeRangeWib(
+      startHour: _startTime.hour,
+      startMinute: _startTime.minute,
+      endHour: _untilDone ? null : _endTime.hour,
+      endMinute: _untilDone ? null : _endTime.minute,
+      untilDone: _untilDone,
+    );
+  }
+
+  Future<void> _pickModalDate() async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final initial = (_selectedDate != null && !_selectedDate!.isBefore(today))
+        ? _selectedDate!
+        : today.add(const Duration(days: 7));
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: today,
+      lastDate: DateTime(now.year + 3, 12, 31),
+      helpText: 'Pilih Tanggal Pelaksanaan',
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _selectedDate = picked;
+      _dateCtrl.text = ScheduleValidator.formatCalendarDateID(picked);
+      _modalError = null;
+    });
+  }
+
+  Future<void> _pickModalTime({required bool isStart}) async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: isStart ? _startTime : _endTime,
+      helpText: isStart ? 'Jam Mulai (WIB)' : 'Jam Selesai (WIB)',
+      builder: (ctx, child) => MediaQuery(
+        data: MediaQuery.of(ctx).copyWith(alwaysUse24HourFormat: true),
+        child: child ?? const SizedBox.shrink(),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      if (isStart) {
+        _startTime = picked;
+      } else {
+        _endTime = picked;
+      }
+      _syncEditTimeText();
+      _modalError = null;
+    });
   }
 
   @override
@@ -2374,8 +2493,119 @@ class _EditRevisionModalState extends State<_EditRevisionModal> {
                 _editField('Perihal Surat', _titleCtrl),
                 _editField('Nama Kegiatan', _eventCtrl),
                 _editField('Lokasi / Gedung FT', _locCtrl),
-                _editField('Tanggal Kegiatan', _dateCtrl),
-                _editField('Waktu Peminjaman', _timeCtrl),
+                _editField(
+                  'Tanggal Kegiatan (Kalender)',
+                  _dateCtrl,
+                  readOnly: true,
+                  onTap: _pickModalDate,
+                  suffixIcon: const Icon(Icons.calendar_today, size: 15),
+                  validator: (v) {
+                    final check =
+                        ScheduleValidator.validateStrictCalendarDate(v ?? '');
+                    return check.ok ? null : check.message;
+                  },
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Waktu Pelaksanaan (24 Jam)',
+                        style: TextStyle(
+                            fontSize: 11, fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: () => _pickModalTime(isStart: true),
+                              icon: const Icon(Icons.access_time, size: 14),
+                              label: Text(
+                                '${_startTime.hour.toString().padLeft(2, '0')}.${_startTime.minute.toString().padLeft(2, '0')} WIB',
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                            ),
+                          ),
+                          const Padding(
+                            padding: EdgeInsets.symmetric(horizontal: 6),
+                            child: Text('-', style: TextStyle(fontSize: 12)),
+                          ),
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: _untilDone
+                                  ? null
+                                  : () => _pickModalTime(isStart: false),
+                              icon: const Icon(Icons.access_time, size: 14),
+                              label: Text(
+                                _untilDone
+                                    ? 'Selesai'
+                                    : '${_endTime.hour.toString().padLeft(2, '0')}.${_endTime.minute.toString().padLeft(2, '0')} WIB',
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      InkWell(
+                        onTap: () {
+                          setState(() {
+                            _untilDone = !_untilDone;
+                            _syncEditTimeText();
+                            _modalError = null;
+                          });
+                        },
+                        child: Row(
+                          children: [
+                            SizedBox(
+                              width: 22,
+                              height: 22,
+                              child: Checkbox(
+                                value: _untilDone,
+                                onChanged: (v) {
+                                  setState(() {
+                                    _untilDone = v ?? false;
+                                    _syncEditTimeText();
+                                    _modalError = null;
+                                  });
+                                },
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            const Expanded(
+                              child: Text(
+                                's.d. selesai',
+                                style: TextStyle(fontSize: 11),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (_modalError != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: AppTheme.sealRed.withValues(alpha: 0.08),
+                        border: Border.all(
+                            color: AppTheme.sealRed.withValues(alpha: 0.4)),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        _modalError!,
+                        style: const TextStyle(
+                            fontSize: 11,
+                            color: AppTheme.sealRed,
+                            fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ),
                 _editField(
                   'Contact Person (WhatsApp)',
                   _contactCtrl,
@@ -2400,6 +2630,29 @@ class _EditRevisionModalState extends State<_EditRevisionModal> {
                       ElevatedButton(
                         onPressed: () {
                           if (!_formKey.currentState!.validate()) return;
+                          final formalCheck =
+                              ScheduleValidator.validateFormalLetterFields(
+                            title: _titleCtrl.text.trim(),
+                            eventName: _eventCtrl.text.trim(),
+                            destination: widget.doc.destination,
+                            location: _locCtrl.text.trim(),
+                            borrowedItems: widget.doc.borrowedItems,
+                          );
+                          if (!formalCheck.ok) {
+                            setState(() => _modalError = formalCheck.message);
+                            return;
+                          }
+                          final scheduleCheck =
+                              ScheduleValidator.validateEventSchedule(
+                            _dateCtrl.text.trim(),
+                            _timeCtrl.text.trim(),
+                            letterDate: widget.doc.createdAt,
+                          );
+                          if (!scheduleCheck.ok) {
+                            setState(
+                                () => _modalError = scheduleCheck.message);
+                            return;
+                          }
                           final normalizedContact =
                               PhoneUtils.normalizeWhatsAppNumber(
                                   _contactCtrl.text);
@@ -2446,11 +2699,16 @@ class _EditRevisionModalState extends State<_EditRevisionModal> {
     List<TextInputFormatter>? inputFormatters,
     String? Function(String?)? validator,
     String? hintText,
+    bool readOnly = false,
+    VoidCallback? onTap,
+    Widget? suffixIcon,
   }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: TextFormField(
         controller: ctrl,
+        readOnly: readOnly,
+        onTap: onTap,
         keyboardType: keyboardType,
         inputFormatters: inputFormatters,
         validator: validator ??
@@ -2465,6 +2723,7 @@ class _EditRevisionModalState extends State<_EditRevisionModal> {
           isDense: true,
           contentPadding:
               const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          suffixIcon: suffixIcon,
         ),
         style: const TextStyle(fontSize: 12),
       ),

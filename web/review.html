@@ -404,12 +404,24 @@
 
         <div class="responsive-2col" style="gap: 14px;">
           <div class="form-group">
-            <label class="form-label" for="editEventDate">Hari & Tanggal Pelaksanaan *</label>
-            <input type="text" id="editEventDate" class="form-input" required placeholder="Contoh: Minggu dan Sabtu, 27 September dan 3 Oktober 2026">
+            <label class="form-label" for="editEventDatePicker">Tanggal Pelaksanaan (Kalender) *</label>
+            <input type="date" id="editEventDatePicker" class="form-input" required>
+            <input type="hidden" id="editEventDate" value="">
+            <span class="form-hint" id="editEventDateHint">Hari dihitung otomatis sesuai kalender nyata.</span>
           </div>
           <div class="form-group">
-            <label class="form-label" for="editEventTime">Waktu Peminjaman *</label>
-            <input type="text" id="editEventTime" class="form-input" required placeholder="Contoh: 06.00 - 13.00 WIB">
+            <label class="form-label" for="editEventStartTime">Waktu Peminjaman (24 Jam) *</label>
+            <div style="display: flex; align-items: center; gap: 6px;">
+              <input type="time" id="editEventStartTime" class="form-input" value="08:00" required style="flex: 1; min-width: 0;">
+              <span style="font-size: 0.78rem; color: var(--text-tertiary);">s.d.</span>
+              <input type="time" id="editEventEndTime" class="form-input" value="15:00" required style="flex: 1; min-width: 0;">
+            </div>
+            <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 0.76rem; color: var(--text-secondary); margin-top: 6px; cursor: pointer;">
+              <input type="checkbox" id="editEventTimeUntilDone" style="width: 14px; height: 14px;">
+              <span>s.d. selesai</span>
+            </label>
+            <input type="hidden" id="editEventTime" value="">
+            <span class="form-hint" id="editEventTimeHint">Format: HH.MM - HH.MM WIB</span>
           </div>
         </div>
 
@@ -490,7 +502,7 @@
   <footer class="site-footer" id="siteFooter"></footer>
 
   <script src="js/qrcode.js?v=0.4.6"></script>
-  <script src="js/shared.js?v=0.4.7"></script>
+  <script src="js/shared.js?v=0.4.8"></script>
   <script>
     let activeDoc = null;
     let currentReviewDocId = '';
@@ -1877,8 +1889,37 @@
       document.getElementById('editDocTitle').value = activeDoc.title || '';
       document.getElementById('editEventName').value = activeDoc.eventName || '';
       document.getElementById('editDestination').value = activeDoc.destination || '';
-      document.getElementById('editEventDate').value = activeDoc.eventDate || '';
-      document.getElementById('editEventTime').value = activeDoc.eventTime || '';
+      const dpEdit = document.getElementById('editEventDatePicker');
+      if (dpEdit) {
+        const nowLocal = new Date();
+        dpEdit.min = `${nowLocal.getFullYear()}-${String(nowLocal.getMonth() + 1).padStart(2, '0')}-${String(nowLocal.getDate()).padStart(2, '0')}`;
+        const isoExisting = extractFirstCalendarIsoClient(activeDoc.eventDate || '');
+        dpEdit.value = isoExisting || '';
+        dpEdit.onchange = syncEditDateFromPicker;
+      }
+      syncEditDateFromPicker();
+      const stEdit = document.getElementById('editEventStartTime');
+      const etEdit = document.getElementById('editEventEndTime');
+      const udEdit = document.getElementById('editEventTimeUntilDone');
+      const parsedTime = validateStrictTimeRangeClient(activeDoc.eventTime || '');
+      const toHhMmEdit = (mins) => `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
+      if (parsedTime.ok) {
+        if (stEdit) stEdit.value = toHhMmEdit(parsedTime.start);
+        if (parsedTime.untilDone) {
+          if (udEdit) udEdit.checked = true;
+        } else {
+          if (udEdit) udEdit.checked = false;
+          if (etEdit) etEdit.value = toHhMmEdit(parsedTime.end);
+        }
+      } else {
+        if (stEdit) stEdit.value = '08:00';
+        if (etEdit) etEdit.value = '15:00';
+        if (udEdit) udEdit.checked = false;
+      }
+      if (stEdit) stEdit.onchange = syncEditTimeFromPickers;
+      if (etEdit) etEdit.onchange = syncEditTimeFromPickers;
+      if (udEdit) udEdit.onchange = syncEditTimeFromPickers;
+      syncEditTimeFromPickers();
       document.getElementById('editLocation').value = activeDoc.location || '';
       document.getElementById('editBorrowedItems').value = activeDoc.borrowedItems || '';
       document.getElementById('editContactPerson').value = sanitizePhoneDigits(activeDoc.contactPerson || '').slice(0, 15);
@@ -1938,12 +1979,42 @@
       }
     });
 
+    function syncEditDateFromPicker() {
+      const dp = document.getElementById('editEventDatePicker');
+      const hidden = document.getElementById('editEventDate');
+      const hint = document.getElementById('editEventDateHint');
+      if (!dp || !hidden) return;
+      const formatted = dp.value ? formatCalendarDateIDClient(dp.value) : '';
+      hidden.value = formatted;
+      if (hint) {
+        hint.textContent = formatted ? `Format di surat: ${formatted}` : 'Pilih tanggal kalender nyata.';
+      }
+    }
+
+    function syncEditTimeFromPickers() {
+      const st = document.getElementById('editEventStartTime');
+      const et = document.getElementById('editEventEndTime');
+      const ud = document.getElementById('editEventTimeUntilDone');
+      const hidden = document.getElementById('editEventTime');
+      const hint = document.getElementById('editEventTimeHint');
+      if (!st || !et || !hidden) return;
+      const untilDone = Boolean(ud && ud.checked);
+      et.disabled = untilDone;
+      et.required = !untilDone;
+      const sVal = String(st.value || '').trim().replace(':', '.');
+      const eVal = String(et.value || '').trim().replace(':', '.');
+      hidden.value = !sVal ? '' : (untilDone ? `${sVal} WIB - selesai` : (eVal ? `${sVal} - ${eVal} WIB` : ''));
+      if (hint) hint.textContent = hidden.value ? `Format di surat: ${hidden.value}` : 'Pilih jam 24 jam.';
+    }
+
     function saveDocumentEdits(e) {
       if (e) e.preventDefault();
       if (!activeDoc) return;
       return runLockedAction(async () => {
       const resetWorkflowFlag = __pendingResetWorkflow === true;
       if (!requireDocActionGuard(resetWorkflowFlag ? 'edit:reset' : 'edit')) return;
+      syncEditDateFromPicker();
+      syncEditTimeFromPickers();
 
       const editRegInput = document.getElementById('editRegNumber');
       const editRegVal = String(editRegInput ? editRegInput.value : '')
@@ -1952,6 +2023,12 @@
         .replace(/\s+/g, ' ');
       if (!editRegVal) {
         alert('Nomor registrasi surat wajib diisi.');
+        if (editRegInput) editRegInput.focus();
+        return;
+      }
+      const editRegSyncCheck = validateOfficialRegNumberClient(editRegVal, activeDoc.createdAt || formatTodayID());
+      if (!editRegSyncCheck.ok) {
+        alert(editRegSyncCheck.message);
         if (editRegInput) editRegInput.focus();
         return;
       }
@@ -1978,12 +2055,28 @@
       editContactInput.value = normalizedEditContact;
 
       const editTitleVal = document.getElementById('editDocTitle').value.trim();
+      const editEventNameVal = document.getElementById('editEventName').value.trim();
+      const editDestVal = document.getElementById('editDestination').value.trim();
+      const editLocVal = document.getElementById('editLocation').value.trim();
+      const editItemsVal = document.getElementById('editBorrowedItems').value.trim();
+      const editFormalCheck = validateFormalLetterFieldsClient({
+        title: editTitleVal,
+        eventName: editEventNameVal,
+        destination: editDestVal,
+        location: editLocVal,
+        borrowedItems: editItemsVal
+      });
+      if (!editFormalCheck.ok) {
+        alert(`Perbaikan Ditolak:\n\n${editFormalCheck.errors.join('\n')}`);
+        return;
+      }
+
       const editEventDateVal = document.getElementById('editEventDate').value.trim();
       const editEventTimeVal = document.getElementById('editEventTime').value.trim();
       const editScheduleCheck = validateEventScheduleClient(editEventDateVal, editEventTimeVal, activeDoc.createdAt);
       if (!editScheduleCheck.ok) {
         alert(editScheduleCheck.message);
-        const badField = document.getElementById(editScheduleCheck.field === 'eventTime' ? 'editEventTime' : 'editEventDate');
+        const badField = document.getElementById(editScheduleCheck.field === 'eventTime' ? 'editEventStartTime' : 'editEventDatePicker');
         if (badField) badField.focus();
         return;
       }

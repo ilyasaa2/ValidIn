@@ -49,6 +49,11 @@ class _SubmitScreenState extends State<SubmitScreen> {
   bool _requiresPembina = false;
   String? _draftClientRef;
 
+  DateTime? _selectedEventDate;
+  TimeOfDay? _startTime = const TimeOfDay(hour: 8, minute: 0);
+  TimeOfDay? _endTime = const TimeOfDay(hour: 15, minute: 0);
+  bool _untilDone = false;
+
   bool _fileAttached = false;
   String _attachmentName = '';
   int _attachmentSizeBytes = 0;
@@ -71,6 +76,7 @@ class _SubmitScreenState extends State<SubmitScreen> {
     _secretaryNimCtrl = TextEditingController(
       text: (user != null && user.role == 'sekretaris') ? user.idNum : '',
     );
+    _syncStructuredTimeToController();
   }
 
   @override
@@ -98,8 +104,108 @@ class _SubmitScreenState extends State<SubmitScreen> {
   }
 
   String _regPreviewText() {
+    final now = DateTime.now();
+    final roman = ScheduleValidator.romanMonths[(now.month - 1).clamp(0, 11)];
     final code = _docType.contains('Kegiatan') ? 'PH' : 'PM';
-    return 'Format Nomor: XXX/E/$code/HIMATIF/UNTIDAR/${DateTime.now().year}';
+    return 'Format Nomor: XXX/E/$code/HIMATIF/UNTIDAR/$roman/${now.year}';
+  }
+
+  void _syncStructuredTimeToController() {
+    if (_startTime == null) {
+      _eventTimeCtrl.text = '';
+      return;
+    }
+    if (_untilDone) {
+      _eventTimeCtrl.text = ScheduleValidator.formatTimeRangeWib(
+        startHour: _startTime!.hour,
+        startMinute: _startTime!.minute,
+        untilDone: true,
+      );
+      return;
+    }
+    if (_endTime == null) {
+      _eventTimeCtrl.text = '';
+      return;
+    }
+    _eventTimeCtrl.text = ScheduleValidator.formatTimeRangeWib(
+      startHour: _startTime!.hour,
+      startMinute: _startTime!.minute,
+      endHour: _endTime!.hour,
+      endMinute: _endTime!.minute,
+    );
+  }
+
+  void _syncPickersFromRaw(String rawDate, String rawTime) {
+    _selectedEventDate = ScheduleValidator.parseFirstDate(rawDate);
+    final untilDoneMatch = RegExp(
+      r'(\d{1,2})[:.](\d{2})\s*(?:WIB\s*)?(?:[-–—]|s\.?\s*d\.?)\s*selesai',
+      caseSensitive: false,
+    ).firstMatch(rawTime);
+    if (untilDoneMatch != null) {
+      final sh = int.tryParse(untilDoneMatch.group(1)!) ?? 8;
+      final sm = int.tryParse(untilDoneMatch.group(2)!) ?? 0;
+      if (sh <= 23 && sm <= 59) {
+        _startTime = TimeOfDay(hour: sh, minute: sm);
+        _untilDone = true;
+        return;
+      }
+    }
+    final range = ScheduleValidator.parseTimeRangeMinutes(rawTime);
+    if (range != null) {
+      _untilDone = false;
+      _startTime = TimeOfDay(hour: range.start ~/ 60, minute: range.start % 60);
+      _endTime = TimeOfDay(hour: range.end ~/ 60, minute: range.end % 60);
+    }
+  }
+
+  Future<void> _pickEventDate(SubmissionController subCtrl) async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final initial = (_selectedEventDate != null && !_selectedEventDate!.isBefore(today))
+        ? _selectedEventDate!
+        : today.add(const Duration(days: 7));
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: today,
+      lastDate: DateTime(now.year + 3, 12, 31),
+      helpText: 'Pilih Tanggal Pelaksanaan Kegiatan',
+    );
+    if (picked == null || !mounted) return;
+    subCtrl.clearFieldError('eventDate');
+    setState(() {
+      _selectedEventDate = picked;
+      _eventDateCtrl.text = ScheduleValidator.formatCalendarDateID(picked);
+    });
+    _checkRoomSlots();
+  }
+
+  Future<void> _pickEventTime(
+    SubmissionController subCtrl, {
+    required bool isStart,
+  }) async {
+    final initial = isStart
+        ? (_startTime ?? const TimeOfDay(hour: 8, minute: 0))
+        : (_endTime ?? const TimeOfDay(hour: 15, minute: 0));
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: initial,
+      helpText: isStart ? 'Pilih Jam Mulai (WIB)' : 'Pilih Jam Selesai (WIB)',
+      builder: (ctx, child) => MediaQuery(
+        data: MediaQuery.of(ctx).copyWith(alwaysUse24HourFormat: true),
+        child: child ?? const SizedBox.shrink(),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    subCtrl.clearFieldError('eventTime');
+    setState(() {
+      if (isStart) {
+        _startTime = picked;
+      } else {
+        _endTime = picked;
+      }
+      _syncStructuredTimeToController();
+    });
   }
 
   Future<void> _pickPdfFile() async {
@@ -162,6 +268,7 @@ class _SubmitScreenState extends State<SubmitScreen> {
             'Gedung FT 03 Ruang Kelas E.03.3.04 - E.03.3.06';
         _eventDateCtrl.text = ScheduleValidator.formatUpcomingDateID(14);
         _eventTimeCtrl.text = '08.00 - 15.00 WIB';
+        _syncPickersFromRaw(_eventDateCtrl.text, _eventTimeCtrl.text);
       } else if (type == 'sound') {
         _docType = 'Peminjaman Fasilitas / Alat';
         _destinationCtrl.text =
@@ -177,6 +284,7 @@ class _SubmitScreenState extends State<SubmitScreen> {
             'Sound system portable dan 2 buah mikrofon kabel FT';
         _eventDateCtrl.text = ScheduleValidator.formatUpcomingDateID(21);
         _eventTimeCtrl.text = '08.00 - 15.00 WIB';
+        _syncPickersFromRaw(_eventDateCtrl.text, _eventTimeCtrl.text);
       } else if (type == 'seminar') {
         _docType = 'Permohonan Izin Kegiatan';
         _destinationCtrl.text =
@@ -191,6 +299,7 @@ class _SubmitScreenState extends State<SubmitScreen> {
             'Izin kegiatan, keamanan satpam, dan auditorium FT 01';
         _eventDateCtrl.text = ScheduleValidator.formatUpcomingDateID(7);
         _eventTimeCtrl.text = '08.00 - 15.00 WIB';
+        _syncPickersFromRaw(_eventDateCtrl.text, _eventTimeCtrl.text);
       }
     });
     _checkRoomSlots();
@@ -223,6 +332,7 @@ class _SubmitScreenState extends State<SubmitScreen> {
       _submitterNimCtrl.text = draft.submitterNim;
       _eventDateCtrl.text = draft.eventDate;
       _eventTimeCtrl.text = draft.eventTime;
+      _syncPickersFromRaw(draft.eventDate, draft.eventTime);
       _locationCtrl.text = draft.location;
       _borrowedItemsCtrl.text = draft.borrowedItems;
       _contactCtrl.text = draft.contactPerson;
@@ -354,6 +464,26 @@ class _SubmitScreenState extends State<SubmitScreen> {
       return;
     }
 
+    final destValue = _destinationCtrl.text.trim().isNotEmpty
+        ? _destinationCtrl.text.trim()
+        : 'Yth. Dekan Fakultas Teknik di Universitas Tidar';
+    final formalCheck = ScheduleValidator.validateFormalLetterFields(
+      title: _docTitleCtrl.text.trim(),
+      eventName: _eventNameCtrl.text.trim(),
+      destination: destValue,
+      location: _locationCtrl.text.trim(),
+      borrowedItems: _borrowedItemsCtrl.text.trim(),
+    );
+    if (!formalCheck.ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(formalCheck.message),
+          backgroundColor: AppTheme.sealRed,
+        ),
+      );
+      return;
+    }
+
     final scheduleCheck = ScheduleValidator.validateEventSchedule(
       _eventDateCtrl.text.trim(),
       _eventTimeCtrl.text.trim(),
@@ -372,13 +502,23 @@ class _SubmitScreenState extends State<SubmitScreen> {
         PhoneUtils.normalizeWhatsAppNumber(_contactCtrl.text);
     _contactCtrl.text = normalizedContact;
 
-    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final now = DateTime.now();
+    final roman = ScheduleValidator.romanMonths[(now.month - 1).clamp(0, 11)];
     final code = _docType.contains('Kegiatan') ? 'PH' : 'PM';
-    final seqSuffix = (nowMs % 10000).toString().padLeft(4, '0');
-    final newReg = ScheduleValidator.formatCompactRegNumber(
-      '$seqSuffix/E/$code/HIMATIF/UNTIDAR/${DateTime.now().year}',
-    );
     final existingDocs = context.read<DocumentsController>().currentDocs;
+    final subTag = String.fromCharCode(97 + (now.millisecond % 26));
+    var seqNum = ((now.millisecondsSinceEpoch ~/ 1000) % 900) + 100;
+    var newReg = ScheduleValidator.formatCompactRegNumber(
+      '${seqNum.toString().padLeft(3, '0')}.$subTag/E/$code/HIMATIF/UNTIDAR/$roman/${now.year}',
+    );
+    while (existingDocs.any((d) =>
+        ScheduleValidator.normalizeRegNumberKey(d.regNumber) ==
+        ScheduleValidator.normalizeRegNumberKey(newReg))) {
+      seqNum = ((seqNum + 1) % 900) + 100;
+      newReg = ScheduleValidator.formatCompactRegNumber(
+        '${seqNum.toString().padLeft(3, '0')}.$subTag/E/$code/HIMATIF/UNTIDAR/$roman/${now.year}',
+      );
+    }
     final dupLocal = existingDocs.any(
       (d) =>
           ScheduleValidator.normalizeRegNumberKey(d.regNumber) ==
@@ -731,18 +871,23 @@ class _SubmitScreenState extends State<SubmitScreen> {
                                 isWide,
                                 _field(
                                   _eventDateCtrl,
-                                  'Hari & Tanggal Pelaksanaan *',
+                                  'Hari & Tanggal Pelaksanaan (Kalender) *',
                                   fieldErrorKey: 'eventDate',
                                   subCtrl: subCtrl,
-                                  hintText: 'Mis. Sabtu, 14 November 2026',
+                                  readOnly: true,
+                                  onTap: () => _pickEventDate(subCtrl),
+                                  suffixIcon:
+                                      const Icon(Icons.calendar_today, size: 16),
+                                  hintText: 'Ketuk untuk pilih tanggal kalender',
+                                  helperText:
+                                      'Nama hari otomatis mengikuti kalender nyata',
+                                  validator: (v) {
+                                    final check = ScheduleValidator
+                                        .validateStrictCalendarDate(v ?? '');
+                                    return check.ok ? null : check.message;
+                                  },
                                 ),
-                                _field(
-                                  _eventTimeCtrl,
-                                  'Waktu Peminjaman *',
-                                  fieldErrorKey: 'eventTime',
-                                  subCtrl: subCtrl,
-                                  hintText: 'Mis. 08.00 - 15.00 WIB',
-                                ),
+                                _buildStructuredTimeSelector(subCtrl),
                               ),
                               const SizedBox(height: 12),
                               _field(
@@ -1331,6 +1476,134 @@ class _SubmitScreenState extends State<SubmitScreen> {
     );
   }
 
+  Widget _buildStructuredTimeSelector(SubmissionController subCtrl) {
+    String fmtTime(TimeOfDay? t) {
+      if (t == null) return '--.--';
+      return '${t.hour.toString().padLeft(2, '0')}.${t.minute.toString().padLeft(2, '0')} WIB';
+    }
+
+    final errText = subCtrl.fieldErrors['eventTime'];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _label('Waktu Pelaksanaan (Format 24 Jam) *'),
+        Row(
+          children: [
+            Expanded(
+              child: InkWell(
+                onTap: () => _pickEventTime(subCtrl, isStart: true),
+                borderRadius: BorderRadius.circular(6),
+                child: InputDecorator(
+                  decoration: InputDecoration(
+                    labelText: 'Mulai',
+                    labelStyle: const TextStyle(fontSize: 11),
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(6)),
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 10, vertical: 10),
+                    suffixIcon: const Icon(Icons.access_time, size: 15),
+                  ),
+                  child: Text(
+                    fmtTime(_startTime),
+                    style: const TextStyle(fontSize: 13),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: InkWell(
+                onTap: _untilDone
+                    ? null
+                    : () => _pickEventTime(subCtrl, isStart: false),
+                borderRadius: BorderRadius.circular(6),
+                child: InputDecorator(
+                  decoration: InputDecoration(
+                    labelText: 'Selesai',
+                    labelStyle: const TextStyle(fontSize: 11),
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(6)),
+                    isDense: true,
+                    filled: _untilDone,
+                    fillColor: _untilDone ? AppTheme.bgCanvas : null,
+                    contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 10, vertical: 10),
+                    suffixIcon: const Icon(Icons.access_time, size: 15),
+                  ),
+                  child: Text(
+                    _untilDone ? 'Selesai' : fmtTime(_endTime),
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: _untilDone
+                          ? AppTheme.textSecondary
+                          : AppTheme.textPrimary,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        InkWell(
+          onTap: () {
+            subCtrl.clearFieldError('eventTime');
+            setState(() {
+              _untilDone = !_untilDone;
+              _syncStructuredTimeToController();
+            });
+          },
+          child: Row(
+            children: [
+              SizedBox(
+                width: 22,
+                height: 22,
+                child: Checkbox(
+                  value: _untilDone,
+                  onChanged: (v) {
+                    subCtrl.clearFieldError('eventTime');
+                    setState(() {
+                      _untilDone = v ?? false;
+                      _syncStructuredTimeToController();
+                    });
+                  },
+                ),
+              ),
+              const SizedBox(width: 6),
+              const Expanded(
+                child: Text(
+                  's.d. selesai (rentang 00.00 - 23.59 WIB)',
+                  style: TextStyle(fontSize: 11, color: AppTheme.textSecondary),
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (_eventTimeCtrl.text.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(
+              'Format surat: ${_eventTimeCtrl.text}',
+              style: const TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: AppTheme.navy900,
+              ),
+            ),
+          ),
+        if (errText != null && errText.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              errText,
+              style: const TextStyle(fontSize: 11, color: AppTheme.sealRed),
+            ),
+          ),
+      ],
+    );
+  }
+
   Widget _field(
     TextEditingController ctrl,
     String label, {
@@ -1342,6 +1615,9 @@ class _SubmitScreenState extends State<SubmitScreen> {
     String? Function(String?)? validator,
     String? hintText,
     String? helperText,
+    bool readOnly = false,
+    VoidCallback? onTap,
+    Widget? suffixIcon,
   }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1350,6 +1626,8 @@ class _SubmitScreenState extends State<SubmitScreen> {
         TextFormField(
           key: fieldKey,
           controller: ctrl,
+          readOnly: readOnly,
+          onTap: onTap,
           keyboardType: keyboardType,
           inputFormatters: inputFormatters,
           onChanged: (_) => subCtrl.clearFieldError(fieldErrorKey),
@@ -1361,6 +1639,7 @@ class _SubmitScreenState extends State<SubmitScreen> {
             helperText: helperText,
             errorText: subCtrl.fieldErrors[fieldErrorKey],
             helperStyle: const TextStyle(fontSize: 11),
+            suffixIcon: suffixIcon,
           ),
           style: const TextStyle(fontSize: 13),
           validator: validator ??

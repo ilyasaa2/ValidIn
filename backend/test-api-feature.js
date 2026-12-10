@@ -663,7 +663,12 @@ test('19. Regresi keamanan: tolak akses tanpa token, cross-sign pelaksana, edit 
 
 test('20. Regresi QA: tolak regNumber duplikat 409, tolak edit setelah tanda tangan 403, & verifikasi kirim eventName + submitterNim', async () => {
   const sec = await loginAs('2420506041', '123456');
-  const uniqueReg = `900/E/PH/HIMATIF/UNTIDAR/${runTag}`;
+  const romanMonths = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
+  const now = new Date();
+  const romanNow = romanMonths[now.getMonth()];
+  const suffixChar = String.fromCharCode(97 + (now.getMilliseconds() % 26));
+  const seq3 = String((now.getSeconds() * 10 + (now.getMinutes() % 10)) % 899 + 100);
+  const uniqueReg = `${seq3}.${suffixChar}/E/PH/HIMATIF/UNTIDAR/${romanNow}/${now.getFullYear()}`;
   const doc1 = await apiRequest('/api/v1/documents', {
     method: 'POST',
     token: sec.token,
@@ -736,4 +741,88 @@ test('20. Regresi QA: tolak regNumber duplikat 409, tolak edit setelah tanda tan
   assert.equal(ver.json.data.eventName, 'Seminar Keamanan QA');
   assert.equal(ver.json.data.submitterNim, '2505060012');
   assert.equal(ver.json.data.sha256Digest.length, 64);
+});
+
+test('21. Validasi Ketat: tolak tanggal fiktif (30 Feb), jam >23.59 (26.00-28.00), Romawi salah, nomor acak, & teks asal-asalan (422)', async () => {
+  const sec = await loginAs('2420506041', '123456');
+  const romanMonths = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
+  const now = new Date();
+  const romanNow = romanMonths[now.getMonth()];
+  const wrongRoman = romanNow === 'IX' ? 'XII' : 'IX';
+  const yearNow = now.getFullYear();
+
+  const makePayload = (overrides = {}) => ({
+    client_ref: crypto.randomUUID(),
+    regNumber: `912/E/PH/HIMATIF/UNTIDAR/${romanNow}/${yearNow}`,
+    title: 'Surat Permohonan Izin Workshop Cloud Computing 2027',
+    type: 'Permohonan Izin Kegiatan',
+    eventName: 'Workshop Cloud Computing HIMATIF',
+    destination: 'Yth. Dekan Fakultas Teknik di Universitas Tidar',
+    location: 'Auditorium Gedung FT 01 Lantai 3',
+    borrowedItems: 'Auditorium FT 01 dan sistem audio resmi kampus',
+    eventDate: testDate,
+    eventTime: '08.00 - 15.00 WIB',
+    submitterName: 'Emannuel Henji Pratama Putra',
+    submitterNim: '2505060012',
+    contactPerson: '6285184709553',
+    requiresKetua: true,
+    requiresPembina: true,
+    ...overrides
+  });
+
+  // 1. Tanggal fiktif 30 Februari 2027
+  const feb30 = await apiRequest('/api/v1/documents', {
+    method: 'POST',
+    token: sec.token,
+    body: makePayload({ eventDate: 'MINGGU, 30 FEBRUARI 2027' })
+  });
+  assert.equal(feb30.status, 422);
+
+  // 2. Hari tidak cocok dengan kalender nyata (28 Feb 2027 = Minggu, bukan Senin)
+  const wrongDay = await apiRequest('/api/v1/documents', {
+    method: 'POST',
+    token: sec.token,
+    body: makePayload({ eventDate: 'Senin, 28 Februari 2027' })
+  });
+  assert.equal(wrongDay.status, 422);
+
+  // 3. Jam mustahil 26.00-28.00
+  const badTime = await apiRequest('/api/v1/documents', {
+    method: 'POST',
+    token: sec.token,
+    body: makePayload({ eventTime: '26.00-28.00' })
+  });
+  assert.equal(badTime.status, 422);
+
+  // 4. Nomor surat acak & bulan Romawi tidak sinkron dengan tanggal pembuatan surat
+  const badSerial = await apiRequest('/api/v1/documents', {
+    method: 'POST',
+    token: sec.token,
+    body: makePayload({ regNumber: `03090932/G/KS/HIMATIF/UNTIDAR/${romanNow}/${yearNow}` })
+  });
+  assert.equal(badSerial.status, 422);
+
+  const badRoman = await apiRequest('/api/v1/documents', {
+    method: 'POST',
+    token: sec.token,
+    body: makePayload({
+      regNumber: `913/E/PH/HIMATIF/UNTIDAR/${wrongRoman}/${yearNow}`,
+      letterDate: `10 ${['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'][now.getMonth()]} ${yearNow}`
+    })
+  });
+  assert.equal(badRoman.status, 422);
+
+  // 5. Isian teks tidak formal ("SAYA", "MAKAN", "AYO BRO", "WARJO", "MM")
+  const nonsense = await apiRequest('/api/v1/documents', {
+    method: 'POST',
+    token: sec.token,
+    body: makePayload({
+      destination: 'SAYA',
+      title: 'MAKAN',
+      eventName: 'AYO BRO',
+      location: 'WARJO',
+      borrowedItems: 'MM'
+    })
+  });
+  assert.equal(nonsense.status, 422);
 });

@@ -369,8 +369,8 @@
               </div>
               <div class="form-group">
                 <label class="form-label" for="regNumberInput">Nomor Surat (Opsional)</label>
-                <input type="text" id="regNumberInput" class="form-input" placeholder="Mis. 024/C/PH/HIMATIF/UNTIDAR/IX/2026">
-                <span class="reg-helper-text" id="previewRegNumber">Format: XXX/E/PH/HIMATIF/UNTIDAR/2026 (otomatis jika kosong)</span>
+                <input type="text" id="regNumberInput" class="form-input" placeholder="Mis. 024/E/PH/HIMATIF/UNTIDAR/XII/2026">
+                <span class="reg-helper-text" id="previewRegNumber">Format: XXX/E/PH/HIMATIF/UNTIDAR/XII/2026 (otomatis jika kosong)</span>
               </div>
             </div>
 
@@ -444,14 +444,27 @@
             <h2 class="form-section-title">Rincian Kegiatan &amp; Peminjaman</h2>
             <div class="form-row-2col">
               <div class="form-group">
-                <label class="form-label" for="eventDate">Hari &amp; Tanggal Pelaksanaan *</label>
-                <input type="text" id="eventDate" class="form-input" placeholder="Mis. Sabtu, 19 Desember 2026" required>
+                <label class="form-label" for="eventDatePicker">Tanggal Pelaksanaan (Kalender) *</label>
+                <input type="date" id="eventDatePicker" class="form-input" required>
+                <input type="hidden" id="eventDate" value="">
+                <span class="form-hint" id="eventDateFormattedHint">Hari dihitung otomatis sesuai kalender nyata.</span>
               </div>
               <div class="form-group">
-                <label class="form-label" for="eventTime">Waktu Pelaksanaan / Peminjaman *</label>
-                <input type="text" id="eventTime" class="form-input" placeholder="Mis. 08.00 - 15.00 WIB" required>
+                <label class="form-label" for="eventStartTime">Waktu Pelaksanaan (24 Jam) *</label>
+                <div style="display: flex; align-items: center; gap: 6px;">
+                  <input type="time" id="eventStartTime" class="form-input" value="08:00" required style="flex: 1; min-width: 0;">
+                  <span style="font-size: 0.78rem; color: var(--text-tertiary); font-weight: 600;">s.d.</span>
+                  <input type="time" id="eventEndTime" class="form-input" value="15:00" required style="flex: 1; min-width: 0;">
+                </div>
+                <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 0.78rem; color: var(--text-secondary); margin-top: 6px; cursor: pointer;">
+                  <input type="checkbox" id="eventTimeUntilDone" style="width: 14px; height: 14px;">
+                  <span>s.d. selesai</span>
+                </label>
+                <input type="hidden" id="eventTime" value="08.00 - 15.00 WIB">
+                <span class="form-hint" id="eventTimeFormattedHint">Format di surat: 08.00 - 15.00 WIB</span>
               </div>
             </div>
+            <div id="formContentValidationAlert" role="alert" style="display: none; margin-bottom: 12px; background: #fef2f2; border: 1px solid #fecaca; border-left: 3px solid #dc2626; border-radius: 6px; padding: 10px 12px; color: #991b1b; font-size: 0.8rem; line-height: 1.45;"></div>
 
             <div class="form-group">
               <label class="form-label" for="location">Tempat / Lokasi Kegiatan *</label>
@@ -635,7 +648,7 @@
     </div>
   </div>
 
-  <script src="js/shared.js?v=0.4.7"></script>
+  <script src="js/shared.js?v=0.4.8"></script>
   <script>
     let hasAttachment = false;
     let attachedFileName = '';
@@ -643,6 +656,7 @@
     let attachedFileSizeBytes = 0;
     let attachedBase64 = '';
     let extractedLetterDate = '';
+    let pdfValidationIssues = [];
     let parsedAuthoritySigners = { ketuaName: '', ketuaNim: '', pembinaName: '', pembinaNip: '' };
     let __pdfJsLoadPromise = null;
 
@@ -696,6 +710,7 @@
 
       bindWhatsAppNumericInput(document.getElementById('contactPerson'));
       initPdfDropzone();
+      initStructuredDateTimePickers();
       refreshAuthorityDisplayLabels();
       syncAuthorityOfficialsFromApi().then(() => {
         refreshAuthorityDisplayLabels();
@@ -709,10 +724,12 @@
         form.addEventListener('input', debounce(() => {
           syncLivePreview();
           validateSignerFormLive();
+          validateSubmitContentLive();
         }, 180));
         form.addEventListener('change', () => {
           syncLivePreview();
           validateSignerFormLive();
+          validateSubmitContentLive();
         });
       }
       syncLivePreview();
@@ -821,10 +838,23 @@
       const cp = document.getElementById('requiresPembinaInput');
       if (ck) ck.checked = false;
       if (cp) cp.checked = false;
+      const dp = document.getElementById('eventDatePicker');
+      const st = document.getElementById('eventStartTime');
+      const et = document.getElementById('eventEndTime');
+      const ud = document.getElementById('eventTimeUntilDone');
+      if (dp) dp.value = '';
+      if (st) st.value = '08:00';
+      if (et) { et.value = '15:00'; et.disabled = false; }
+      if (ud) ud.checked = false;
+      syncEventDateFromPicker();
+      syncEventTimeFromPickers();
       extractedLetterDate = '';
+      pdfValidationIssues = [];
       parsedAuthoritySigners = { ketuaName: '', ketuaNim: '', pembinaName: '', pembinaNip: '' };
       const authAlert = document.getElementById('signerAuthorityAlert');
       if (authAlert) { authAlert.style.display = 'none'; authAlert.innerHTML = ''; }
+      const contentAlert = document.getElementById('formContentValidationAlert');
+      if (contentAlert) { contentAlert.style.display = 'none'; contentAlert.innerHTML = ''; }
       if (typeof clearRealPdfPreview === 'function') clearRealPdfPreview();
       syncLivePreview();
       showToast('Seluruh kolom formulir telah dikosongkan.');
@@ -862,8 +892,8 @@
       setVal('eventName', sourceDoc.eventName || '');
       setVal('location', sourceDoc.location || '');
       setVal('borrowedItems', sourceDoc.borrowedItems || '');
-      setVal('eventDate', sourceDoc.eventDate || '');
-      setVal('eventTime', sourceDoc.eventTime || '');
+      setEventDatePickerFromText(sourceDoc.eventDate || '');
+      setEventTimePickersFromText(sourceDoc.eventTime || '');
       setVal('contactPerson', sourceDoc.contactPerson || '');
       setVal('contactName', sourceDoc.contactName || '');
       setVal('secretaryName', sourceDoc.secretaryName || '');
@@ -903,35 +933,237 @@
         document.getElementById('eventName').value = 'Peningkatan Kompetensi Mahasiswa DigitalWave 2026';
         document.getElementById('location').value = 'Gedung FT 03 Ruang Kelas E.03.3.04 - E.03.3.06';
         document.getElementById('borrowedItems').value = 'Gedung FT 03 Ruang Kelas E.03.3.04 - E.03.3.06';
-        document.getElementById('eventDate').value = demoDate;
-        document.getElementById('eventTime').value = '06.00 - 16.00 WIB';
+        setEventDatePickerFromText(demoDate);
+        setEventTimePickersFromText('06.00 - 16.00 WIB');
       } else if (type === 'sound') {
         document.getElementById('docType').value = 'Peminjaman Fasilitas / Alat';
         document.getElementById('docTitle').value = 'Surat Permohonan Peminjaman Sound dan 2 Buah Mikrofon';
         document.getElementById('eventName').value = 'Peningkatan Kompetensi Mahasiswa DigitalWave 2026';
         document.getElementById('location').value = 'Gedung FT 03 Ruang Kelas E.03.3.04 - E.03.3.06';
         document.getElementById('borrowedItems').value = 'Sound system portable dan 2 buah mikrofon kabel FT';
-        document.getElementById('eventDate').value = demoDate;
-        document.getElementById('eventTime').value = '06.00 - 16.00 WIB';
+        setEventDatePickerFromText(demoDate);
+        setEventTimePickersFromText('06.00 - 16.00 WIB');
       } else if (type === 'seminar') {
         document.getElementById('docType').value = 'Permohonan Izin Kegiatan';
         document.getElementById('docTitle').value = 'Surat Permohonan Izin Workshop Cloud & DevOps 2026';
         document.getElementById('eventName').value = 'HIMATIF DevConnect 2026';
         document.getElementById('location').value = 'Auditorium Gedung FT 01 Lantai 3';
         document.getElementById('borrowedItems').value = 'Izin kegiatan, keamanan satpam, dan auditorium FT 01';
-        document.getElementById('eventDate').value = formatUpcomingDateID(14);
-        document.getElementById('eventTime').value = '08.00 - 15.00 WIB';
+        setEventDatePickerFromText(formatUpcomingDateID(14));
+        setEventTimePickersFromText('08.00 - 15.00 WIB');
       }
+      pdfValidationIssues = [];
       updateRegPreview();
       syncLivePreview();
+      validateSignerFormLive();
+      validateSubmitContentLive();
       showToast('Contoh isian berhasil diterapkan.');
     }
 
     function updateRegPreview() {
       const type = document.getElementById('docType').value;
       const code = type.includes('Kegiatan') ? 'PH' : 'PM';
+      const now = new Date();
+      const roman = ROMAN_MONTHS_CLIENT[now.getMonth()] || 'XII';
       document.getElementById('previewRegNumber').textContent =
-        `Format: XXX/E/${code}/HIMATIF/UNTIDAR/${new Date().getFullYear()} (otomatis jika kosong)`;
+        `Format: XXX/E/${code}/HIMATIF/UNTIDAR/${roman}/${now.getFullYear()} (otomatis jika kosong)`;
+    }
+
+    function getTodayIsoLocal() {
+      const now = new Date();
+      return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    }
+
+    function initStructuredDateTimePickers() {
+      const dp = document.getElementById('eventDatePicker');
+      const st = document.getElementById('eventStartTime');
+      const et = document.getElementById('eventEndTime');
+      const ud = document.getElementById('eventTimeUntilDone');
+      if (dp) {
+        dp.min = getTodayIsoLocal();
+        dp.addEventListener('change', () => {
+          pdfValidationIssues = pdfValidationIssues.filter((i) => i.field !== 'eventDate');
+          syncEventDateFromPicker();
+          validateSubmitContentLive();
+          syncLivePreview();
+        });
+      }
+      if (st) {
+        st.addEventListener('change', () => {
+          pdfValidationIssues = pdfValidationIssues.filter((i) => i.field !== 'eventTime');
+          syncEventTimeFromPickers();
+          validateSubmitContentLive();
+          syncLivePreview();
+        });
+      }
+      if (et) {
+        et.addEventListener('change', () => {
+          pdfValidationIssues = pdfValidationIssues.filter((i) => i.field !== 'eventTime');
+          syncEventTimeFromPickers();
+          validateSubmitContentLive();
+          syncLivePreview();
+        });
+      }
+      if (ud) {
+        ud.addEventListener('change', () => {
+          pdfValidationIssues = pdfValidationIssues.filter((i) => i.field !== 'eventTime');
+          syncEventTimeFromPickers();
+          validateSubmitContentLive();
+          syncLivePreview();
+        });
+      }
+      syncEventDateFromPicker();
+      syncEventTimeFromPickers();
+    }
+
+    function syncEventDateFromPicker() {
+      const dp = document.getElementById('eventDatePicker');
+      const hiddenDate = document.getElementById('eventDate');
+      const hint = document.getElementById('eventDateFormattedHint');
+      if (!dp || !hiddenDate) return;
+      const iso = String(dp.value || '').trim();
+      if (!iso) {
+        hiddenDate.value = '';
+        if (hint) hint.textContent = 'Hari dihitung otomatis sesuai kalender nyata.';
+        return;
+      }
+      const formatted = formatCalendarDateIDClient(iso);
+      hiddenDate.value = formatted;
+      if (hint) {
+        hint.textContent = formatted
+          ? `Format resmi di surat: ${formatted}`
+          : 'Tanggal kalender tidak valid.';
+      }
+    }
+
+    function syncEventTimeFromPickers() {
+      const st = document.getElementById('eventStartTime');
+      const et = document.getElementById('eventEndTime');
+      const ud = document.getElementById('eventTimeUntilDone');
+      const hiddenTime = document.getElementById('eventTime');
+      const hint = document.getElementById('eventTimeFormattedHint');
+      if (!st || !et || !hiddenTime) return;
+      const untilDone = Boolean(ud && ud.checked);
+      et.disabled = untilDone;
+      et.required = !untilDone;
+      const sVal = String(st.value || '').trim().replace(':', '.');
+      const eVal = String(et.value || '').trim().replace(':', '.');
+      if (!sVal) {
+        hiddenTime.value = '';
+        if (hint) hint.textContent = 'Pilih jam mulai kegiatan (24 jam).';
+        return;
+      }
+      if (untilDone) {
+        hiddenTime.value = `${sVal} WIB - selesai`;
+      } else {
+        hiddenTime.value = eVal ? `${sVal} - ${eVal} WIB` : '';
+      }
+      if (hint) {
+        hint.textContent = hiddenTime.value
+          ? `Format di surat: ${hiddenTime.value}`
+          : 'Pilih jam mulai dan selesai.';
+      }
+    }
+
+    function setEventDatePickerFromText(dateStr) {
+      const dp = document.getElementById('eventDatePicker');
+      const hiddenDate = document.getElementById('eventDate');
+      const calCheck = validateStrictCalendarDateClient(dateStr);
+      if (!calCheck.ok) {
+        if (dp) dp.value = '';
+        if (hiddenDate) hiddenDate.value = '';
+        syncEventDateFromPicker();
+        return { ok: false, message: calCheck.message };
+      }
+      const iso = extractFirstCalendarIsoClient(dateStr);
+      if (dp && iso) {
+        dp.value = iso;
+      }
+      syncEventDateFromPicker();
+      return { ok: true };
+    }
+
+    function setEventTimePickersFromText(timeStr) {
+      const st = document.getElementById('eventStartTime');
+      const et = document.getElementById('eventEndTime');
+      const ud = document.getElementById('eventTimeUntilDone');
+      const hiddenTime = document.getElementById('eventTime');
+      const timeCheck = validateStrictTimeRangeClient(timeStr);
+      if (!timeCheck.ok) {
+        if (hiddenTime) hiddenTime.value = '';
+        return { ok: false, message: timeCheck.message };
+      }
+      const toHhMm = (mins) =>
+        `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
+      if (st) st.value = toHhMm(timeCheck.start);
+      if (timeCheck.untilDone) {
+        if (ud) ud.checked = true;
+      } else {
+        if (ud) ud.checked = false;
+        if (et) et.value = toHhMm(timeCheck.end);
+      }
+      syncEventTimeFromPickers();
+      return { ok: true };
+    }
+
+    function validateSubmitContentLive() {
+      const contentAlert = document.getElementById('formContentValidationAlert');
+      const errors = [];
+      const fieldErrors = {};
+      const addErr = (field, msg) => {
+        errors.push(msg);
+        if (field && !fieldErrors[field]) fieldErrors[field] = msg;
+      };
+
+      pdfValidationIssues.forEach((issue) => addErr(issue.field, issue.message));
+
+      const regVal = (document.getElementById('regNumberInput')?.value || '').trim();
+      const todayRef = extractedLetterDate || formatTodayID();
+      if (regVal) {
+        const regCheck = validateOfficialRegNumberClient(regVal, todayRef);
+        if (!regCheck.ok) addErr('regNumberInput', regCheck.message);
+      }
+
+      const evDate = (document.getElementById('eventDate')?.value || '').trim();
+      const evTime = (document.getElementById('eventTime')?.value || '').trim();
+      if (evDate || evTime) {
+        const schCheck = validateEventScheduleClient(evDate || formatUpcomingDateID(1), evTime || '08.00 - 15.00 WIB', todayRef);
+        if (!schCheck.ok && ((evDate && schCheck.field === 'eventDate') || (evTime && schCheck.field === 'eventTime'))) {
+          addErr(schCheck.field === 'eventDate' ? 'eventDatePicker' : 'eventStartTime', schCheck.message);
+        }
+      }
+
+      const destVal = (document.getElementById('destination')?.value || '').trim();
+      const titleVal = (document.getElementById('docTitle')?.value || '').trim();
+      const eventVal = (document.getElementById('eventName')?.value || '').trim();
+      const locVal = (document.getElementById('location')?.value || '').trim();
+      const itemsVal = (document.getElementById('borrowedItems')?.value || '').trim();
+      if (destVal || titleVal || eventVal || locVal || itemsVal) {
+        const formalCheck = validateFormalLetterFieldsClient({
+          destination: destVal,
+          title: titleVal,
+          eventName: eventVal,
+          location: locVal,
+          borrowedItems: itemsVal
+        });
+        if (!formalCheck.ok) {
+          Object.entries(formalCheck.fieldErrors).forEach(([fld, msg]) => {
+            const curEl = document.getElementById(fld);
+            if (curEl && curEl.value.trim()) addErr(fld, msg);
+          });
+        }
+      }
+
+      if (contentAlert) {
+        if (errors.length > 0) {
+          contentAlert.style.display = 'block';
+          contentAlert.innerHTML = `<strong>Pemeriksaan Kualitas &amp; Jadwal Surat:</strong><ul style="margin: 4px 0 0 18px; padding: 0;">${errors.map((e) => `<li>${escapeHtml(e)}</li>`).join('')}</ul>`;
+        } else {
+          contentAlert.style.display = 'none';
+          contentAlert.innerHTML = '';
+        }
+      }
+      return { ok: errors.length === 0, errors, fieldErrors };
     }
 
     function renderAttachmentUi(hasError = false) {
@@ -1142,11 +1374,24 @@
         }
       }
 
+      pdfValidationIssues = [];
       const tglMatch = text.match(/Hari\s*,\s*Tanggal\s*:\s*([^\n]+)/i);
-      if (tglMatch) setVal('eventDate', tglMatch[1]);
+      if (tglMatch) {
+        filled++;
+        const dateRes = setEventDatePickerFromText(tglMatch[1].trim());
+        if (!dateRes.ok) {
+          pdfValidationIssues.push({ field: 'eventDatePicker', message: `${dateRes.message} (Tertulis di PDF: "${tglMatch[1].trim()}")` });
+        }
+      }
 
       const waktuMatch = text.match(/Waktu\s*:\s*([^\n]+)/i);
-      if (waktuMatch) setVal('eventTime', waktuMatch[1]);
+      if (waktuMatch) {
+        filled++;
+        const timeRes = setEventTimePickersFromText(waktuMatch[1].trim());
+        if (!timeRes.ok) {
+          pdfValidationIssues.push({ field: 'eventStartTime', message: `${timeRes.message} (Tertulis di PDF: "${waktuMatch[1].trim()}")` });
+        }
+      }
 
       const tempatMatch = text.match(/Tempat\s*:\s*([^\n]+)/i);
       if (tempatMatch) {
@@ -1543,12 +1788,14 @@
 
         const count = autofillFromPdfText(extractedText, file.name);
         const pdfSignerCheck = validateSignerFormLive();
-        if (!pdfSignerCheck.ok) {
+        const pdfContentCheck = validateSubmitContentLive();
+        if (!pdfSignerCheck.ok || !pdfContentCheck.ok) {
+          const allPdfIssues = [...pdfSignerCheck.errors, ...pdfContentCheck.errors];
           showParseBanner(
-            `Peringatan Identitas Penanda Tangan PDF "${file.name}": ${pdfSignerCheck.errors[0]} Perbaiki atau unggah berkas dengan identitas pejabat resmi yang sesuai sebelum menyimpan.`,
+            `Peringatan Validasi PDF "${file.name}": ${allPdfIssues[0]} Perbaiki atau unggah berkas dengan data resmi yang valid sebelum menyimpan.`,
             'error'
           );
-          showToast('Identitas penanda tangan pada PDF tidak sesuai pejabat terdaftar / akun aktif.', 'error');
+          showToast('Terdapat data tidak valid di PDF (identitas/tanggal/jam/nomor/teks).', 'error');
         } else if (count > 0) {
           showParseBanner(
             `Berhasil memverifikasi struktur surat (${parsed.numPages} hlm) & membaca ${count} kolom otomatis dari "${file.name}". Silakan periksa kembali seluruh kolom sebelum menyimpan.`,
@@ -1613,6 +1860,8 @@
       const submitterNim = document.getElementById('submitterNim').value.trim();
       const secretaryName = document.getElementById('secretaryName').value.trim();
       const secretaryNim = document.getElementById('secretaryNim').value.trim();
+      syncEventDateFromPicker();
+      syncEventTimeFromPickers();
       const eventDate = document.getElementById('eventDate').value.trim();
       const eventTime = document.getElementById('eventTime').value.trim();
       const location = document.getElementById('location').value.trim();
@@ -1621,8 +1870,8 @@
       const rawContact = sanitizePhoneDigits(contactInput.value).slice(0, 15);
       contactInput.value = rawContact;
 
-      if (!eventName || eventName.length < 3 || !docTitle || docTitle.length < 5 || !location || location.length < 3 || !borrowedItems || !destination || !eventDate || !eventTime || !secretaryName || !submitterName) {
-        alert('Harap lengkapi semua kolom wajib (Perihal min. 5 karakter, Kegiatan min. 3 karakter, Tanggal/Waktu/Lokasi/Penanda tangan).');
+      if (!eventName || !docTitle || !location || !borrowedItems || !destination || !eventDate || !eventTime || !secretaryName || !submitterName) {
+        alert('Harap lengkapi semua kolom wajib (Tujuan, Perihal, Kegiatan, Tanggal kalender nyata, Jam 24 jam, Lokasi, dan Penanda tangan).');
         return;
       }
 
@@ -1657,10 +1906,34 @@
       contactInput.value = contactPerson;
 
       const todayID = extractedLetterDate || formatTodayID();
+      if (customReg) {
+        const regCheck = validateOfficialRegNumberClient(customReg, todayID);
+        if (!regCheck.ok) {
+          alert(regCheck.message);
+          document.getElementById('regNumberInput').focus();
+          return;
+        }
+      }
+
+      const formalFieldCheck = validateFormalLetterFieldsClient({
+        title: docTitle,
+        eventName,
+        destination,
+        location,
+        borrowedItems
+      });
+      if (!formalFieldCheck.ok) {
+        alert(`Isian Surat Ditolak (Harap Gunakan Bahasa Formal & Lokasi Kampus yang Jelas):\n\n${formalFieldCheck.errors.join('\n')}`);
+        const firstFormal = Object.keys(formalFieldCheck.fieldErrors || {})[0];
+        const formalEl = firstFormal ? document.getElementById(firstFormal) : null;
+        if (formalEl) formalEl.focus();
+        return;
+      }
+
       const scheduleCheck = validateEventScheduleClient(eventDate, eventTime, todayID);
       if (!scheduleCheck.ok) {
         alert(scheduleCheck.message);
-        const badEl = document.getElementById(scheduleCheck.field);
+        const badEl = document.getElementById(scheduleCheck.field === 'eventTime' ? 'eventStartTime' : 'eventDatePicker');
         if (badEl) badEl.focus();
         return;
       }
@@ -1686,9 +1959,12 @@
       try {
         const nowMs = Date.now();
         const code = docType.includes('Kegiatan') ? 'PH' : 'PM';
-        const seqSuffix = String(nowMs % 10000).padStart(4, '0');
+        const seq3 = String(Math.min(999, (getDocs().length + 1))).padStart(3, '0');
+        const subSuffix = String(nowMs % 90 + 10);
+        const nowObj = new Date();
+        const autoRoman = ROMAN_MONTHS_CLIENT[nowObj.getMonth()] || 'XII';
         const newId = `DOC-UNTIDAR-${nowMs.toString(36).toUpperCase()}`;
-        const newReg = customReg || `${seqSuffix}/E/${code}/HIMATIF/UNTIDAR/${new Date().getFullYear()}`;
+        const newReg = customReg || `${seq3}.${subSuffix}/E/${code}/HIMATIF/UNTIDAR/${autoRoman}/${nowObj.getFullYear()}`;
 
         const newUUID = (typeof crypto !== 'undefined' && crypto.randomUUID)
           ? crypto.randomUUID()

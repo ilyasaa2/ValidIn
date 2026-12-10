@@ -732,7 +732,221 @@ function parseIndonesianEventEnd(str) {
   return parsedDates[parsedDates.length - 1];
 }
 
+const ROMAN_MONTHS = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
+const INDONESIAN_DAYS_LIST = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+const INDONESIAN_MONTHS_LIST = [
+  'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+  'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+];
+
+function getCalendarMonthMap() {
+  return {
+    januari: 1, jan: 1,
+    februari: 2, feb: 2, pebruari: 2,
+    maret: 3, mar: 3,
+    april: 4, apr: 4,
+    mei: 5,
+    juni: 6, jun: 6,
+    juli: 7, jul: 7,
+    agustus: 8, agt: 8, ags: 8, agu: 8, aug: 8,
+    september: 9, sep: 9, sept: 9,
+    oktober: 10, okt: 10, oct: 10,
+    november: 11, nov: 11, nopember: 11,
+    desember: 12, des: 12, dec: 12
+  };
+}
+
+function isRealCalendarDate(year, month, day) {
+  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) return false;
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const dt = new Date(year, month - 1, day);
+  return dt.getFullYear() === year && dt.getMonth() === month - 1 && dt.getDate() === day;
+}
+
+function validateStrictCalendarDate(eventDateStr) {
+  const raw = String(eventDateStr || '').trim();
+  if (!raw) {
+    return { ok: false, message: 'Hari dan tanggal kegiatan wajib diisi.' };
+  }
+  if (/menyesuaikan/i.test(raw)) {
+    return { ok: false, message: 'Tanggal pelaksanaan harus berupa tanggal kalender yang pasti.' };
+  }
+
+  const monthMap = getCalendarMonthMap();
+  const parsedList = [];
+  const defaultYearMatch = raw.match(/\b(20\d{2})\b/);
+  const fallbackYear = defaultYearMatch ? Number(defaultYearMatch[1]) : getWibCalendarToday().year;
+
+  const idRegex = /(?:(minggu|senin|selasa|rabu|kamis|jumat|sabtu)\s*(?:,\s*)?)?(\d{1,2})\s*(?:[-–—s/d]+\s*(\d{1,2})\s*)?(januari|jan|februari|feb|pebruari|maret|mar|april|apr|mei|juni|jun|juli|jul|agustus|agt|ags|agu|aug|september|sep|sept|oktober|okt|oct|november|nov|nopember|desember|des)\s*(20\d{2})?/gi;
+  let m;
+  while ((m = idRegex.exec(raw)) !== null) {
+    const dayNameRaw = m[1] ? m[1].toLowerCase() : null;
+    const d1 = Number(m[2]);
+    const d2 = m[3] ? Number(m[3]) : null;
+    const month = monthMap[m[4].toLowerCase()];
+    const year = m[5] ? Number(m[5]) : fallbackYear;
+
+    if (!isRealCalendarDate(year, month, d1) || (d2 !== null && !isRealCalendarDate(year, month, d2))) {
+      return { ok: false, message: 'Tanggal atau nama hari pada dokumen tidak valid menurut kalender.' };
+    }
+    if (dayNameRaw) {
+      const actualDayName = INDONESIAN_DAYS_LIST[new Date(year, month - 1, d1).getDay()].toLowerCase();
+      if (dayNameRaw !== actualDayName) {
+        return { ok: false, message: 'Tanggal atau nama hari pada dokumen tidak valid menurut kalender.' };
+      }
+    }
+    parsedList.push({ year, month, day: d2 || d1 });
+  }
+
+  // Also verify paired multiple day names before dates, e.g. "Minggu dan Sabtu, 27 September dan 3 Oktober 2026"
+  const leadingDaysMatch = raw.match(/^([A-Za-z,\s]+?),\s*(?=\d)/);
+  if (leadingDaysMatch && parsedList.length > 0) {
+    const dayTokens = leadingDaysMatch[1].match(/\b(minggu|senin|selasa|rabu|kamis|jumat|sabtu)\b/gi) || [];
+    if (dayTokens.length > 0 && dayTokens.length <= parsedList.length) {
+      for (let i = 0; i < dayTokens.length; i++) {
+        const dt = new Date(parsedList[i].year, parsedList[i].month - 1, parsedList[i].day);
+        const expectedDay = INDONESIAN_DAYS_LIST[dt.getDay()].toLowerCase();
+        if (dayTokens[i].toLowerCase() !== expectedDay) {
+          return { ok: false, message: 'Tanggal atau nama hari pada dokumen tidak valid menurut kalender.' };
+        }
+      }
+    }
+  }
+
+  const isoMatch = raw.match(/\b(20\d{2})-(\d{1,2})-(\d{1,2})\b/);
+  if (isoMatch) {
+    const y = Number(isoMatch[1]);
+    const mo = Number(isoMatch[2]);
+    const d = Number(isoMatch[3]);
+    if (!isRealCalendarDate(y, mo, d)) {
+      return { ok: false, message: 'Tanggal atau nama hari pada dokumen tidak valid menurut kalender.' };
+    }
+    parsedList.push({ year: y, month: mo, day: d });
+  }
+
+  if (parsedList.length === 0) {
+    return { ok: false, message: 'Tanggal atau nama hari pada dokumen tidak valid menurut kalender.' };
+  }
+  return { ok: true, dates: parsedList };
+}
+
+function validateStrictTimeRange(eventTimeStr) {
+  const raw = String(eventTimeStr || '').trim();
+  if (!raw) {
+    return { ok: false, message: 'Waktu pelaksanaan kegiatan wajib diisi.' };
+  }
+  const untilDoneMatch = raw.match(/^(\d{1,2})[:.](\d{2})\s*(?:WIB\s*)?(?:[-–—]|s\.?\s*d\.?|sampai(?:\s+dengan)?)\s*selesai$/i);
+  if (untilDoneMatch) {
+    const sh = Number(untilDoneMatch[1]);
+    const sm = Number(untilDoneMatch[2]);
+    if (sh < 0 || sh > 23 || sm < 0 || sm > 59) {
+      return { ok: false, message: 'Jam mulai tidak valid (wajib 00.00 - 23.59 WIB).' };
+    }
+    return { ok: true, start: sh * 60 + sm, untilDone: true };
+  }
+  const rangeMatch = raw.match(/^(\d{1,2})[:.](\d{2})\s*[-–—]\s*(\d{1,2})[:.](\d{2})(?:\s*WIB)?$/i)
+    || raw.match(/(\d{1,2})[:.](\d{2})\s*(?:[-–—]|s\.?\s*d\.?)\s*(\d{1,2})[:.](\d{2})/i);
+  if (!rangeMatch) {
+    return { ok: false, message: 'Format waktu tidak valid. Gunakan format 24 jam (00.00 - 23.59 WIB).' };
+  }
+  const sh = Number(rangeMatch[1]);
+  const sm = Number(rangeMatch[2]);
+  const eh = Number(rangeMatch[3]);
+  const em = Number(rangeMatch[4]);
+  if (sh < 0 || sh > 23 || eh < 0 || eh > 23 || sm < 0 || sm > 59 || em < 0 || em > 59) {
+    return { ok: false, message: 'Jam kegiatan tidak valid: Wajib dalam rentang 00.00 - 23.59 WIB.' };
+  }
+  const start = sh * 60 + sm;
+  const end = eh * 60 + em;
+  if (end <= start) {
+    return { ok: false, message: 'Jam selesai kegiatan harus setelah jam mulai.' };
+  }
+  return { ok: true, start, end };
+}
+
+function resolveLetterMonthYear(letterDateStr) {
+  const todayWib = getWibCalendarToday();
+  if (letterDateStr) {
+    const cal = parseIndonesianEventEnd(letterDateStr);
+    if (cal && isRealCalendarDate(cal.year, cal.month, cal.day)) {
+      return { month: cal.month, year: cal.year, display: String(letterDateStr).trim() };
+    }
+  }
+  return {
+    month: todayWib.month,
+    year: todayWib.year,
+    display: `${todayWib.day} ${INDONESIAN_MONTHS_LIST[todayWib.month - 1]} ${todayWib.year}`
+  };
+}
+
+function validateOfficialRegNumber(regNumberStr, letterDateStr) {
+  const clean = String(regNumberStr || '').trim().replace(/\s*\/\s*/g, '/').replace(/\s+/g, ' ');
+  if (!clean) return { ok: true };
+  const pattern = /^(\d{3}(?:\.[A-Za-z0-9]{1,2})?)\/([A-Za-z]{1,4})\/([A-Za-z]{2,4})\/HIMATIF\/UNTIDAR\/(I|II|III|IV|V|VI|VII|VIII|IX|X|XI|XII)\/(\d{4})$/i;
+  const match = clean.match(pattern);
+  if (!match) {
+    return {
+      ok: false,
+      message: `Format nomor surat "${clean}" tidak sesuai standar resmi (3 digit/Kode/Kode/HIMATIF/UNTIDAR/BulanRomawi/Tahun, contoh: 024/E/PH/HIMATIF/UNTIDAR/XII/2026).`
+    };
+  }
+  const ref = resolveLetterMonthYear(letterDateStr);
+  const expectedRoman = ROMAN_MONTHS[ref.month - 1];
+  const actualRoman = match[4].toUpperCase();
+  const actualYear = Number(match[5]);
+  if (actualRoman !== expectedRoman || actualYear !== ref.year) {
+    return {
+      ok: false,
+      message: `Nomor surat "${clean}" tidak sinkron dengan tanggal pembuatan surat (${ref.display}): wajib memakai "/${expectedRoman}/${ref.year}", bukan "/${actualRoman}/${actualYear}".`
+    };
+  }
+  return { ok: true, clean };
+}
+
+function validateFormalLetterFields({ title, eventName, destination, location, borrowedItems }) {
+  const errors = {};
+  const countWords = (s) => String(s || '').trim().split(/\s+/).filter((w) => w.replace(/[^A-Za-z0-9]/g, '').length >= 2).length;
+  const hasRepeatNoise = (s) => /(.)\1{4,}/.test(String(s || ''));
+
+  const cleanTitle = String(title || '').trim();
+  if (cleanTitle.length < 10 || countWords(cleanTitle) < 3 || hasRepeatNoise(cleanTitle)) {
+    errors.title = ['Perihal surat harus jelas dan formal (minimal 10 karakter dan 3 kata bermakna).'];
+  }
+
+  const cleanEvent = String(eventName || '').trim();
+  if (cleanEvent.length < 8 || countWords(cleanEvent) < 2 || hasRepeatNoise(cleanEvent)) {
+    errors.eventName = ['Nama program kerja/kegiatan harus lengkap dan jelas (minimal 8 karakter dan 2 kata).'];
+  }
+
+  if (destination !== undefined) {
+    const cleanDest = String(destination || '').trim();
+    const hasRecipientCue = /\b(yth|dekan|wakil|rektor|kepala|ketua|pembina|dosen|pengelola|laboran|bapak|ibu|unit|bagian|fakultas|universitas|tidar|untidar|himatif|ormawa|ft|satpam|keamanan)\b/i.test(cleanDest);
+    if (cleanDest.length < 10 || countWords(cleanDest) < 2 || !hasRecipientCue || hasRepeatNoise(cleanDest)) {
+      errors.destination = ['Tujuan surat harus mencantumkan sapaan/jabatan resmi kampus (mis. Yth. Dekan Fakultas Teknik di Universitas Tidar).'];
+    }
+  }
+
+  const cleanLoc = String(location || '').trim();
+  const hasVenueCue = /\b(gedung|ruang|ruangan|kelas|auditorium|lab|laboratorium|aula|ft|untidar|kampus|lapangan|taman|lantai|hall|masjid|perpustakaan|sekretariat|himatif|pendopo|gsg|pos|e\.?\d+|r\.?\d+)\b/i.test(cleanLoc);
+  if (cleanLoc.length < 6 || (!hasVenueCue && countWords(cleanLoc) < 2) || hasRepeatNoise(cleanLoc)) {
+    errors.location = ['Tempat/lokasi harus berupa ruangan atau lokasi kegiatan resmi yang valid (mis. Gedung FT 03 Ruang Kelas E.03.3.04).'];
+  }
+
+  if (borrowedItems !== undefined && String(borrowedItems || '').trim() !== '') {
+    const cleanItems = String(borrowedItems || '').trim();
+    if (cleanItems.length < 8 || countWords(cleanItems) < 2 || hasRepeatNoise(cleanItems)) {
+      errors.borrowedItems = ['Keterangan/rincian permohonan harus jelas dan formal (minimal 8 karakter dan 2 kata).'];
+    }
+  }
+
+  return errors;
+}
+
 function validateScheduleChronology(eventDateStr, letterDateStr) {
+  const calCheck = validateStrictCalendarDate(eventDateStr);
+  if (!calCheck.ok) {
+    return calCheck;
+  }
   const endCal = parseIndonesianEventEnd(eventDateStr);
   if (!endCal) return { ok: true };
   const todayWib = getWibCalendarToday();
@@ -1353,15 +1567,22 @@ app.post('/api/v1/documents', authenticateIfPresent, async (req, res) => {
   }
 
   const errors = {};
-  if (!String(body.title || '').trim() || String(body.title || '').trim().length < 5) {
-    errors.title = ['Perihal atau judul surat wajib diisi minimal 5 karakter.'];
+  const formalErrors = validateFormalLetterFields({
+    title: body.title,
+    eventName: body.eventName,
+    destination: body.destination,
+    location: body.location,
+    borrowedItems: body.borrowedItems
+  });
+  Object.assign(errors, formalErrors);
+
+  if (body.regNumber !== undefined && String(body.regNumber).trim()) {
+    const regCheck = validateOfficialRegNumber(body.regNumber, body.letterDate);
+    if (!regCheck.ok) {
+      errors.regNumber = [regCheck.message];
+    }
   }
-  if (!String(body.eventName || '').trim() || String(body.eventName || '').trim().length < 3) {
-    errors.eventName = ['Nama kegiatan wajib diisi minimal 3 karakter.'];
-  }
-  if (!String(body.location || '').trim() || String(body.location || '').trim().length < 3) {
-    errors.location = ['Tempat atau ruangan yang dipinjam wajib diisi.'];
-  }
+
   if (!String(body.eventDate || '').trim()) {
     errors.eventDate = ['Hari dan tanggal kegiatan wajib diisi.'];
   } else {
@@ -1373,9 +1594,9 @@ app.post('/api/v1/documents', authenticateIfPresent, async (req, res) => {
   if (!String(body.eventTime || '').trim()) {
     errors.eventTime = ['Waktu pelaksanaan kegiatan wajib diisi.'];
   } else {
-    const range = parseTimeRangeMinutes(body.eventTime);
-    if (range && range.end <= range.start) {
-      errors.eventTime = ['Jam selesai kegiatan harus setelah jam mulai.'];
+    const timeCheck = validateStrictTimeRange(body.eventTime);
+    if (!timeCheck.ok) {
+      errors.eventTime = [timeCheck.message];
     }
   }
   if (!String(body.submitterName || '').trim()) {
@@ -1496,7 +1717,10 @@ app.post('/api/v1/documents', authenticateIfPresent, async (req, res) => {
   const canonicalPembinaName = pembinaOfficial ? pembinaOfficial.name : defaultPembina.name;
   const canonicalPembinaNip = pembinaOfficial ? pembinaOfficial.idNum : defaultPembina.idNum;
 
-  const regNumber = String(body.regNumber || '').trim().replace(/\s+/g, ' ') || `${seq}.${suffix}/E/${code}/HIMATIF/UNTIDAR/${new Date().getFullYear()}`;
+  const refDateInfo = resolveLetterMonthYear(body.letterDate);
+  const autoRoman = ROMAN_MONTHS[refDateInfo.month - 1];
+  const regNumber = String(body.regNumber || '').trim().replace(/\s*\/\s*/g, '/').replace(/\s+/g, ' ')
+    || `${seq}.${suffix.slice(0, 2).toLowerCase()}/E/${code}/HIMATIF/UNTIDAR/${autoRoman}/${refDateInfo.year}`;
   const targetRegKey = normalizeRegNumberKey(regNumber);
   const duplicateReg = store.docs.find(
     (d) => normalizeRegNumberKey(d.regNumber) === targetRegKey
@@ -1604,15 +1828,31 @@ app.put('/api/v1/documents/:id', authenticateIfPresent, async (req, res) => {
   }
 
   const body = req.body || {};
-  if (body.title !== undefined && String(body.title).trim().length < 5) {
+  const editFormalErrors = validateFormalLetterFields({
+    title: body.title !== undefined ? body.title : doc.title,
+    eventName: body.eventName !== undefined ? body.eventName : doc.eventName,
+    destination: body.destination !== undefined ? body.destination : doc.destination,
+    location: body.location !== undefined ? body.location : doc.location,
+    borrowedItems: body.borrowedItems !== undefined ? body.borrowedItems : doc.borrowedItems
+  });
+  const firstEditFormalKey = Object.keys(editFormalErrors)[0];
+  if (firstEditFormalKey) {
     return res.status(422).json({
       status: 'error',
-      message: 'Perihal atau judul surat wajib diisi minimal 5 karakter.',
-      errors: { title: ['Perihal atau judul surat wajib diisi minimal 5 karakter.'] }
+      message: editFormalErrors[firstEditFormalKey][0],
+      errors: editFormalErrors
     });
   }
   if (body.regNumber !== undefined && String(body.regNumber).trim()) {
-    const cleanReg = String(body.regNumber).trim().replace(/\s+/g, ' ');
+    const cleanReg = String(body.regNumber).trim().replace(/\s*\/\s*/g, '/').replace(/\s+/g, ' ');
+    const editRegCheck = validateOfficialRegNumber(cleanReg, body.letterDate || doc.createdAt);
+    if (!editRegCheck.ok) {
+      return res.status(422).json({
+        status: 'error',
+        message: editRegCheck.message,
+        errors: { regNumber: [editRegCheck.message] }
+      });
+    }
     const targetEditRegKey = normalizeRegNumberKey(cleanReg);
     const dupReg = store.docs.find(
       (d) => d.id !== doc.id && normalizeRegNumberKey(d.regNumber) === targetEditRegKey
@@ -1637,12 +1877,12 @@ app.put('/api/v1/documents/:id', authenticateIfPresent, async (req, res) => {
     }
   }
   if (body.eventTime !== undefined) {
-    const range = parseTimeRangeMinutes(body.eventTime);
-    if (range && range.end <= range.start) {
+    const timeEditCheck = validateStrictTimeRange(body.eventTime);
+    if (!timeEditCheck.ok) {
       return res.status(422).json({
         status: 'error',
-        message: 'Jam selesai kegiatan harus setelah jam mulai.',
-        errors: { eventTime: ['Jam selesai kegiatan harus setelah jam mulai.'] }
+        message: timeEditCheck.message,
+        errors: { eventTime: [timeEditCheck.message] }
       });
     }
   }
@@ -1857,6 +2097,27 @@ app.post('/api/v1/documents/:id/approve', authenticateIfPresent, async (req, res
     });
   }
 
+  const getApproveContentGuardError = () => {
+    const calGuard = validateStrictCalendarDate(doc.eventDate);
+    if (!calGuard.ok) return `Pengesahan ditolak: ${calGuard.message}`;
+    const timeGuard = validateStrictTimeRange(doc.eventTime);
+    if (!timeGuard.ok) return `Pengesahan ditolak: ${timeGuard.message}`;
+    if (doc.regNumber && doc.regNumber !== '-') {
+      const regGuard = validateOfficialRegNumber(doc.regNumber, doc.createdAt);
+      if (!regGuard.ok) return `Pengesahan ditolak: ${regGuard.message}`;
+    }
+    const textGuardErrors = validateFormalLetterFields({
+      title: doc.title,
+      eventName: doc.eventName,
+      destination: doc.destination,
+      location: doc.location,
+      borrowedItems: doc.borrowedItems
+    });
+    const firstKey = Object.keys(textGuardErrors)[0];
+    if (firstKey) return `Pengesahan ditolak: ${textGuardErrors[firstKey][0]}`;
+    return null;
+  };
+
   const { dispositionNote } = req.body || {};
   const effectiveRole = req.authUser.role;
   const dateStr = formatDateID();
@@ -1884,6 +2145,8 @@ app.post('/api/v1/documents/:id/approve', authenticateIfPresent, async (req, res
         message: secIdCheck.message
       });
     }
+    const guardErr = getApproveContentGuardError();
+    if (guardErr) return res.status(422).json({ status: 'error', message: guardErr });
     doc.secretaryApproval = {
       by: signerName,
       npm: signerId,
@@ -1908,6 +2171,8 @@ app.post('/api/v1/documents/:id/approve', authenticateIfPresent, async (req, res
         message: pelIdCheck.message
       });
     }
+    const guardErr = getApproveContentGuardError();
+    if (guardErr) return res.status(422).json({ status: 'error', message: guardErr });
     const pelId = signerId;
     doc.pelaksanaApproval = {
       by: signerName,
@@ -1948,6 +2213,8 @@ app.post('/api/v1/documents/:id/approve', authenticateIfPresent, async (req, res
         message: ketuaIdCheck.message
       });
     }
+    const guardErr = getApproveContentGuardError();
+    if (guardErr) return res.status(422).json({ status: 'error', message: guardErr });
     const ketuaId = signerId;
     doc.ketuaApproval = {
       by: signerName,
@@ -1990,6 +2257,8 @@ app.post('/api/v1/documents/:id/approve', authenticateIfPresent, async (req, res
         message: wadekIdCheck.message
       });
     }
+    const guardErr = getApproveContentGuardError();
+    if (guardErr) return res.status(422).json({ status: 'error', message: guardErr });
     const nip = signerId;
     doc.pembinaApproval = {
       by: signerName,
