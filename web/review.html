@@ -502,7 +502,7 @@
   <footer class="site-footer" id="siteFooter"></footer>
 
   <script src="js/qrcode.js?v=0.4.6"></script>
-  <script src="js/shared.js?v=0.4.8"></script>
+  <script src="js/shared.js?v=0.4.9"></script>
   <script>
     let activeDoc = null;
     let currentReviewDocId = '';
@@ -897,13 +897,19 @@
         if (topEditBtn) topEditBtn.style.display = canSecEdit ? 'inline-flex' : 'none';
       }
 
-      const secName = (doc.secretaryApproval && doc.secretaryApproval.by) || doc.secretaryName || 'Sekretaris Panitia';
-      const secNim = (doc.secretaryApproval && doc.secretaryApproval.npm) || doc.secretaryNim || '-';
-      const subName = (doc.pelaksanaApproval && doc.pelaksanaApproval.by) || doc.submitterName || 'Ketua Pelaksana';
-      const subNim = (doc.pelaksanaApproval && doc.pelaksanaApproval.npm) || doc.submitterNim || '-';
-      const ketName = (doc.ketuaApproval && doc.ketuaApproval.by) || doc.ketuaName || 'Naufal Miftakhul Siddiq';
-      const ketNim = (doc.ketuaApproval && doc.ketuaApproval.npm) || doc.ketuaNim || '2440506060';
-      const pembinaName = (doc.pembinaApproval && doc.pembinaApproval.by) || 'Dr. Sigit Iswahyudi, S.T., M.T.';
+      const secSeal = resolveVerifiedApprovalRenderClient(doc, 'sekretaris');
+      const pelSeal = resolveVerifiedApprovalRenderClient(doc, 'ketua_pelaksana');
+      const ketSeal = resolveVerifiedApprovalRenderClient(doc, 'ketua_himatif');
+      const wadSeal = resolveVerifiedApprovalRenderClient(doc, 'wadek');
+
+      const secName = secSeal.verified ? secSeal.name : (doc.secretaryName || 'Sekretaris Panitia');
+      const secNim = secSeal.verified ? secSeal.idNum : (doc.secretaryNim || '-');
+      const subName = pelSeal.verified ? pelSeal.name : (doc.submitterName || 'Ketua Pelaksana');
+      const subNim = pelSeal.verified ? pelSeal.idNum : (doc.submitterNim || '-');
+      const ketName = ketSeal.verified ? ketSeal.name : (doc.ketuaName || 'Naufal Miftakhul Siddiq');
+      const ketNim = ketSeal.verified ? ketSeal.idNum : (doc.ketuaNim || '2440506060');
+      const pembinaName = wadSeal.verified ? wadSeal.name : (doc.pembinaName || 'Dr. Sigit Iswahyudi, S.T., M.T.');
+      const pembinaNip = wadSeal.verified ? wadSeal.idNum : (doc.pembinaNip || '197510302021211005');
       const needsKetua = doc.requiresKetua !== false;
       const needsPembina = doc.requiresPembina !== false;
 
@@ -941,6 +947,10 @@
       document.getElementById('paperSignSecretaryNim').textContent = `NPM. ${secNim}`;
       document.getElementById('paperSignKetua').textContent = ketName;
       document.getElementById('paperSignKetuaNim').textContent = `NPM. ${ketNim}`;
+      const pembinaNameEl = document.getElementById('signPembinaName');
+      const pembinaNipEl = document.getElementById('signPembinaNip');
+      if (pembinaNameEl) pembinaNameEl.textContent = pembinaName;
+      if (pembinaNipEl) pembinaNipEl.textContent = `NIP. ${pembinaNip}`;
       const cpDisplay = doc.contactName
         ? `${doc.contactPerson} (${doc.contactName})`
         : doc.contactPerson;
@@ -1040,35 +1050,41 @@
         dispBox.style.display = 'none';
       }
 
-      // 1. Sekretaris Space
+      // 1. Sekretaris Space (Hanya render jika identitas terverifikasi & lolos validasi)
       const signSecretary = document.getElementById('signSecretarySpace');
-      if (doc.secretaryApproval) {
+      if (secSeal.verified) {
         signSecretary.innerHTML = `
-          <div class="signature-script" style="font-size: 1.45rem; color: #1e3a8a; font-style: italic;">${escapeHtml(formatShortSign(secName))}</div>
-          <div style="font-size: 0.65rem; color: #0284c7; font-weight: 700; margin-top: -2px;">(Paraf: ${escapeHtml(doc.secretaryApproval.at)})</div>
+          <div class="signature-script" style="font-size: 1.45rem; color: #1e3a8a; font-style: italic;">${escapeHtml(formatShortSign(secSeal.name))}</div>
+          <div style="font-size: 0.65rem; color: #0284c7; font-weight: 700; margin-top: -2px;">(Paraf: ${escapeHtml(secSeal.at)})</div>
         `;
+      } else if (secSeal.hasApproval) {
+        signSecretary.innerHTML = `<span style="font-size: 0.68rem; color: #b91c1c; font-weight: 700;">Paraf ditahan (identitas tidak valid)</span>`;
       } else {
         signSecretary.innerHTML = `<span style="font-size: 0.72rem; color: #a1a1aa; font-style: italic;">Menunggu paraf</span>`;
       }
 
       // 2. Pelaksana Space
       const signPelaksana = document.getElementById('signPelaksanaSpace');
-      if (doc.pelaksanaApproval) {
+      if (pelSeal.verified) {
         signPelaksana.innerHTML = `
           <div class="stamp-round-himatif" style="border-style: dotted; font-size: 0.52rem; width: 62px; height: 62px; border-color: #2563eb; color: #2563eb;">PANITIA<br>PELAKSANA</div>
-          <div class="signature-script" style="font-size: 1.4rem; color: #1e3a8a; z-index: 2; font-style: italic;">${escapeHtml(formatShortSign(subName))}</div>
+          <div class="signature-script" style="font-size: 1.4rem; color: #1e3a8a; z-index: 2; font-style: italic;">${escapeHtml(formatShortSign(pelSeal.name))}</div>
         `;
+      } else if (pelSeal.hasApproval) {
+        signPelaksana.innerHTML = `<span style="font-size: 0.68rem; color: #b91c1c; font-weight: 700;">Stempel ditahan (identitas tidak valid)</span>`;
       } else {
         signPelaksana.innerHTML = `<span style="font-size: 0.72rem; color: #a1a1aa; font-style: italic;">Menunggu tanda tangan</span>`;
       }
 
       // 3. Ketua HIMATIF Space
       const signKetua = document.getElementById('signKetuaSpace');
-      if (doc.status === 'menunggu_pembina' || doc.status === 'disetujui' || doc.ketuaApproval) {
+      if (ketSeal.verified) {
         signKetua.innerHTML = `
           <div class="stamp-round-himatif">HIMATIF<br>UNTIDAR</div>
-          <div class="signature-script" style="font-size: 1.45rem; color: #1e3a8a; z-index: 2; font-style: italic;">${escapeHtml(formatShortSign(ketName))}</div>
+          <div class="signature-script" style="font-size: 1.45rem; color: #1e3a8a; z-index: 2; font-style: italic;">${escapeHtml(formatShortSign(ketSeal.name))}</div>
         `;
+      } else if (ketSeal.hasApproval) {
+        signKetua.innerHTML = `<span style="font-size: 0.68rem; color: #b91c1c; font-weight: 700;">Stempel ditahan (identitas tidak valid)</span>`;
       } else {
         signKetua.innerHTML = `<span style="font-size: 0.72rem; color: #a1a1aa; font-style: italic;">Menunggu persetujuan</span>`;
       }
@@ -1076,11 +1092,23 @@
       // 4. Pembina / Wadek FT Space
       const signPembina = document.getElementById('signPembinaSpace');
       const qrSeal = document.getElementById('paperQrSealArea');
-      if (doc.status === 'disetujui') {
+      const allRequiredSealsVerified = Boolean(
+        doc.status === 'disetujui' &&
+        pelSeal.verified &&
+        (!needsKetua || ketSeal.verified) &&
+        (!needsPembina || wadSeal.verified)
+      );
+      if (wadSeal.verified) {
         signPembina.innerHTML = `
           <div class="stamp-round-fakultas">FAKULTAS<br>TEKNIK</div>
-          <div class="signature-script" style="font-size: 1.45rem; color: #1e3a8a; z-index: 2; font-style: italic;">${escapeHtml(formatShortSign(pembinaName))}</div>
+          <div class="signature-script" style="font-size: 1.45rem; color: #1e3a8a; z-index: 2; font-style: italic;">${escapeHtml(formatShortSign(wadSeal.name))}</div>
         `;
+      } else if (wadSeal.hasApproval) {
+        signPembina.innerHTML = `<span style="font-size: 0.68rem; color: #b91c1c; font-weight: 700;">Stempel Fakultas ditahan (gelar/NIP tidak valid)</span>`;
+      } else {
+        signPembina.innerHTML = `<span style="font-size: 0.72rem; color: #a1a1aa; font-style: italic;">Menunggu disposisi</span>`;
+      }
+      if (allRequiredSealsVerified) {
         qrSeal.style.display = 'flex';
         document.getElementById('paperQrTokenText').textContent = `UUID: ${doc.qrToken || doc.id}`;
         const qrContainer = document.getElementById('paperQrCodeGraphic');
@@ -1577,8 +1605,8 @@
       return runLockedAction(async () => {
         const session = requireDocActionGuard('approve:sekretaris');
         if (!session) return;
-        const signerName = session.name || activeDoc.secretaryName || 'Hanif Abdillah Alatas';
-        const signerId = session.idNum || activeDoc.secretaryNim || '2420506041';
+        const signerName = session.userName || session.name || activeDoc.secretaryName;
+        const signerId = session.userId || session.idNum || activeDoc.secretaryNim;
         const res = await syncApproveDoc(activeDoc.id, 'sekretaris', undefined, { signerName, signerId });
         if (!res.ok) {
           if (res.networkError) {
@@ -1602,8 +1630,8 @@
       return runLockedAction(async () => {
         const session = requireDocActionGuard('approve:ketua_pelaksana');
         if (!session) return;
-        const signerName = session.name || activeDoc.submitterName || 'Emannuel Henji Pratama Putra';
-        const signerId = session.idNum || activeDoc.submitterNim || '2505060012';
+        const signerName = session.userName || session.name || activeDoc.submitterName;
+        const signerId = session.userId || session.idNum || activeDoc.submitterNim;
         const res = await syncApproveDoc(activeDoc.id, 'ketua_pelaksana', undefined, { signerName, signerId });
         if (!res.ok) {
           if (res.networkError) {
@@ -1637,8 +1665,8 @@
           if (res.networkError) {
             activeDoc.status = needsPembina ? 'menunggu_pembina' : 'disetujui';
             activeDoc.ketuaApproval = {
-              by: session.name || activeDoc.ketuaName || 'Naufal Miftakhul Siddiq',
-              npm: session.idNum || activeDoc.ketuaNim || '2440506060',
+              by: session.userName || session.name || activeDoc.ketuaName,
+              npm: session.userId || session.idNum || activeDoc.ketuaNim,
               role: 'Ketua HIMATIF UNTIDAR',
               at: formatTodayID()
             };
@@ -1699,8 +1727,8 @@
             activeDoc.status = 'disetujui';
             activeDoc.dispositionNote = finalNote;
             activeDoc.pembinaApproval = {
-              by: session.name || 'Dr. Sigit Iswahyudi, S.T., M.T.',
-              nip: session.idNum || '197510302021211005',
+              by: session.userName || session.name,
+              nip: session.userId || session.idNum,
               role: 'Wakil Dekan Bidang Akademik dan Kemahasiswaan Fakultas Teknik',
               at: formatTodayID()
             };

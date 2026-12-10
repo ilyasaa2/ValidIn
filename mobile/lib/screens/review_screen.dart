@@ -930,8 +930,20 @@ class _OfficialPaperCard extends StatelessWidget {
                 _SignatureMatrix(doc: doc),
                 const SizedBox(height: 12),
 
-                // ── QR Seal (if approved) ──
-                if (doc.isApproved) _QrSeal(doc: doc),
+                // ── QR Seal (if approved and all required authority seals verified) ──
+                if (doc.isApproved &&
+                    IdentityValidator.resolveVerifiedApprovalStamp(
+                            doc: doc, role: 'ketua_pelaksana')
+                        .verified &&
+                    (!doc.requiresKetua ||
+                        IdentityValidator.resolveVerifiedApprovalStamp(
+                                doc: doc, role: 'ketua_himatif')
+                            .verified) &&
+                    (!doc.requiresPembina ||
+                        IdentityValidator.resolveVerifiedApprovalStamp(
+                                doc: doc, role: 'wadek')
+                            .verified))
+                  _QrSeal(doc: doc),
 
                 // ── Contact Person ──
                 const Divider(height: 20),
@@ -1085,6 +1097,50 @@ class _SignatureMatrix extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final pelSeal = IdentityValidator.resolveVerifiedApprovalStamp(
+      doc: doc,
+      role: 'ketua_pelaksana',
+    );
+    final secSeal = IdentityValidator.resolveVerifiedApprovalStamp(
+      doc: doc,
+      role: 'sekretaris',
+    );
+    final ketSeal = IdentityValidator.resolveVerifiedApprovalStamp(
+      doc: doc,
+      role: 'ketua_himatif',
+    );
+    final wadSeal = IdentityValidator.resolveVerifiedApprovalStamp(
+      doc: doc,
+      role: 'wadek',
+    );
+
+    final pelDisplayName = pelSeal.verified ? pelSeal.name : doc.submitterName;
+    final pelDisplayId = pelSeal.verified
+        ? pelSeal.idNum
+        : (doc.submitterNim.isNotEmpty ? doc.submitterNim : '-');
+    final secDisplayName = secSeal.verified
+        ? secSeal.name
+        : (doc.secretaryName.isNotEmpty
+            ? doc.secretaryName
+            : 'Sekretaris Panitia');
+    final secDisplayId = secSeal.verified
+        ? secSeal.idNum
+        : (doc.secretaryNim.isNotEmpty ? doc.secretaryNim : '-');
+    final ketDisplayName = ketSeal.verified
+        ? ketSeal.name
+        : (doc.ketuaName.isNotEmpty ? doc.ketuaName : 'Naufal Miftakhul Siddiq');
+    final ketDisplayId = ketSeal.verified
+        ? ketSeal.idNum
+        : (doc.ketuaNim.isNotEmpty ? doc.ketuaNim : '2440506060');
+    final wadDisplayName = wadSeal.verified
+        ? wadSeal.name
+        : (doc.pembinaName.isNotEmpty
+            ? doc.pembinaName
+            : 'Dr. Sigit Iswahyudi, S.T., M.T.');
+    final wadDisplayId = wadSeal.verified
+        ? wadSeal.idNum
+        : (doc.pembinaNip.isNotEmpty ? doc.pembinaNip : '197510302021211005');
+
     return Column(
       children: [
         const Align(
@@ -1098,15 +1154,12 @@ class _SignatureMatrix extends StatelessWidget {
             Expanded(
                 child: _SignBox(
               title: 'Ketua Pelaksana,',
-              name: doc.pelaksanaApproval?.by.isNotEmpty == true
-                  ? doc.pelaksanaApproval!.by
-                  : doc.submitterName,
-              nim:
-                  'NPM. ${doc.pelaksanaApproval?.npmOrNip.isNotEmpty == true ? doc.pelaksanaApproval!.npmOrNip : (doc.submitterNim.isNotEmpty ? doc.submitterNim : '-')}',
-              isApproved: doc.pelaksanaApproval != null,
-              approvedAt: doc.pelaksanaApproval?.at,
-              signText:
-                  _shortSign(doc.pelaksanaApproval?.by ?? doc.submitterName),
+              name: pelDisplayName,
+              nim: 'NPM. $pelDisplayId',
+              isApproved: pelSeal.verified,
+              isRejectedSeal: pelSeal.hasApproval && !pelSeal.verified,
+              approvedAt: pelSeal.verified ? pelSeal.at : null,
+              signText: pelSeal.verified ? _shortSign(pelSeal.name) : '',
               stampLabel: 'PANITIA\nPELAKSANA',
               stampColor: const Color(0xFF2563EB),
             )),
@@ -1114,17 +1167,12 @@ class _SignatureMatrix extends StatelessWidget {
             Expanded(
                 child: _SignBox(
               title: 'Sekretaris,',
-              name: doc.secretaryApproval?.by.isNotEmpty == true
-                  ? doc.secretaryApproval!.by
-                  : (doc.secretaryName.isNotEmpty
-                      ? doc.secretaryName
-                      : 'Sekretaris Panitia'),
-              nim:
-                  'NPM. ${doc.secretaryApproval?.npmOrNip.isNotEmpty == true ? doc.secretaryApproval!.npmOrNip : (doc.secretaryNim.isNotEmpty ? doc.secretaryNim : '-')}',
-              isApproved: doc.secretaryApproval != null,
-              approvedAt: doc.secretaryApproval?.at,
-              signText:
-                  _shortSign(doc.secretaryApproval?.by ?? doc.secretaryName),
+              name: secDisplayName,
+              nim: 'NPM. $secDisplayId',
+              isApproved: secSeal.verified,
+              isRejectedSeal: secSeal.hasApproval && !secSeal.verified,
+              approvedAt: secSeal.verified ? secSeal.at : null,
+              signText: secSeal.verified ? _shortSign(secSeal.name) : '',
               stampLabel: null,
               stampColor: null,
             )),
@@ -1151,15 +1199,14 @@ class _SignatureMatrix extends StatelessWidget {
                               doc.requiresPembina ? double.infinity : 220),
                       child: _SignBox(
                         title: 'Ketua HIMATIF UNTIDAR,',
-                        name: doc.ketuaApproval?.by.isNotEmpty == true
-                            ? doc.ketuaApproval!.by
-                            : 'Naufal Miftakhul Siddiq',
-                        nim:
-                            'NPM. ${doc.ketuaApproval?.npmOrNip.isNotEmpty == true ? doc.ketuaApproval!.npmOrNip : '2440506060'}',
-                        isApproved: doc.ketuaApproval != null,
-                        approvedAt: doc.ketuaApproval?.at,
+                        name: ketDisplayName,
+                        nim: 'NPM. $ketDisplayId',
+                        isApproved: ketSeal.verified,
+                        isRejectedSeal:
+                            ketSeal.hasApproval && !ketSeal.verified,
+                        approvedAt: ketSeal.verified ? ketSeal.at : null,
                         signText:
-                            _shortSign(doc.ketuaApproval?.by ?? 'Naufal M.S.'),
+                            ketSeal.verified ? _shortSign(ketSeal.name) : '',
                         stampLabel: 'HIMATIF\nUNTIDAR',
                         stampColor: AppTheme.untidarBlue,
                       ),
@@ -1177,14 +1224,14 @@ class _SignatureMatrix extends StatelessWidget {
                           maxWidth: doc.requiresKetua ? double.infinity : 240),
                       child: _SignBox(
                         title: 'Wakil Dekan Bid. Akademik & Kemahasiswaan FT,',
-                        name: doc.pembinaApproval?.by.isNotEmpty == true
-                            ? doc.pembinaApproval!.by
-                            : 'Dr. Sigit Iswahyudi, S.T., M.T.',
-                        nim:
-                            'NIP. ${doc.pembinaApproval?.npmOrNip.isNotEmpty == true ? doc.pembinaApproval!.npmOrNip : '197510302021211005'}',
-                        isApproved: doc.isApproved,
-                        approvedAt: doc.pembinaApproval?.at,
-                        signText: 'Dr. Sigit I.',
+                        name: wadDisplayName,
+                        nim: 'NIP. $wadDisplayId',
+                        isApproved: wadSeal.verified,
+                        isRejectedSeal:
+                            wadSeal.hasApproval && !wadSeal.verified,
+                        approvedAt: wadSeal.verified ? wadSeal.at : null,
+                        signText:
+                            wadSeal.verified ? _shortSign(wadSeal.name) : '',
                         stampLabel: 'FAKULTAS\nTEKNIK',
                         stampColor: const Color(0xFF15803D),
                       ),
@@ -1210,6 +1257,7 @@ class _SignBox extends StatelessWidget {
   final String name;
   final String nim;
   final bool isApproved;
+  final bool isRejectedSeal;
   final String? approvedAt;
   final String signText;
   final String? stampLabel;
@@ -1220,6 +1268,7 @@ class _SignBox extends StatelessWidget {
     required this.name,
     required this.nim,
     required this.isApproved,
+    this.isRejectedSeal = false,
     this.approvedAt,
     required this.signText,
     this.stampLabel,
@@ -1278,13 +1327,22 @@ class _SignBox extends StatelessWidget {
                               fontFamily: 'serif')),
                     ],
                   )
-                : const Center(
-                    child: Text('Menunggu\ntanda tangan',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                            fontSize: 9,
-                            fontStyle: FontStyle.italic,
-                            color: AppTheme.textTertiary))),
+                : isRejectedSeal
+                    ? const Center(
+                        child: Text('Stempel ditahan\nIdentitas tidak valid',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                                fontSize: 8,
+                                fontWeight: FontWeight.w700,
+                                color: AppTheme.sealRed)),
+                      )
+                    : const Center(
+                        child: Text('Menunggu\ntanda tangan',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                                fontSize: 9,
+                                fontStyle: FontStyle.italic,
+                                color: AppTheme.textTertiary))),
           ),
           if (isApproved && approvedAt != null)
             Text('(${approvedAt!})',

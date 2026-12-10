@@ -345,7 +345,7 @@
 
   <footer class="site-footer" id="siteFooter"></footer>
 
-  <script src="js/shared.js?v=0.4.8"></script>
+  <script src="js/shared.js?v=0.4.9"></script>
   <script>
     document.addEventListener('DOMContentLoaded', async () => {
       renderHeader('verify');
@@ -514,6 +514,7 @@
             eventTime: remoteData.eventTime,
             submitterName: remoteData.submitterName,
             submitterNim: remoteData.submitterNim || '-',
+            verifiedBy: remoteData.verifiedBy || '',
             contactPerson: remoteData.contactPerson,
             status: 'disetujui',
             qrToken: remoteData.token,
@@ -596,6 +597,23 @@
         document.getElementById('certRegNumber').textContent = doc.regNumber || '-';
         document.getElementById('certOrg').textContent = doc.organization || 'HIMATIF UNTIDAR';
         document.getElementById('certTitle').textContent = `${doc.title || 'Surat Permohonan'} (${doc.eventName || 'Kegiatan Resmi FT UNTIDAR'})`;
+        let verifiedSignatoryLabel = doc.verifiedBy || '';
+        if (!verifiedSignatoryLabel) {
+          const wadSeal = resolveVerifiedApprovalRenderClient(doc, 'wadek');
+          const ketSeal = resolveVerifiedApprovalRenderClient(doc, 'ketua_himatif');
+          const pelSeal = resolveVerifiedApprovalRenderClient(doc, 'ketua_pelaksana');
+          if (wadSeal.verified) {
+            verifiedSignatoryLabel = `${wadSeal.name} (Wakil Dekan I FT UNTIDAR · NIP. ${wadSeal.idNum})`;
+          } else if (ketSeal.verified && doc.requiresPembina === false) {
+            verifiedSignatoryLabel = `${ketSeal.name} (Ketua HIMATIF UNTIDAR · NPM. ${ketSeal.idNum})`;
+          } else if (pelSeal.verified && doc.requiresKetua === false && doc.requiresPembina === false) {
+            verifiedSignatoryLabel = `${pelSeal.name} (Ketua Pelaksana · NPM. ${pelSeal.idNum})`;
+          } else {
+            verifiedSignatoryLabel = 'Identitas pejabat pengesah belum tervalidasi';
+          }
+        }
+        const certSigEl = document.getElementById('certSignatory');
+        if (certSigEl) certSigEl.textContent = verifiedSignatoryLabel;
         document.getElementById('certDisposition').textContent = doc.dispositionNote || 'ACC: Disetujui peminjaman fasilitas sesuai surat permohonan.';
         document.getElementById('certItems').textContent = doc.borrowedItems || doc.location || '-';
         document.getElementById('certDateTime').textContent = `${doc.eventDate || '-'} (${doc.eventTime || '-'})`;

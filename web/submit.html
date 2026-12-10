@@ -648,7 +648,7 @@
     </div>
   </div>
 
-  <script src="js/shared.js?v=0.4.8"></script>
+  <script src="js/shared.js?v=0.4.9"></script>
   <script>
     let hasAttachment = false;
     let attachedFileName = '';
@@ -1360,21 +1360,29 @@
 
       parsedAuthoritySigners = { ketuaName: '', ketuaNim: '', pembinaName: '', pembinaNip: '' };
       if (hasKetua) {
-        const km = text.match(/Ketua\s+HIMATIF(?:\s+UNTIDAR)?\s*,?\s*\n\s*([^\n]+?)\s*\n\s*NPM\.?\s*([0-9.\s-]{8,16})/i);
+        const km = text.match(/Ketua\s+HIMATIF(?:\s+UNTIDAR)?\s*,?\s*\n\s*([^\n]+?)\s*\n\s*NPM\.?\s*([A-Za-z0-9.\s-]{5,24})/i);
         if (km) {
           parsedAuthoritySigners.ketuaName = km[1].trim();
-          parsedAuthoritySigners.ketuaNim = normalizeIdNumber(km[2]);
+          parsedAuthoritySigners.ketuaNim = km[2].trim();
         }
       }
       if (hasPembina) {
-        const pm = text.match(/(?:Wakil\s+Dekan[^\n]*|Pembina[^\n]*)\n\s*([^\n]+?)\s*\n\s*NIP\.?\s*([0-9.\s-]{10,24})/i);
+        const pm = text.match(/(?:Wakil\s+Dekan[^\n]*|Pembina[^\n]*)\n\s*([^\n]+?)\s*\n\s*NIP\.?\s*([A-Za-z0-9.\s-]{5,26})/i);
         if (pm) {
           parsedAuthoritySigners.pembinaName = pm[1].trim();
-          parsedAuthoritySigners.pembinaNip = normalizeIdNumber(pm[2]);
+          parsedAuthoritySigners.pembinaNip = pm[2].trim();
         }
       }
 
       pdfValidationIssues = [];
+      if (hasKetua && (parsedAuthoritySigners.ketuaName || parsedAuthoritySigners.ketuaNim)) {
+        const ketBind = validateOfficialRoleBindingClient('ketua_himatif', parsedAuthoritySigners.ketuaName, parsedAuthoritySigners.ketuaNim);
+        if (!ketBind.ok) pdfValidationIssues.push({ field: 'requiresKetuaInput', message: ketBind.message });
+      }
+      if (hasPembina && (parsedAuthoritySigners.pembinaName || parsedAuthoritySigners.pembinaNip)) {
+        const wadBind = validateOfficialRoleBindingClient('wadek', parsedAuthoritySigners.pembinaName, parsedAuthoritySigners.pembinaNip);
+        if (!wadBind.ok) pdfValidationIssues.push({ field: 'requiresPembinaInput', message: wadBind.message });
+      }
       const tglMatch = text.match(/Hari\s*,\s*Tanggal\s*:\s*([^\n]+)/i);
       if (tglMatch) {
         filled++;
@@ -1415,12 +1423,12 @@
       const signHeaderIdx = lines.findIndex(l => /Ketua\s+Pelaksana/i.test(l) && /Sekretaris/i.test(l));
       if (signHeaderIdx !== -1) {
         for (let i = signHeaderIdx + 1; i < Math.min(lines.length, signHeaderIdx + 6); i++) {
-          const npmsOnLine = lines[i].match(/NPM\.?\s*([0-9]{10})/g);
+          const npmsOnLine = lines[i].match(/NPM\.?\s*([A-Za-z0-9.\-]{5,18})/g);
           if (npmsOnLine && npmsOnLine.length >= 2) {
             const nameLine = lines[i - 1] || '';
             const names = nameLine.split(/\s{2,}/).filter(Boolean);
-            const n1 = npmsOnLine[0].match(/([0-9]{10})/)[1];
-            const n2 = npmsOnLine[1].match(/([0-9]{10})/)[1];
+            const n1 = npmsOnLine[0].replace(/^NPM\.?\s*/i, '').trim();
+            const n2 = npmsOnLine[1].replace(/^NPM\.?\s*/i, '').trim();
             setVal('submitterNim', n1);
             setVal('secretaryNim', n2);
             if (names.length >= 2) {
@@ -1431,18 +1439,18 @@
           }
         }
       } else {
-        const ketuaMatch = text.match(/Ketua\s+Pelaksana\s*\n\s*([^\n]+?)\s*\n\s*NPM\.?\s*([0-9]{10})/i);
-        const sekMatch = text.match(/Sekretaris\s*\n\s*([^\n]+?)\s*\n\s*NPM\.?\s*([0-9]{10})/i);
+        const ketuaMatch = text.match(/Ketua\s+Pelaksana\s*,?\s*\n\s*([^\n]+?)\s*\n\s*NPM\.?\s*([A-Za-z0-9.\s-]{5,18})/i);
+        const sekMatch = text.match(/Sekretaris\s*,?\s*\n\s*([^\n]+?)\s*\n\s*NPM\.?\s*([A-Za-z0-9.\s-]{5,18})/i);
         if (ketuaMatch) {
           setVal('submitterName', ketuaMatch[1]);
-          setVal('submitterNim', ketuaMatch[2]);
+          setVal('submitterNim', ketuaMatch[2].trim());
         }
         if (sekMatch) {
           setVal('secretaryName', sekMatch[1]);
-          setVal('secretaryNim', sekMatch[2]);
+          setVal('secretaryNim', sekMatch[2].trim());
         }
         if (!ketuaMatch || !sekMatch) {
-          const npmList = [...text.matchAll(/NPM\.?\s*([0-9]{10})/g)].map(m => ({ idx: m.index, npm: m[1] }));
+          const npmList = [...text.matchAll(/NPM\.?\s*([0-9]{8,12})/g)].map(m => ({ idx: m.index, npm: m[1] }));
           const filteredNims = npmList.filter(item => !izinStudentMatch || item.npm !== izinStudentMatch[2]);
           if (filteredNims.length >= 2) {
             if (!ketuaMatch) setVal('submitterNim', filteredNims[0].npm);

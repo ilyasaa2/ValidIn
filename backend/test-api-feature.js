@@ -826,3 +826,77 @@ test('21. Validasi Ketat: tolak tanggal fiktif (30 Feb), jam >23.59 (26.00-28.00
   });
   assert.equal(nonsense.status, 422);
 });
+
+test('22. Role-to-Person Binding, Gelar Akademik, & Struktur Digit NIP/NPM (422)', async () => {
+  const sec = await loginAs('2420506041', '123456');
+  const romanMonths = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
+  const now = new Date();
+  const romanNow = romanMonths[now.getMonth()];
+  const yearNow = now.getFullYear();
+
+  const makePayload = (overrides = {}) => ({
+    client_ref: crypto.randomUUID(),
+    regNumber: `914/E/PH/HIMATIF/UNTIDAR/${romanNow}/${yearNow}`,
+    title: 'Surat Permohonan Izin Seminar Role Binding 2027',
+    type: 'Permohonan Izin Kegiatan',
+    eventName: 'Seminar Keamanan Jabatan UNTIDAR',
+    destination: 'Yth. Dekan Fakultas Teknik di Universitas Tidar',
+    location: 'Auditorium Gedung FT 01 Lantai 3',
+    borrowedItems: 'Auditorium Gedung FT 01 dan fasilitas sound resmi',
+    eventDate: testDate,
+    eventTime: '08.00 - 12.00 WIB',
+    submitterName: 'Emannuel Henji Pratama Putra',
+    submitterNim: '2505060012',
+    contactPerson: '6285184709553',
+    requiresKetua: true,
+    requiresPembina: true,
+    ...overrides
+  });
+
+  // 1. Tertukar jabatan: Ketua HIMATIF ditaruh di kolom Ketua Pelaksana
+  const swappedRole = await apiRequest('/api/v1/documents', {
+    method: 'POST',
+    token: sec.token,
+    body: makePayload({
+      submitterName: 'Naufal Miftakhul Siddiq',
+      submitterNim: '2440506060'
+    })
+  });
+  assert.equal(swappedRole.status, 422);
+  assert.match(swappedRole.json.errors.submitterName[0], /Ketidaksesuaian Jabatan.*Ketua HIMATIF.*bukan Ketua Pelaksana/);
+
+  // 2. Hilang gelar akademik pada pejabat dosen/Wadek FT
+  const missingAcademicTitle = await apiRequest('/api/v1/documents', {
+    method: 'POST',
+    token: sec.token,
+    body: makePayload({
+      pembinaName: 'Sigit Iswahyudi',
+      pembinaNip: '197510302021211005'
+    })
+  });
+  assert.equal(missingAcademicTitle.status, 422);
+  assert.match(missingAcademicTitle.json.errors.pembinaName[0], /Gelar Akademik/);
+
+  // 3. Panjang digit NIP != 18 dan NPM mengandung huruf ditolak 422
+  const badNipLen = await apiRequest('/api/v1/documents', {
+    method: 'POST',
+    token: sec.token,
+    body: makePayload({
+      pembinaName: 'Dr. Sigit Iswahyudi, S.T., M.T.',
+      pembinaNip: '197510302021'
+    })
+  });
+  assert.equal(badNipLen.status, 422);
+  assert.match(badNipLen.json.errors.pembinaName[0], /18 digit/);
+
+  const badNpmChar = await apiRequest('/api/v1/documents', {
+    method: 'POST',
+    token: sec.token,
+    body: makePayload({
+      submitterName: 'Emannuel Henji Pratama Putra',
+      submitterNim: '250506001A'
+    })
+  });
+  assert.equal(badNpmChar.status, 422);
+  assert.match(badNpmChar.json.errors.submitterName[0], /tidak boleh mengandung huruf/);
+});

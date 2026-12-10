@@ -124,4 +124,80 @@ void main() {
     );
     expect(res.ok, isTrue);
   });
+
+  test('detects swapped role binding across signature columns with explicit error', () {
+    final res = IdentityValidator.validateOfficialRoleBinding(
+      expectedRole: 'ketua_pelaksana',
+      name: 'Naufal Miftakhul Siddiq',
+      idNum: '2440506060',
+    );
+    expect(res.ok, isFalse);
+    expect(
+      res.message,
+      'Ketidaksesuaian Jabatan: Naufal Miftakhul Siddiq terdaftar sebagai Ketua HIMATIF, bukan Ketua Pelaksana.',
+    );
+  });
+
+  test('enforces exact faculty academic title and 18-digit NIP / 10-digit NPM structure', () {
+    final missingTitle = IdentityValidator.validateOfficialRoleBinding(
+      expectedRole: 'wadek',
+      name: 'Sigit Iswahyudi',
+      idNum: '197510302021211005',
+    );
+    expect(missingTitle.ok, isFalse);
+    expect(missingTitle.message, contains('Gelar Akademik'));
+
+    final spacedValidTitle = IdentityValidator.validateOfficialRoleBinding(
+      expectedRole: 'wadek',
+      name: '  Dr.   Sigit   Iswahyudi,   S.T.,   M.T. ',
+      idNum: '197510302021211005',
+    );
+    expect(spacedValidTitle.ok, isTrue);
+
+    final badNipLen = IdentityValidator.validateOfficialIdFormat(
+      role: 'wadek',
+      rawId: '1975103020212110',
+    );
+    expect(badNipLen.ok, isFalse);
+    expect(badNipLen.message, contains('18 digit'));
+
+    final letterNpm = IdentityValidator.validateOfficialIdFormat(
+      role: 'sekretaris',
+      rawId: '242050604A',
+    );
+    expect(letterNpm.ok, isFalse);
+    expect(letterNpm.message, contains('tidak boleh mengandung huruf'));
+  });
+
+  test('withholds approval seal render when signer identity fails academic title or binding validation', () {
+    final badStampDoc = LetterDocument(
+      id: 'DOC-STAMP-TEST',
+      regNumber: '004/E/PH/HIMATIF/UNTIDAR/XII/2026',
+      title: 'Surat Permohonan Uji Validasi Stempel Resmi',
+      type: 'Permohonan Izin Kegiatan',
+      eventName: 'Workshop Validasi Stempel Resmi',
+      location: 'Auditorium Gedung FT 01 Lantai 3',
+      eventDate: 'Minggu, 20 Desember 2026',
+      eventTime: '08.00 - 12.00 WIB',
+      submitterName: 'Emannuel Henji Pratama Putra',
+      submitterNim: '2505060012',
+      secretaryName: 'Hanif Abdillah Alatas',
+      secretaryNim: '2420506041',
+      contactPerson: '6285184709553',
+      status: 'disetujui',
+      qrToken: 'tok-stamp-test',
+      dispositionNote: 'ACC',
+      pembinaApproval: ApprovalStage(
+        by: 'Sigit Iswahyudi',
+        npmOrNip: '197510302021211005',
+        at: '10 Desember 2026',
+      ),
+    );
+    final seal = IdentityValidator.resolveVerifiedApprovalStamp(
+      doc: badStampDoc,
+      role: 'wadek',
+    );
+    expect(seal.hasApproval, isTrue);
+    expect(seal.verified, isFalse);
+  });
 }

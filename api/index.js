@@ -968,25 +968,156 @@ function validateScheduleChronology(eventDateStr, letterDateStr) {
   return { ok: true };
 }
 
+const ROLE_LABELS_ID = {
+  sekretaris: 'Sekretaris Panitia',
+  ketua_pelaksana: 'Ketua Pelaksana',
+  ketua_himatif: 'Ketua HIMATIF',
+  wadek: 'Wakil Dekan FT'
+};
+
 function normalizeName(name) {
   return String(name || '').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+function stripAcademicTitles(name) {
+  return String(name || '')
+    .toLowerCase()
+    .replace(/\b(prof|dr|ir|h|hj|drs|dra|s\.?\s*t|m\.?\s*t|s\.?\s*kom|m\.?\s*kom|s\.?\s*si|m\.?\s*si|m\.?\s*sc|ph\.?\s*d|s\.?\s*pd|m\.?\s*pd|m\.?\s*eng)\b\.?/gi, ' ')
+    .replace(/[.,]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 function normalizeIdNumber(id) {
   return String(id || '').replace(/[\s.\-,]+/g, '').trim().toUpperCase();
 }
 
-function findRegisteredOfficial(users, role, name, idNum) {
-  const targetName = normalizeName(name);
+function validateOfficialIdFormat(role, rawId) {
+  const clean = String(rawId || '').trim();
+  const label = ROLE_LABELS_ID[role] || role;
+  if (!clean) {
+    return { ok: false, message: `Nomor Induk (${label}) wajib diisi.` };
+  }
+  const compact = clean.replace(/[\s.\-]/g, '');
+  if (/[A-Za-z]/.test(compact) || !/^\d+$/.test(compact)) {
+    return {
+      ok: false,
+      message: `Format Nomor Induk (${label}) tidak valid: NIP/NPM tidak boleh mengandung huruf atau simbol non-angka ("${clean}").`
+    };
+  }
+  if (role === 'wadek') {
+    if (!/^\d{18}$/.test(compact)) {
+      return {
+        ok: false,
+        message: `Format NIP ${label} tidak valid ("${clean}"): NIP ASN wajib tepat 18 digit angka.`
+      };
+    }
+    return { ok: true, idNum: compact };
+  }
+  if (role === 'sekretaris' || role === 'ketua_pelaksana' || role === 'ketua_himatif') {
+    if (!/^\d{10}$/.test(compact)) {
+      return {
+        ok: false,
+        message: `Format NPM ${label} tidak valid ("${clean}"): NPM mahasiswa UNTIDAR wajib tepat 10 digit angka.`
+      };
+    }
+    return { ok: true, idNum: compact };
+  }
+  return { ok: true, idNum: compact };
+}
+
+function findOfficialInAnyRole(users, name, idNum) {
+  const list = (Array.isArray(users) ? users : []).filter(
+    (u) => u && ROLE_LABELS_ID[u.role]
+  );
   const targetId = normalizeIdNumber(idNum);
-  if (!targetName || !targetId) return null;
-  return (Array.isArray(users) ? users : []).find(
+  const targetName = normalizeName(name);
+  const targetCore = stripAcademicTitles(name);
+
+  if (targetId) {
+    const byId = list.find((u) => normalizeIdNumber(u.idNum) === targetId);
+    if (byId) return byId;
+  }
+  if (targetName) {
+    const byName = list.find((u) => normalizeName(u.name) === targetName);
+    if (byName) return byName;
+  }
+  if (targetCore && targetCore.length >= 6) {
+    const byCore = list.find((u) => stripAcademicTitles(u.name) === targetCore);
+    if (byCore) return byCore;
+  }
+  return null;
+}
+
+function validateOfficialRoleBinding(users, expectedRole, rawName, rawId) {
+  const cleanName = String(rawName || '').trim();
+  const cleanId = String(rawId || '').trim();
+  const targetName = normalizeName(cleanName);
+  const targetId = normalizeIdNumber(cleanId);
+  const targetCore = stripAcademicTitles(cleanName);
+  const roleLabel = ROLE_LABELS_ID[expectedRole] || expectedRole;
+  const roleUsers = (Array.isArray(users) ? users : []).filter(
+    (u) => u && u.role === expectedRole
+  );
+
+  // 1. Deteksi pejabat valid yang tertukar posisi jabatannya (Role-to-Person Binding)
+  const crossMatch = findOfficialInAnyRole(users, cleanName, cleanId);
+  if (crossMatch && crossMatch.role !== expectedRole) {
+    // Pastikan nama atau ID benar-benar bertabrakan dengan pejabat peran lain, bukan kebetulan
+    const exactMatchInRole = roleUsers.find(
+      (u) => normalizeName(u.name) === targetName && normalizeIdNumber(u.idNum) === targetId
+    );
+    if (!exactMatchInRole) {
+      return {
+        ok: false,
+        official: null,
+        message: `Ketidaksesuaian Jabatan: ${crossMatch.name} terdaftar sebagai ${ROLE_LABELS_ID[crossMatch.role]}, bukan ${roleLabel}.`
+      };
+    }
+  }
+
+  // 2. Validasi struktur digit NPM (10) / NIP (18)
+  const idCheck = validateOfficialIdFormat(expectedRole, cleanId);
+  if (!idCheck.ok) {
+    return { ok: false, official: null, message: idCheck.message };
+  }
+
+  // 3. Validasi khusus gelar akademik pejabat dosen/fakultas (wadek)
+  if (expectedRole === 'wadek') {
+    const canonicalWadek = roleUsers.find((u) => normalizeIdNumber(u.idNum) === idCheck.idNum)
+      || roleUsers.find((u) => stripAcademicTitles(u.name) === targetCore)
+      || roleUsers[0];
+    if (canonicalWadek && normalizeIdNumber(canonicalWadek.idNum) === idCheck.idNum) {
+      if (normalizeName(canonicalWadek.name) !== targetName) {
+        return {
+          ok: false,
+          official: null,
+          message: `Validasi Gelar Akademik Gagal: Pejabat fakultas wajib mencantumkan nama lengkap beserta gelar akademik persis ("${canonicalWadek.name}"), bukan "${cleanName || '-'}".`
+        };
+      }
+      return { ok: true, official: canonicalWadek };
+    }
+  }
+
+  // 4. Pencocokan eksak pejabat terdaftar pada jabatan yang diharapkan
+  const exactOfficial = roleUsers.find(
     (u) =>
-      u &&
-      u.role === role &&
       normalizeName(u.name) === targetName &&
-      normalizeIdNumber(u.idNum) === targetId
-  ) || null;
+      normalizeIdNumber(u.idNum) === idCheck.idNum
+  );
+  if (!exactOfficial) {
+    return {
+      ok: false,
+      official: null,
+      message: `Identitas ${roleLabel} ("${cleanName || '-'} · ${cleanId || '-'}") tidak cocok dengan pejabat resmi terdaftar pada jabatan ${roleLabel}.`
+    };
+  }
+  return { ok: true, official: exactOfficial };
+}
+
+function findRegisteredOfficial(users, role, name, idNum) {
+  const res = validateOfficialRoleBinding(users, role, name, idNum);
+  return res.ok ? res.official : null;
 }
 
 function getCanonicalOfficial(users, role) {
@@ -1021,10 +1152,47 @@ function getExpectedSignerFromDoc(doc, role) {
   }
 }
 
-function assertExactSignerIdentity(doc, user, role) {
+function assertExactSignerIdentity(doc, user, role, users = null) {
   const expected = getExpectedSignerFromDoc(doc, role);
   const activeName = String(user?.name || '').trim();
   const activeId = String(user?.idNum || '').trim();
+
+  // 1. Cek format digit NIP (18) / NPM (10) & deteksi jabatan tertukar / gelar akademik pada berkas & akun
+  const activeIdFmt = validateOfficialIdFormat(role, activeId);
+  if (!activeIdFmt.ok) {
+    return { ok: false, message: `Gagal Menandatangani: ${activeIdFmt.message}` };
+  }
+  if (Array.isArray(users)) {
+    const expectedIdFmt = validateOfficialIdFormat(role, expected.idNum);
+    const crossDoc = findOfficialInAnyRole(users, expected.name, expected.idNum);
+    if (crossDoc && crossDoc.role !== role) {
+      return {
+        ok: false,
+        message: `Gagal Menandatangani: Ketidaksesuaian Jabatan: ${crossDoc.name} terdaftar sebagai ${ROLE_LABELS_ID[crossDoc.role]}, bukan ${ROLE_LABELS_ID[role]}.`
+      };
+    }
+    if (!expectedIdFmt.ok) {
+      return { ok: false, message: `Gagal Menandatangani: ${expectedIdFmt.message}` };
+    }
+    if (role === 'wadek') {
+      const canonicalWadek = getCanonicalOfficial(users, 'wadek');
+      if (canonicalWadek && normalizeName(expected.name) !== normalizeName(canonicalWadek.name)) {
+        return {
+          ok: false,
+          message: `Gagal Menandatangani: Validasi Gelar Akademik Gagal: Pejabat fakultas wajib mencantumkan nama lengkap beserta gelar akademik persis ("${canonicalWadek.name}"), bukan "${expected.name || '-'}".`
+        };
+      }
+    }
+    const crossUser = findOfficialInAnyRole(users, activeName, activeId);
+    if (crossUser && crossUser.role !== role) {
+      return {
+        ok: false,
+        message: `Gagal Menandatangani: Ketidaksesuaian Jabatan: ${crossUser.name} terdaftar sebagai ${ROLE_LABELS_ID[crossUser.role]}, bukan ${ROLE_LABELS_ID[role]}.`
+      };
+    }
+  }
+
+  // 2. Pencocokan eksak identitas di surat vs akun aktif
   const matched = Boolean(
     expected.name &&
     expected.idNum &&
@@ -1038,6 +1206,14 @@ function assertExactSignerIdentity(doc, user, role) {
       ok: false,
       message: `Gagal Menandatangani: Identitas penanda tangan pada surat tidak sesuai dengan akun Anda. Tercantum di surat: ${expected.name || '-'} (${expected.idNum || '-'}), sedangkan akun aktif Anda: ${activeName || '-'} (${activeId || '-'}).`
     };
+  }
+
+  // 3. Pengikatan akhir ke direktori pejabat resmi peran tersebut
+  if (Array.isArray(users)) {
+    const docBinding = validateOfficialRoleBinding(users, role, expected.name, expected.idNum);
+    if (!docBinding.ok) {
+      return { ok: false, message: `Gagal Menandatangani: ${docBinding.message}` };
+    }
   }
   return { ok: true, expected };
 }
@@ -1376,11 +1552,15 @@ async function handleAdminCreateUser(req, res) {
   }
 
   const isStudentRole = cleanRole === 'sekretaris' || cleanRole === 'ketua_pelaksana' || cleanRole === 'ketua_himatif';
-  const cleanIdNum = isStudentRole ? rawIdInput.replace(/\D/g, '') : rawIdInput.replace(/\s+/g, '');
-  if (isStudentRole && !/^[0-9]{10}$/.test(cleanIdNum)) {
-    return res.status(422).json({ status: 'error', message: 'NPM mahasiswa harus terdiri dari tepat 10 digit angka.' });
-  }
-  if (!isStudentRole && cleanIdNum.length < 5) {
+  const cleanIdNum = (isStudentRole || cleanRole === 'wadek')
+    ? rawIdInput.replace(/[\s.\-]/g, '')
+    : rawIdInput.replace(/\s+/g, '');
+  if (isStudentRole || cleanRole === 'wadek') {
+    const idCheck = validateOfficialIdFormat(cleanRole, rawIdInput);
+    if (!idCheck.ok) {
+      return res.status(422).json({ status: 'error', message: idCheck.message });
+    }
+  } else if (cleanIdNum.length < 5) {
     return res.status(422).json({ status: 'error', message: 'NIP / Kode akun resmi minimal 5 karakter.' });
   }
   if (cleanPassword.length < 6) {
@@ -1605,11 +1785,11 @@ app.post('/api/v1/documents', authenticateIfPresent, async (req, res) => {
 
   const reqSecName = String(body.secretaryName || (req.authUser?.role === 'sekretaris' ? req.authUser.name : 'Hanif Abdillah Alatas')).trim();
   const reqSecNim = String(body.secretaryNim || (req.authUser?.role === 'sekretaris' ? req.authUser.idNum : '2420506041')).trim();
-  const secOfficial = findRegisteredOfficial(store.users, 'sekretaris', reqSecName, reqSecNim);
-  if (!secOfficial) {
-    const secErr = `Identitas Sekretaris ("${reqSecName || '-'} · ${reqSecNim || '-'}") tidak cocok dengan data pejabat terdaftar pada peran Sekretaris.`;
-    errors.secretaryName = [secErr];
-    errors.secretaryNim = [secErr];
+  const secBinding = validateOfficialRoleBinding(store.users, 'sekretaris', reqSecName, reqSecNim);
+  const secOfficial = secBinding.official;
+  if (!secBinding.ok) {
+    errors.secretaryName = [secBinding.message];
+    errors.secretaryNim = [secBinding.message];
   } else if (
     req.authUser?.role === 'sekretaris' &&
     (normalizeName(secOfficial.name) !== normalizeName(req.authUser.name) ||
@@ -1622,11 +1802,13 @@ app.post('/api/v1/documents', authenticateIfPresent, async (req, res) => {
 
   const reqSubName = String(body.submitterName || '').trim();
   const reqSubNim = String(body.submitterNim || '2505060012').trim();
-  const subOfficial = findRegisteredOfficial(store.users, 'ketua_pelaksana', reqSubName, reqSubNim);
-  if (reqSubName && !subOfficial) {
-    const subErr = `Identitas Ketua Pelaksana ("${reqSubName} · ${reqSubNim || '-'}") tidak cocok dengan data pejabat terdaftar pada peran Ketua Pelaksana.`;
-    errors.submitterName = [subErr];
-    errors.submitterNim = [subErr];
+  const subBinding = reqSubName
+    ? validateOfficialRoleBinding(store.users, 'ketua_pelaksana', reqSubName, reqSubNim)
+    : { ok: false, official: null, message: 'Nama Ketua Pelaksana wajib diisi.' };
+  const subOfficial = subBinding.official;
+  if (reqSubName && !subBinding.ok) {
+    errors.submitterName = [subBinding.message];
+    errors.submitterNim = [subBinding.message];
   } else if (
     subOfficial &&
     req.authUser?.role === 'ketua_pelaksana' &&
@@ -1641,21 +1823,23 @@ app.post('/api/v1/documents', authenticateIfPresent, async (req, res) => {
   const defaultKetua = getCanonicalOfficial(store.users, 'ketua_himatif') || { name: 'Naufal Miftakhul Siddiq', idNum: '2440506060' };
   const reqKetuaName = String(body.ketuaName || defaultKetua.name).trim();
   const reqKetuaNim = String(body.ketuaNim || defaultKetua.idNum).trim();
-  const ketuaOfficial = body.requiresKetua === false
-    ? defaultKetua
-    : findRegisteredOfficial(store.users, 'ketua_himatif', reqKetuaName, reqKetuaNim);
-  if (body.requiresKetua !== false && !ketuaOfficial) {
-    errors.ketuaName = [`Identitas Ketua HIMATIF ("${reqKetuaName} · ${reqKetuaNim}") tidak cocok dengan pejabat terdaftar (${defaultKetua.name} · ${defaultKetua.idNum}).`];
+  const ketuaBinding = body.requiresKetua === false
+    ? { ok: true, official: defaultKetua }
+    : validateOfficialRoleBinding(store.users, 'ketua_himatif', reqKetuaName, reqKetuaNim);
+  const ketuaOfficial = ketuaBinding.official;
+  if (body.requiresKetua !== false && !ketuaBinding.ok) {
+    errors.ketuaName = [ketuaBinding.message];
   }
 
   const defaultPembina = getCanonicalOfficial(store.users, 'wadek') || { name: 'Dr. Sigit Iswahyudi, S.T., M.T.', idNum: '197510302021211005' };
   const reqPembinaName = String(body.pembinaName || defaultPembina.name).trim();
   const reqPembinaNip = String(body.pembinaNip || defaultPembina.idNum).trim();
-  const pembinaOfficial = body.requiresPembina === false
-    ? defaultPembina
-    : findRegisteredOfficial(store.users, 'wadek', reqPembinaName, reqPembinaNip);
-  if (body.requiresPembina !== false && !pembinaOfficial) {
-    errors.pembinaName = [`Identitas Wakil Dekan FT ("${reqPembinaName} · ${reqPembinaNip}") tidak cocok dengan pejabat terdaftar (${defaultPembina.name} · ${defaultPembina.idNum}).`];
+  const pembinaBinding = body.requiresPembina === false
+    ? { ok: true, official: defaultPembina }
+    : validateOfficialRoleBinding(store.users, 'wadek', reqPembinaName, reqPembinaNip);
+  const pembinaOfficial = pembinaBinding.official;
+  if (body.requiresPembina !== false && !pembinaBinding.ok) {
+    errors.pembinaName = [pembinaBinding.message];
   }
   if (!String(body.contactPerson || '').trim() || !isValidWhatsAppE164(body.contactPerson)) {
     errors.contactPerson = ['Nomor WhatsApp wajib 10 sampai 15 digit angka sesuai standar E.164.'];
@@ -1956,9 +2140,12 @@ app.put('/api/v1/documents/:id', authenticateIfPresent, async (req, res) => {
   const nextSecName = body.secretaryName !== undefined ? String(body.secretaryName).trim() : doc.secretaryName;
   const nextSecNim = body.secretaryNim !== undefined ? String(body.secretaryNim).trim() : doc.secretaryNim;
   if (body.secretaryName !== undefined || body.secretaryNim !== undefined) {
-    const secEditOfficial = findRegisteredOfficial(store.users, 'sekretaris', nextSecName, nextSecNim);
+    const secEditBind = validateOfficialRoleBinding(store.users, 'sekretaris', nextSecName, nextSecNim);
+    if (!secEditBind.ok) {
+      return res.status(422).json({ status: 'error', message: secEditBind.message });
+    }
+    const secEditOfficial = secEditBind.official;
     if (
-      !secEditOfficial ||
       normalizeName(secEditOfficial.name) !== normalizeName(req.authUser.name) ||
       normalizeIdNumber(secEditOfficial.idNum) !== normalizeIdNumber(req.authUser.idNum)
     ) {
@@ -1967,19 +2154,18 @@ app.put('/api/v1/documents/:id', authenticateIfPresent, async (req, res) => {
         message: `Identitas Sekretaris (${nextSecName || '-'} · ${nextSecNim || '-'}) tidak cocok dengan akun Sekretaris yang menyusun surat.`
       });
     }
+    body.secretaryName = secEditOfficial.name;
+    body.secretaryNim = secEditOfficial.idNum;
   }
   if (body.submitterName !== undefined || body.submitterNim !== undefined) {
     const nextSubName = body.submitterName !== undefined ? String(body.submitterName).trim() : doc.submitterName;
     const nextSubNim = body.submitterNim !== undefined ? String(body.submitterNim).trim() : doc.submitterNim;
-    const subEditOfficial = findRegisteredOfficial(store.users, 'ketua_pelaksana', nextSubName, nextSubNim);
-    if (!subEditOfficial) {
-      return res.status(422).json({
-        status: 'error',
-        message: `Identitas Ketua Pelaksana ("${nextSubName || '-'} · ${nextSubNim || '-'}") tidak terdaftar pada basis data pejabat resmi.`
-      });
+    const subEditBind = validateOfficialRoleBinding(store.users, 'ketua_pelaksana', nextSubName, nextSubNim);
+    if (!subEditBind.ok) {
+      return res.status(422).json({ status: 'error', message: subEditBind.message });
     }
-    body.submitterName = subEditOfficial.name;
-    body.submitterNim = subEditOfficial.idNum;
+    body.submitterName = subEditBind.official.name;
+    body.submitterNim = subEditBind.official.idNum;
   }
 
   for (const k of [
@@ -2138,7 +2324,7 @@ app.post('/api/v1/documents/:id/approve', authenticateIfPresent, async (req, res
         message: 'Anda tidak berhak memaraf draf surat milik panitia lain.'
       });
     }
-    const secIdCheck = assertExactSignerIdentity(doc, req.authUser, 'sekretaris');
+    const secIdCheck = assertExactSignerIdentity(doc, req.authUser, 'sekretaris', store.users);
     if (!secIdCheck.ok) {
       return res.status(403).json({
         status: 'error',
@@ -2164,7 +2350,7 @@ app.post('/api/v1/documents/:id/approve', authenticateIfPresent, async (req, res
         message: 'Surat bukan berada pada tahap tanda tangan Ketua Pelaksana atau sudah ditandatangani.'
       });
     }
-    const pelIdCheck = assertExactSignerIdentity(doc, req.authUser, 'ketua_pelaksana');
+    const pelIdCheck = assertExactSignerIdentity(doc, req.authUser, 'ketua_pelaksana', store.users);
     if (!pelIdCheck.ok) {
       return res.status(403).json({
         status: 'error',
@@ -2206,7 +2392,7 @@ app.post('/api/v1/documents/:id/approve', authenticateIfPresent, async (req, res
         message: 'Surat bukan berada pada tahap persetujuan Ketua HIMATIF atau sudah ditandatangani.'
       });
     }
-    const ketuaIdCheck = assertExactSignerIdentity(doc, req.authUser, 'ketua_himatif');
+    const ketuaIdCheck = assertExactSignerIdentity(doc, req.authUser, 'ketua_himatif', store.users);
     if (!ketuaIdCheck.ok) {
       return res.status(403).json({
         status: 'error',
@@ -2250,7 +2436,7 @@ app.post('/api/v1/documents/:id/approve', authenticateIfPresent, async (req, res
         message: 'Surat bukan berada pada tahap disposisi Wakil Dekan FT atau sudah disahkan.'
       });
     }
-    const wadekIdCheck = assertExactSignerIdentity(doc, req.authUser, 'wadek');
+    const wadekIdCheck = assertExactSignerIdentity(doc, req.authUser, 'wadek', store.users);
     if (!wadekIdCheck.ok) {
       return res.status(403).json({
         status: 'error',
