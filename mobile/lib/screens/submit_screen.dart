@@ -8,6 +8,7 @@ import '../state/auth_controller.dart';
 import '../state/documents_controller.dart';
 import '../state/submission_controller.dart';
 import '../theme/app_theme.dart';
+import '../utils/identity_validator.dart';
 import '../utils/pdf_validator.dart';
 import '../utils/phone_utils.dart';
 import '../utils/schedule_validator.dart';
@@ -314,6 +315,45 @@ class _SubmitScreenState extends State<SubmitScreen> {
       return;
     }
 
+    final identityCheck = IdentityValidator.validateSubmissionIdentities(
+      secretaryName: _secretaryNameCtrl.text.trim(),
+      secretaryNim: _secretaryNimCtrl.text.trim(),
+      submitterName: _submitterNameCtrl.text.trim(),
+      submitterNim: _submitterNimCtrl.text.trim(),
+      activeUser: user,
+    );
+    if (!identityCheck.ok) {
+      showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+          title: const Text(
+            'Identitas Penanda Tangan Tidak Sesuai',
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w800,
+              color: AppTheme.sealRed,
+            ),
+          ),
+          content: Text(
+            identityCheck.message,
+            style: const TextStyle(fontSize: 12, height: 1.45),
+          ),
+          actions: [
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.navy900,
+                foregroundColor: Colors.white,
+              ),
+              child: const Text('Perbaiki Data'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+
     final scheduleCheck = ScheduleValidator.validateEventSchedule(
       _eventDateCtrl.text.trim(),
       _eventTimeCtrl.text.trim(),
@@ -367,10 +407,14 @@ class _SubmitScreenState extends State<SubmitScreen> {
       borrowedItems: _borrowedItemsCtrl.text.trim(),
       eventDate: _eventDateCtrl.text.trim(),
       eventTime: _eventTimeCtrl.text.trim(),
-      submitterName: _submitterNameCtrl.text.trim(),
-      submitterNim: _submitterNimCtrl.text.trim(),
-      secretaryName: _secretaryNameCtrl.text.trim(),
-      secretaryNim: _secretaryNimCtrl.text.trim(),
+      submitterName:
+          identityCheck.canonicalSubmitter?.name ?? _submitterNameCtrl.text.trim(),
+      submitterNim:
+          identityCheck.canonicalSubmitter?.idNum ?? _submitterNimCtrl.text.trim(),
+      secretaryName:
+          identityCheck.canonicalSecretary?.name ?? _secretaryNameCtrl.text.trim(),
+      secretaryNim:
+          identityCheck.canonicalSecretary?.idNum ?? _secretaryNimCtrl.text.trim(),
       contactPerson: normalizedContact,
       requiresKetua: _requiresKetua,
       requiresPembina: _requiresPembina,

@@ -490,7 +490,7 @@
   <footer class="site-footer" id="siteFooter"></footer>
 
   <script src="js/qrcode.js?v=0.4.6"></script>
-  <script src="js/shared.js?v=0.4.6"></script>
+  <script src="js/shared.js?v=0.4.7"></script>
   <script>
     let activeDoc = null;
     let currentReviewDocId = '';
@@ -1245,7 +1245,10 @@
       }
 
       if (doc.status === 'revisi' || doc.status === 'perlu_revisi') {
-        const isAllowedReviser = role === 'sekretaris' && (!doc.secretaryNim || !currentIdNum || sameId(currentIdNum, doc.secretaryNim));
+        const secRevCheck = role === 'sekretaris'
+          ? checkExactSignerIdentity(doc, authUser, 'sekretaris')
+          : { ok: false, docName: doc.secretaryName || '-', docId: doc.secretaryNim || '-', userName: authUser.name || '-', userId: authUser.idNum || '-' };
+        const isAllowedReviser = role === 'sekretaris' && secRevCheck.ok;
         container.innerHTML = `
           <div style="background: var(--seal-amber-bg); border: 1px solid var(--seal-amber-border); padding: 14px; border-radius: var(--radius-sm); margin-bottom: 12px;">
             <div style="font-weight: 700; color: var(--seal-amber); font-size: 0.86rem; display: flex; align-items: center; gap: 6px;">
@@ -1269,14 +1272,21 @@
               Edit &amp; Perbaiki Surat
             </button>
           ` : `
-            <div class="quick-role-switch-banner" style="margin-top: 12px;">
-              <strong>Penyusun Berkas:</strong> ${escapeHtml(doc.secretaryName || 'Sekretaris Panitia')}${doc.secretaryNim ? ' (NPM ' + escapeHtml(doc.secretaryNim) + ')' : ''}. Hanya Sekretaris Penyusun yang dapat mengedit perbaikan draf ini.
-              ${role !== 'sekretaris' ? `
+            ${role === 'sekretaris' ? `
+              <button type="button" class="btn btn-primary" style="width: 100%; padding: 10px 14px; opacity: 0.52; cursor: not-allowed;" disabled aria-disabled="true">
+                Edit &amp; Perbaiki Surat
+              </button>
+              <div style="font-size: 0.76rem; color: var(--seal-red); background: var(--seal-red-bg); border: 1px solid var(--seal-red-border); border-radius: var(--radius-xs); padding: 8px 10px; margin-top: 8px; line-height: 1.4;">
+                <strong>Identitas tidak cocok:</strong> Tercantum di surat: ${escapeHtml(secRevCheck.docName)} (${escapeHtml(secRevCheck.docId)}), sedangkan akun aktif Anda: ${escapeHtml(secRevCheck.userName)} (${escapeHtml(secRevCheck.userId)}).
+              </div>
+            ` : `
+              <div class="quick-role-switch-banner" style="margin-top: 12px;">
+                <strong>Penyusun Berkas:</strong> ${escapeHtml(doc.secretaryName || 'Sekretaris Panitia')}${doc.secretaryNim ? ' (NPM ' + escapeHtml(doc.secretaryNim) + ')' : ''}. Hanya Sekretaris Penyusun yang dapat mengedit perbaikan draf ini.
                 <button class="btn btn-outline btn-sm" style="width: 100%; margin-top: 6px;" onclick="switchRoleAndSign('sekretaris')">
                   Keluar &amp; Masuk Sebagai Sekretaris &rarr;
                 </button>
-              ` : ''}
-            </div>
+              </div>
+            `}
           `}
         `;
         return;
@@ -1284,10 +1294,14 @@
 
       if (role === 'sekretaris') {
         if (!doc.secretaryApproval) {
-          if (doc.secretaryNim && currentIdNum && !sameId(currentIdNum, doc.secretaryNim)) {
+          const secIdCheck = checkExactSignerIdentity(doc, authUser, 'sekretaris');
+          if (!secIdCheck.ok) {
             container.innerHTML = `
-              <div style="font-size: 0.82rem; color: var(--text-secondary); background: var(--bg-subtle); padding: 12px; border-radius: var(--radius-xs); border: 1px solid var(--border-light);">
-                Paraf tahap ini hanya untuk Sekretaris Panitia yang tercantum pada surat (<strong>${escapeHtml(doc.secretaryName || 'Sekretaris')}</strong> &bull; NPM ${escapeHtml(doc.secretaryNim)}).
+              <button type="button" class="btn btn-primary" style="width: 100%; opacity: 0.52; cursor: not-allowed;" disabled aria-disabled="true">
+                Bubuhi Paraf Sekretaris
+              </button>
+              <div style="font-size: 0.76rem; color: var(--seal-red); background: var(--seal-red-bg); border: 1px solid var(--seal-red-border); border-radius: var(--radius-xs); padding: 8px 10px; margin-top: 8px; line-height: 1.4;">
+                <strong>Identitas tidak cocok:</strong> Tercantum di surat: ${escapeHtml(secIdCheck.docName)} (${escapeHtml(secIdCheck.docId)}), sedangkan akun aktif Anda: ${escapeHtml(secIdCheck.userName)} (${escapeHtml(secIdCheck.userId)}).
               </div>
             `;
             return;
@@ -1331,10 +1345,14 @@
             `;
             return;
           }
-          if (doc.submitterNim && currentIdNum && !sameId(currentIdNum, doc.submitterNim)) {
+          const pelIdCheck = checkExactSignerIdentity(doc, authUser, 'ketua_pelaksana');
+          if (!pelIdCheck.ok) {
             container.innerHTML = `
-              <div style="font-size: 0.82rem; color: var(--text-secondary); background: var(--bg-subtle); padding: 12px; border-radius: var(--radius-xs); border: 1px solid var(--border-light);">
-                Tanda tangan tahap ini hanya untuk Ketua Pelaksana yang tercantum pada surat (<strong>${escapeHtml(doc.submitterName || 'Ketua Pelaksana')}</strong> &bull; NPM ${escapeHtml(doc.submitterNim)}).
+              <button type="button" class="btn btn-primary" style="width: 100%; opacity: 0.52; cursor: not-allowed;" disabled aria-disabled="true">
+                ${doc.requiresKetua === false && doc.requiresPembina === false ? 'Tandatangani &amp; Sahkan Surat' : 'Tandatangani &amp; Bubuhi Cap Panitia'}
+              </button>
+              <div style="font-size: 0.76rem; color: var(--seal-red); background: var(--seal-red-bg); border: 1px solid var(--seal-red-border); border-radius: var(--radius-xs); padding: 8px 10px; margin-top: 8px; line-height: 1.4;">
+                <strong>Identitas tidak cocok:</strong> Tercantum di surat: ${escapeHtml(pelIdCheck.docName)} (${escapeHtml(pelIdCheck.docId)}), sedangkan akun aktif Anda: ${escapeHtml(pelIdCheck.userName)} (${escapeHtml(pelIdCheck.userId)}).
               </div>
             `;
             return;
@@ -1393,10 +1411,14 @@
             </div>
           `;
         } else if (doc.status === 'menunggu_ketua') {
-          if (doc.ketuaNim && currentIdNum && !sameId(currentIdNum, doc.ketuaNim)) {
+          const ketIdCheck = checkExactSignerIdentity(doc, authUser, 'ketua_himatif');
+          if (!ketIdCheck.ok) {
             container.innerHTML = `
-              <div style="font-size: 0.82rem; color: var(--text-secondary); background: var(--bg-subtle); padding: 12px; border-radius: var(--radius-xs); border: 1px solid var(--border-light);">
-                Paraf tahap ini hanya untuk Ketua HIMATIF yang tercantum pada surat (<strong>${escapeHtml(doc.ketuaName || 'Ketua HIMATIF')}</strong> &bull; NPM ${escapeHtml(doc.ketuaNim)}).
+              <button type="button" class="btn btn-primary" style="width: 100%; opacity: 0.52; cursor: not-allowed;" disabled aria-disabled="true">
+                ${doc.requiresPembina !== false ? 'Beri Paraf &amp; Cap HIMATIF UNTIDAR' : 'Sahkan Surat &amp; Terbitkan QR (Ketua HIMATIF)'}
+              </button>
+              <div style="font-size: 0.76rem; color: var(--seal-red); background: var(--seal-red-bg); border: 1px solid var(--seal-red-border); border-radius: var(--radius-xs); padding: 8px 10px; margin-top: 8px; line-height: 1.4;">
+                <strong>Identitas tidak cocok:</strong> Tercantum di surat: ${escapeHtml(ketIdCheck.docName)} (${escapeHtml(ketIdCheck.docId)}), sedangkan akun aktif Anda: ${escapeHtml(ketIdCheck.userName)} (${escapeHtml(ketIdCheck.userId)}).
               </div>
             `;
             return;
@@ -1449,6 +1471,18 @@
             </div>
           `;
         } else if (doc.status === 'menunggu_pembina') {
+          const wadekIdCheck = checkExactSignerIdentity(doc, authUser, 'wadek');
+          if (!wadekIdCheck.ok) {
+            container.innerHTML = `
+              <button type="button" class="btn btn-success" style="width: 100%; opacity: 0.52; cursor: not-allowed;" disabled aria-disabled="true">
+                Tulis Disposisi &amp; Sahkan QR Code
+              </button>
+              <div style="font-size: 0.76rem; color: var(--seal-red); background: var(--seal-red-bg); border: 1px solid var(--seal-red-border); border-radius: var(--radius-xs); padding: 8px 10px; margin-top: 8px; line-height: 1.4;">
+                <strong>Identitas tidak cocok:</strong> Tercantum di surat: ${escapeHtml(wadekIdCheck.docName)} (${escapeHtml(wadekIdCheck.docId)}), sedangkan akun aktif Anda: ${escapeHtml(wadekIdCheck.userName)} (${escapeHtml(wadekIdCheck.userId)}).
+              </div>
+            `;
+            return;
+          }
           container.innerHTML = `
             <button class="btn btn-success" style="width: 100%;" onclick="openDispositionModal()">
               Tulis Disposisi &amp; Sahkan QR Code

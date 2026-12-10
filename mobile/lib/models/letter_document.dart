@@ -34,7 +34,10 @@ class LetterDocument {
   final String submitterNim;
   final String secretaryName;
   final String secretaryNim;
+  final String ketuaName;
   final String ketuaNim;
+  final String pembinaName;
+  final String pembinaNip;
   final String borrowedItems;
   final String destination;
   final String contactPerson;
@@ -71,7 +74,10 @@ class LetterDocument {
     this.submitterNim = '',
     this.secretaryName = '',
     this.secretaryNim = '',
-    this.ketuaNim = '',
+    this.ketuaName = 'Naufal Miftakhul Siddiq',
+    this.ketuaNim = '2440506060',
+    this.pembinaName = 'Dr. Sigit Iswahyudi, S.T., M.T.',
+    this.pembinaNip = '197510302021211005',
     this.borrowedItems = '',
     this.destination = 'Yth. Dekan Fakultas Teknik di Universitas Tidar',
     required this.contactPerson,
@@ -111,7 +117,10 @@ class LetterDocument {
     String? submitterNim,
     String? secretaryName,
     String? secretaryNim,
+    String? ketuaName,
     String? ketuaNim,
+    String? pembinaName,
+    String? pembinaNip,
     String? borrowedItems,
     String? destination,
     String? contactPerson,
@@ -151,7 +160,10 @@ class LetterDocument {
       submitterNim: submitterNim ?? this.submitterNim,
       secretaryName: secretaryName ?? this.secretaryName,
       secretaryNim: secretaryNim ?? this.secretaryNim,
+      ketuaName: ketuaName ?? this.ketuaName,
       ketuaNim: ketuaNim ?? this.ketuaNim,
+      pembinaName: pembinaName ?? this.pembinaName,
+      pembinaNip: pembinaNip ?? this.pembinaNip,
       borrowedItems: borrowedItems ?? this.borrowedItems,
       destination: destination ?? this.destination,
       contactPerson: contactPerson ?? this.contactPerson,
@@ -196,7 +208,10 @@ class LetterDocument {
         'submitterNim': submitterNim,
         'secretaryName': secretaryName,
         'secretaryNim': secretaryNim,
+        'ketuaName': ketuaName,
         'ketuaNim': ketuaNim,
+        'pembinaName': pembinaName,
+        'pembinaNip': pembinaNip,
         'borrowedItems': borrowedItems,
         'destination': destination,
         'contactPerson': contactPerson,
@@ -234,7 +249,18 @@ class LetterDocument {
       submitterNim: json['submitterNim'] ?? '',
       secretaryName: json['secretaryName'] ?? '',
       secretaryNim: json['secretaryNim'] ?? '',
-      ketuaNim: json['ketuaNim'] ?? '',
+      ketuaName: (json['ketuaName'] ?? '').toString().trim().isNotEmpty
+          ? json['ketuaName'].toString()
+          : 'Naufal Miftakhul Siddiq',
+      ketuaNim: (json['ketuaNim'] ?? '').toString().trim().isNotEmpty
+          ? json['ketuaNim'].toString()
+          : '2440506060',
+      pembinaName: (json['pembinaName'] ?? '').toString().trim().isNotEmpty
+          ? json['pembinaName'].toString()
+          : 'Dr. Sigit Iswahyudi, S.T., M.T.',
+      pembinaNip: (json['pembinaNip'] ?? '').toString().trim().isNotEmpty
+          ? json['pembinaNip'].toString()
+          : '197510302021211005',
       borrowedItems: json['borrowedItems'] ?? '',
       destination: json['destination'] ??
           'Yth. Dekan Fakultas Teknik di Universitas Tidar',

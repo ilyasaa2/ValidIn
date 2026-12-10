@@ -420,22 +420,23 @@
               <label style="display: flex; align-items: flex-start; gap: 10px; cursor: pointer; font-size: 0.84rem; font-weight: 600; color: #0f172a;">
                 <input type="checkbox" id="requiresKetuaInput" style="margin-top: 3px; width: 16px; height: 16px;">
                 <span>
-                  Sertakan penandatangan <strong>Ketua HIMATIF UNTIDAR (Naufal Miftakhul Siddiq)</strong>
+                  Sertakan penandatangan <strong id="ketuaAuthorityLabel">Ketua HIMATIF UNTIDAR (Naufal Miftakhul Siddiq · NPM. 2440506060)</strong>
                   <span style="display: block; font-size: 0.76rem; font-weight: 400; color: #64748b; margin-top: 2px;">
-                    Biarkan kosong jika surat tidak mencantumkan Ketua HIMATIF.
+                    Identitas pejabat otoritas terkunci ke basis data kampus. Biarkan kosong jika surat tidak mencantumkan Ketua HIMATIF.
                   </span>
                 </span>
               </label>
               <label style="display: flex; align-items: flex-start; gap: 10px; cursor: pointer; font-size: 0.84rem; font-weight: 600; color: #0f172a;">
                 <input type="checkbox" id="requiresPembinaInput" style="margin-top: 3px; width: 16px; height: 16px;">
                 <span>
-                  Sertakan penandatangan <strong>Wakil Dekan FT (Dr. Sigit Iswahyudi, S.T., M.T.)</strong>
+                  Sertakan penandatangan <strong id="pembinaAuthorityLabel">Wakil Dekan FT (Dr. Sigit Iswahyudi, S.T., M.T. · NIP. 197510302021211005)</strong>
                   <span style="display: block; font-size: 0.76rem; font-weight: 400; color: #64748b; margin-top: 2px;">
-                    Biarkan kosong jika tidak mencantumkan Wakil Dekan. Kedua opsi terdeteksi otomatis dari PDF.
+                    Identitas pejabat otoritas terkunci ke basis data kampus. Biarkan kosong jika tidak mencantumkan Wakil Dekan.
                   </span>
                 </span>
               </label>
             </div>
+            <div id="signerAuthorityAlert" role="alert" style="display: none; margin-top: 10px; background: #fef2f2; border: 1px solid #fecaca; border-left: 3px solid #dc2626; border-radius: 6px; padding: 10px 12px; color: #991b1b; font-size: 0.8rem; line-height: 1.45;"></div>
           </div>
 
           <!-- Seksi 3: Rincian Kegiatan & Peminjaman -->
@@ -634,7 +635,7 @@
     </div>
   </div>
 
-  <script src="js/shared.js?v=0.4.6"></script>
+  <script src="js/shared.js?v=0.4.7"></script>
   <script>
     let hasAttachment = false;
     let attachedFileName = '';
@@ -642,6 +643,7 @@
     let attachedFileSizeBytes = 0;
     let attachedBase64 = '';
     let extractedLetterDate = '';
+    let parsedAuthoritySigners = { ketuaName: '', ketuaNim: '', pembinaName: '', pembinaNip: '' };
     let __pdfJsLoadPromise = null;
 
     function ensurePdfJsLoaded() {
@@ -694,13 +696,24 @@
 
       bindWhatsAppNumericInput(document.getElementById('contactPerson'));
       initPdfDropzone();
+      refreshAuthorityDisplayLabels();
+      syncAuthorityOfficialsFromApi().then(() => {
+        refreshAuthorityDisplayLabels();
+        validateSignerFormLive();
+      });
       applyReplacementPrefillIfPresent();
 
       const form = document.getElementById('submitUntidarForm');
       if (form) {
         form.addEventListener('submit', handleFormSubmit);
-        form.addEventListener('input', debounce(syncLivePreview, 180));
-        form.addEventListener('change', syncLivePreview);
+        form.addEventListener('input', debounce(() => {
+          syncLivePreview();
+          validateSignerFormLive();
+        }, 180));
+        form.addEventListener('change', () => {
+          syncLivePreview();
+          validateSignerFormLive();
+        });
       }
       syncLivePreview();
 
@@ -809,6 +822,9 @@
       if (ck) ck.checked = false;
       if (cp) cp.checked = false;
       extractedLetterDate = '';
+      parsedAuthoritySigners = { ketuaName: '', ketuaNim: '', pembinaName: '', pembinaNip: '' };
+      const authAlert = document.getElementById('signerAuthorityAlert');
+      if (authAlert) { authAlert.style.display = 'none'; authAlert.innerHTML = ''; }
       if (typeof clearRealPdfPreview === 'function') clearRealPdfPreview();
       syncLivePreview();
       showToast('Seluruh kolom formulir telah dikosongkan.');
@@ -1102,13 +1118,29 @@
         setVal('destination', dest);
       }
 
-      const hasKetua = /ketua\s+himatif|naufal/i.test(text);
+      const hasKetua = /ketua\s+himatif(?:\s+untidar)?\b/i.test(text);
       const ketuaBox = document.getElementById('requiresKetuaInput');
       if (ketuaBox) ketuaBox.checked = hasKetua;
 
-      const hasPembina = /sigit|wakil\s+dekan|dekan\s+fakultas\s+teknik|pembina/i.test(text);
+      const hasPembina = /wakil\s+dekan(?:\s+(?:i|bidang|ft))?|\bdekan\s+fakultas\s+teknik\b/i.test(text);
       const pembinaBox = document.getElementById('requiresPembinaInput');
       if (pembinaBox) pembinaBox.checked = hasPembina;
+
+      parsedAuthoritySigners = { ketuaName: '', ketuaNim: '', pembinaName: '', pembinaNip: '' };
+      if (hasKetua) {
+        const km = text.match(/Ketua\s+HIMATIF(?:\s+UNTIDAR)?\s*,?\s*\n\s*([^\n]+?)\s*\n\s*NPM\.?\s*([0-9.\s-]{8,16})/i);
+        if (km) {
+          parsedAuthoritySigners.ketuaName = km[1].trim();
+          parsedAuthoritySigners.ketuaNim = normalizeIdNumber(km[2]);
+        }
+      }
+      if (hasPembina) {
+        const pm = text.match(/(?:Wakil\s+Dekan[^\n]*|Pembina[^\n]*)\n\s*([^\n]+?)\s*\n\s*NIP\.?\s*([0-9.\s-]{10,24})/i);
+        if (pm) {
+          parsedAuthoritySigners.pembinaName = pm[1].trim();
+          parsedAuthoritySigners.pembinaNip = normalizeIdNumber(pm[2]);
+        }
+      }
 
       const tglMatch = text.match(/Hari\s*,\s*Tanggal\s*:\s*([^\n]+)/i);
       if (tglMatch) setVal('eventDate', tglMatch[1]);
@@ -1315,6 +1347,54 @@
       if (info) info.textContent = 'Belum ada berkas';
     }
 
+    function refreshAuthorityDisplayLabels() {
+      const defKet = getCanonicalAuthorityForRole('ketua_himatif') || { name: 'Naufal Miftakhul Siddiq', idNum: '2440506060' };
+      const defWad = getCanonicalAuthorityForRole('wadek') || { name: 'Dr. Sigit Iswahyudi, S.T., M.T.', idNum: '197510302021211005' };
+      const kLabel = document.getElementById('ketuaAuthorityLabel');
+      const pLabel = document.getElementById('pembinaAuthorityLabel');
+      if (kLabel) kLabel.textContent = `Ketua HIMATIF UNTIDAR (${defKet.name} · NPM. ${defKet.idNum})`;
+      if (pLabel) pLabel.textContent = `Wakil Dekan FT (${defWad.name} · NIP. ${defWad.idNum})`;
+    }
+
+    function validateSignerFormLive() {
+      const authAlert = document.getElementById('signerAuthorityAlert');
+      const secName = (document.getElementById('secretaryName')?.value || '').trim();
+      const secNim = (document.getElementById('secretaryNim')?.value || '').trim();
+      const subName = (document.getElementById('submitterName')?.value || '').trim();
+      const subNim = (document.getElementById('submitterNim')?.value || '').trim();
+      const requiresKetua = Boolean(document.getElementById('requiresKetuaInput')?.checked);
+      const requiresPembina = Boolean(document.getElementById('requiresPembinaInput')?.checked);
+
+      if (!secName && !secNim && !subName && !subNim) {
+        if (authAlert) { authAlert.style.display = 'none'; authAlert.innerHTML = ''; }
+        return { ok: true, errors: [], fieldErrors: {} };
+      }
+
+      const result = validateSignerFieldsAgainstAuthority({
+        secretaryName: secName,
+        secretaryNim: secNim,
+        submitterName: subName,
+        submitterNim: subNim,
+        ketuaName: parsedAuthoritySigners.ketuaName,
+        ketuaNim: parsedAuthoritySigners.ketuaNim,
+        pembinaName: parsedAuthoritySigners.pembinaName,
+        pembinaNip: parsedAuthoritySigners.pembinaNip,
+        requiresKetua,
+        requiresPembina
+      }, getAuthUser());
+
+      if (authAlert) {
+        if (!result.ok) {
+          authAlert.style.display = 'block';
+          authAlert.innerHTML = `<strong>Validasi Identitas Penanda Tangan Gagal:</strong><ul style="margin: 4px 0 0 18px; padding: 0;">${result.errors.map((err) => `<li>${escapeHtml(err)}</li>`).join('')}</ul>`;
+        } else {
+          authAlert.style.display = 'none';
+          authAlert.innerHTML = '';
+        }
+      }
+      return result;
+    }
+
     function rejectPdfAttachment(reason) {
       clearRealPdfPreview();
       hasAttachment = false;
@@ -1323,6 +1403,7 @@
       attachedFileSizeBytes = 0;
       attachedBase64 = '';
       extractedLetterDate = '';
+      parsedAuthoritySigners = { ketuaName: '', ketuaNim: '', pembinaName: '', pembinaNip: '' };
       const input = document.getElementById('pdfFileInput');
       if (input) input.value = '';
       renderAttachmentUi(true);
@@ -1461,7 +1542,14 @@
         showRealPdfPreview(file, parsed.numPages, previewBufferCopy);
 
         const count = autofillFromPdfText(extractedText, file.name);
-        if (count > 0) {
+        const pdfSignerCheck = validateSignerFormLive();
+        if (!pdfSignerCheck.ok) {
+          showParseBanner(
+            `Peringatan Identitas Penanda Tangan PDF "${file.name}": ${pdfSignerCheck.errors[0]} Perbaiki atau unggah berkas dengan identitas pejabat resmi yang sesuai sebelum menyimpan.`,
+            'error'
+          );
+          showToast('Identitas penanda tangan pada PDF tidak sesuai pejabat terdaftar / akun aktif.', 'error');
+        } else if (count > 0) {
           showParseBanner(
             `Berhasil memverifikasi struktur surat (${parsed.numPages} hlm) & membaca ${count} kolom otomatis dari "${file.name}". Silakan periksa kembali seluruh kolom sebelum menyimpan.`,
             'success'
@@ -1550,6 +1638,15 @@
         return;
       }
 
+      const authorityCheck = validateSignerFormLive();
+      if (!authorityCheck.ok) {
+        alert(`Pengajuan Ditolak — Ketidakcocokan Identitas Penanda Tangan:\n\n${authorityCheck.errors.join('\n')}`);
+        const firstBadField = Object.keys(authorityCheck.fieldErrors || {})[0];
+        const badInput = firstBadField ? document.getElementById(firstBadField) : null;
+        if (badInput) badInput.focus();
+        return;
+      }
+
       if (!isValidPhone(rawContact)) {
         alert('Nomor WhatsApp tidak valid! Masukkan 10–15 digit angka sesuai standar E.164.');
         contactInput.focus();
@@ -1612,6 +1709,11 @@
           }
         } catch (_) {}
 
+        const lockedKetua = getCanonicalAuthorityForRole('ketua_himatif') || { name: 'Naufal Miftakhul Siddiq', idNum: '2440506060' };
+        const lockedPembina = getCanonicalAuthorityForRole('wadek') || { name: 'Dr. Sigit Iswahyudi, S.T., M.T.', idNum: '197510302021211005' };
+        const lockedSec = authorityCheck.secOfficial || { name: secretaryName, idNum: secretaryNim };
+        const lockedSub = authorityCheck.subOfficial || { name: submitterName, idNum: submitterNim };
+
         const newDoc = {
           id: newId,
           regNumber: newReg,
@@ -1621,11 +1723,15 @@
           eventName,
           organization: 'Himpunan Mahasiswa Teknologi Informasi (HIMATIF UNTIDAR)',
           destination,
-          submitterName,
-          submitterNim,
+          submitterName: lockedSub.name,
+          submitterNim: lockedSub.idNum,
           submitterRole: 'Ketua Pelaksana',
-          secretaryName,
-          secretaryNim,
+          secretaryName: lockedSec.name,
+          secretaryNim: lockedSec.idNum,
+          ketuaName: lockedKetua.name,
+          ketuaNim: lockedKetua.idNum,
+          pembinaName: lockedPembina.name,
+          pembinaNip: lockedPembina.idNum,
           participantName: document.getElementById('participantName').value.trim(),
           participantNim: document.getElementById('participantNim').value.trim(),
           requiresKetua: document.getElementById('requiresKetuaInput').checked,
@@ -1639,8 +1745,8 @@
           status: 'menunggu_pelaksana',
           createdAt: todayID,
           secretaryApproval: {
-            by: secretaryName,
-            npm: secretaryNim,
+            by: lockedSec.name,
+            npm: lockedSec.idNum,
             at: todayID
           },
           pelaksanaApproval: null,

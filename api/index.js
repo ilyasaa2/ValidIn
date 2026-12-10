@@ -295,6 +295,8 @@ function normalizeDocumentSchema(raw) {
     secretaryNim: String(copy.secretaryNim || ''),
     ketuaName: copy.ketuaName || 'Naufal Miftakhul Siddiq',
     ketuaNim: copy.ketuaNim || '2440506060',
+    pembinaName: copy.pembinaName || 'Dr. Sigit Iswahyudi, S.T., M.T.',
+    pembinaNip: copy.pembinaNip || '197510302021211005',
     participantName: String(copy.participantName || ''),
     participantNim: String(copy.participantNim || ''),
     contactPerson: String(copy.contactPerson || ''),
@@ -752,6 +754,80 @@ function validateScheduleChronology(eventDateStr, letterDateStr) {
   return { ok: true };
 }
 
+function normalizeName(name) {
+  return String(name || '').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+function normalizeIdNumber(id) {
+  return String(id || '').replace(/[\s.\-,]+/g, '').trim().toUpperCase();
+}
+
+function findRegisteredOfficial(users, role, name, idNum) {
+  const targetName = normalizeName(name);
+  const targetId = normalizeIdNumber(idNum);
+  if (!targetName || !targetId) return null;
+  return (Array.isArray(users) ? users : []).find(
+    (u) =>
+      u &&
+      u.role === role &&
+      normalizeName(u.name) === targetName &&
+      normalizeIdNumber(u.idNum) === targetId
+  ) || null;
+}
+
+function getCanonicalOfficial(users, role) {
+  return (Array.isArray(users) ? users : []).find((u) => u && u.role === role) || null;
+}
+
+function getExpectedSignerFromDoc(doc, role) {
+  if (!doc || typeof doc !== 'object') return { name: '', idNum: '' };
+  switch (role) {
+    case 'sekretaris':
+      return {
+        name: String(doc.secretaryName || '').trim(),
+        idNum: String(doc.secretaryNim || '').trim()
+      };
+    case 'ketua_pelaksana':
+      return {
+        name: String(doc.submitterName || '').trim(),
+        idNum: String(doc.submitterNim || '').trim()
+      };
+    case 'ketua_himatif':
+      return {
+        name: String(doc.ketuaName || 'Naufal Miftakhul Siddiq').trim(),
+        idNum: String(doc.ketuaNim || '2440506060').trim()
+      };
+    case 'wadek':
+      return {
+        name: String(doc.pembinaName || 'Dr. Sigit Iswahyudi, S.T., M.T.').trim(),
+        idNum: String(doc.pembinaNip || '197510302021211005').trim()
+      };
+    default:
+      return { name: '', idNum: '' };
+  }
+}
+
+function assertExactSignerIdentity(doc, user, role) {
+  const expected = getExpectedSignerFromDoc(doc, role);
+  const activeName = String(user?.name || '').trim();
+  const activeId = String(user?.idNum || '').trim();
+  const matched = Boolean(
+    expected.name &&
+    expected.idNum &&
+    activeName &&
+    activeId &&
+    normalizeName(expected.name) === normalizeName(activeName) &&
+    normalizeIdNumber(expected.idNum) === normalizeIdNumber(activeId)
+  );
+  if (!matched) {
+    return {
+      ok: false,
+      message: `Gagal Menandatangani: Identitas penanda tangan pada surat tidak sesuai dengan akun Anda. Tercantum di surat: ${expected.name || '-'} (${expected.idNum || '-'}), sedangkan akun aktif Anda: ${activeName || '-'} (${activeId || '-'}).`
+    };
+  }
+  return { ok: true, expected };
+}
+
 function findRoomScheduleConflict(docs, candidate) {
   if (!isRoomBookingType(candidate.type)) return null;
   const candLoc = normalizeScheduleKey(candidate.location);
@@ -989,6 +1065,21 @@ app.post('/api/v1/auth/logout', authenticateIfPresent, async (req, res) => {
     message: 'Berhasil keluar dan sesi token pada perangkat ini telah dicabut.'
   });
 });
+
+app.get('/api/v1/authority-officials', asyncHandler(async (req, res) => {
+  const store = await loadStore();
+  const allowedRoles = new Set(['sekretaris', 'ketua_pelaksana', 'ketua_himatif', 'wadek']);
+  const list = (store.users || [])
+    .filter((u) => u && allowedRoles.has(u.role))
+    .map((u) => ({
+      role: u.role,
+      name: String(u.name || '').trim(),
+      idNum: String(u.idNum || '').trim(),
+      title: String(u.title || '').trim(),
+      dept: String(u.dept || '').trim()
+    }));
+  res.json({ status: 'success', data: list });
+}));
 
 const VALID_ROLES = new Set([
   'sekretaris',
@@ -1290,6 +1381,61 @@ app.post('/api/v1/documents', authenticateIfPresent, async (req, res) => {
   if (!String(body.submitterName || '').trim()) {
     errors.submitterName = ['Nama Ketua Pelaksana wajib diisi.'];
   }
+
+  const reqSecName = String(body.secretaryName || (req.authUser?.role === 'sekretaris' ? req.authUser.name : 'Hanif Abdillah Alatas')).trim();
+  const reqSecNim = String(body.secretaryNim || (req.authUser?.role === 'sekretaris' ? req.authUser.idNum : '2420506041')).trim();
+  const secOfficial = findRegisteredOfficial(store.users, 'sekretaris', reqSecName, reqSecNim);
+  if (!secOfficial) {
+    const secErr = `Identitas Sekretaris ("${reqSecName || '-'} · ${reqSecNim || '-'}") tidak cocok dengan data pejabat terdaftar pada peran Sekretaris.`;
+    errors.secretaryName = [secErr];
+    errors.secretaryNim = [secErr];
+  } else if (
+    req.authUser?.role === 'sekretaris' &&
+    (normalizeName(secOfficial.name) !== normalizeName(req.authUser.name) ||
+      normalizeIdNumber(secOfficial.idNum) !== normalizeIdNumber(req.authUser.idNum))
+  ) {
+    const secAuthErr = `Gagal Menandatangani: Identitas Sekretaris pada surat (${secOfficial.name} · ${secOfficial.idNum}) tidak sesuai dengan akun aktif Anda (${req.authUser.name} · ${req.authUser.idNum}).`;
+    errors.secretaryName = [secAuthErr];
+    errors.secretaryNim = [secAuthErr];
+  }
+
+  const reqSubName = String(body.submitterName || '').trim();
+  const reqSubNim = String(body.submitterNim || '2505060012').trim();
+  const subOfficial = findRegisteredOfficial(store.users, 'ketua_pelaksana', reqSubName, reqSubNim);
+  if (reqSubName && !subOfficial) {
+    const subErr = `Identitas Ketua Pelaksana ("${reqSubName} · ${reqSubNim || '-'}") tidak cocok dengan data pejabat terdaftar pada peran Ketua Pelaksana.`;
+    errors.submitterName = [subErr];
+    errors.submitterNim = [subErr];
+  } else if (
+    subOfficial &&
+    req.authUser?.role === 'ketua_pelaksana' &&
+    (normalizeName(subOfficial.name) !== normalizeName(req.authUser.name) ||
+      normalizeIdNumber(subOfficial.idNum) !== normalizeIdNumber(req.authUser.idNum))
+  ) {
+    const subAuthErr = `Identitas Ketua Pelaksana pada surat (${subOfficial.name} · ${subOfficial.idNum}) tidak sesuai dengan akun aktif Anda (${req.authUser.name} · ${req.authUser.idNum}).`;
+    errors.submitterName = [subAuthErr];
+    errors.submitterNim = [subAuthErr];
+  }
+
+  const defaultKetua = getCanonicalOfficial(store.users, 'ketua_himatif') || { name: 'Naufal Miftakhul Siddiq', idNum: '2440506060' };
+  const reqKetuaName = String(body.ketuaName || defaultKetua.name).trim();
+  const reqKetuaNim = String(body.ketuaNim || defaultKetua.idNum).trim();
+  const ketuaOfficial = body.requiresKetua === false
+    ? defaultKetua
+    : findRegisteredOfficial(store.users, 'ketua_himatif', reqKetuaName, reqKetuaNim);
+  if (body.requiresKetua !== false && !ketuaOfficial) {
+    errors.ketuaName = [`Identitas Ketua HIMATIF ("${reqKetuaName} · ${reqKetuaNim}") tidak cocok dengan pejabat terdaftar (${defaultKetua.name} · ${defaultKetua.idNum}).`];
+  }
+
+  const defaultPembina = getCanonicalOfficial(store.users, 'wadek') || { name: 'Dr. Sigit Iswahyudi, S.T., M.T.', idNum: '197510302021211005' };
+  const reqPembinaName = String(body.pembinaName || defaultPembina.name).trim();
+  const reqPembinaNip = String(body.pembinaNip || defaultPembina.idNum).trim();
+  const pembinaOfficial = body.requiresPembina === false
+    ? defaultPembina
+    : findRegisteredOfficial(store.users, 'wadek', reqPembinaName, reqPembinaNip);
+  if (body.requiresPembina !== false && !pembinaOfficial) {
+    errors.pembinaName = [`Identitas Wakil Dekan FT ("${reqPembinaName} · ${reqPembinaNip}") tidak cocok dengan pejabat terdaftar (${defaultPembina.name} · ${defaultPembina.idNum}).`];
+  }
   if (!String(body.contactPerson || '').trim() || !isValidWhatsAppE164(body.contactPerson)) {
     errors.contactPerson = ['Nomor WhatsApp wajib 10 sampai 15 digit angka sesuai standar E.164.'];
   }
@@ -1341,8 +1487,14 @@ app.post('/api/v1/documents', authenticateIfPresent, async (req, res) => {
   }
 
   const code = String(docType).includes('Kegiatan') ? 'PH' : 'PM';
-  const secName = body.secretaryName || req.authUser?.name || 'Hanif Abdillah Alatas';
-  const secNim = body.secretaryNim || req.authUser?.idNum || '2420506041';
+  const secName = secOfficial ? secOfficial.name : reqSecName;
+  const secNim = secOfficial ? secOfficial.idNum : reqSecNim;
+  const canonicalSubName = subOfficial ? subOfficial.name : reqSubName;
+  const canonicalSubNim = subOfficial ? subOfficial.idNum : reqSubNim;
+  const canonicalKetuaName = ketuaOfficial ? ketuaOfficial.name : defaultKetua.name;
+  const canonicalKetuaNim = ketuaOfficial ? ketuaOfficial.idNum : defaultKetua.idNum;
+  const canonicalPembinaName = pembinaOfficial ? pembinaOfficial.name : defaultPembina.name;
+  const canonicalPembinaNip = pembinaOfficial ? pembinaOfficial.idNum : defaultPembina.idNum;
 
   const regNumber = String(body.regNumber || '').trim().replace(/\s+/g, ' ') || `${seq}.${suffix}/E/${code}/HIMATIF/UNTIDAR/${new Date().getFullYear()}`;
   const targetRegKey = normalizeRegNumberKey(regNumber);
@@ -1371,12 +1523,14 @@ app.post('/api/v1/documents', authenticateIfPresent, async (req, res) => {
     borrowedItems: body.borrowedItems || cleanLocation,
     eventDate: cleanEventDate,
     eventTime: cleanEventTime,
-    submitterName: body.submitterName || 'Emannuel Henji Pratama Putra',
-    submitterNim: body.submitterNim || '2505060012',
+    submitterName: canonicalSubName,
+    submitterNim: canonicalSubNim,
     secretaryName: secName,
     secretaryNim: secNim,
-    ketuaName: body.ketuaName || 'Naufal Miftakhul Siddiq',
-    ketuaNim: body.ketuaNim || '2440506060',
+    ketuaName: canonicalKetuaName,
+    ketuaNim: canonicalKetuaNim,
+    pembinaName: canonicalPembinaName,
+    pembinaNip: canonicalPembinaNip,
     participantName: body.participantName || '',
     participantNim: body.participantNim || '',
     contactPerson,
@@ -1427,10 +1581,19 @@ app.put('/api/v1/documents/:id', authenticateIfPresent, async (req, res) => {
       message: 'Anda tidak memiliki akses untuk mengubah berkas surat milik panitia lain.'
     });
   }
-  if (!doc.ownerId && doc.secretaryNim && String(req.authUser.idNum).trim() !== String(doc.secretaryNim).trim()) {
+  if (!doc.ownerId && doc.secretaryNim && normalizeIdNumber(req.authUser.idNum) !== normalizeIdNumber(doc.secretaryNim)) {
     return res.status(403).json({
       status: 'error',
       message: 'Anda tidak memiliki akses untuk mengubah berkas surat milik panitia lain.'
+    });
+  }
+  if (
+    doc.secretaryName &&
+    normalizeName(doc.secretaryName) !== normalizeName(req.authUser.name)
+  ) {
+    return res.status(403).json({
+      status: 'error',
+      message: `Identitas Sekretaris pada surat (${doc.secretaryName}) tidak sesuai dengan akun aktif Anda (${req.authUser.name}).`
     });
   }
   if (doc.status === 'disetujui' || doc.status === 'dicabut' || doc.status === 'menunggu_ketua' || doc.status === 'menunggu_pembina') {
@@ -1548,6 +1711,35 @@ app.put('/api/v1/documents/:id', authenticateIfPresent, async (req, res) => {
     doc.attachmentName = '';
     doc.attachmentSizeBytes = 0;
     doc.hasAttachmentFile = false;
+  }
+
+  const nextSecName = body.secretaryName !== undefined ? String(body.secretaryName).trim() : doc.secretaryName;
+  const nextSecNim = body.secretaryNim !== undefined ? String(body.secretaryNim).trim() : doc.secretaryNim;
+  if (body.secretaryName !== undefined || body.secretaryNim !== undefined) {
+    const secEditOfficial = findRegisteredOfficial(store.users, 'sekretaris', nextSecName, nextSecNim);
+    if (
+      !secEditOfficial ||
+      normalizeName(secEditOfficial.name) !== normalizeName(req.authUser.name) ||
+      normalizeIdNumber(secEditOfficial.idNum) !== normalizeIdNumber(req.authUser.idNum)
+    ) {
+      return res.status(422).json({
+        status: 'error',
+        message: `Identitas Sekretaris (${nextSecName || '-'} · ${nextSecNim || '-'}) tidak cocok dengan akun Sekretaris yang menyusun surat.`
+      });
+    }
+  }
+  if (body.submitterName !== undefined || body.submitterNim !== undefined) {
+    const nextSubName = body.submitterName !== undefined ? String(body.submitterName).trim() : doc.submitterName;
+    const nextSubNim = body.submitterNim !== undefined ? String(body.submitterNim).trim() : doc.submitterNim;
+    const subEditOfficial = findRegisteredOfficial(store.users, 'ketua_pelaksana', nextSubName, nextSubNim);
+    if (!subEditOfficial) {
+      return res.status(422).json({
+        status: 'error',
+        message: `Identitas Ketua Pelaksana ("${nextSubName || '-'} · ${nextSubNim || '-'}") tidak terdaftar pada basis data pejabat resmi.`
+      });
+    }
+    body.submitterName = subEditOfficial.name;
+    body.submitterNim = subEditOfficial.idNum;
   }
 
   for (const k of [
@@ -1685,15 +1877,16 @@ app.post('/api/v1/documents/:id/approve', authenticateIfPresent, async (req, res
         message: 'Anda tidak berhak memaraf draf surat milik panitia lain.'
       });
     }
-    if (!doc.ownerId && doc.secretaryNim && String(signerId).trim() !== String(doc.secretaryNim).trim()) {
+    const secIdCheck = assertExactSignerIdentity(doc, req.authUser, 'sekretaris');
+    if (!secIdCheck.ok) {
       return res.status(403).json({
         status: 'error',
-        message: 'Akun Anda bukan Sekretaris yang tercantum pada surat ini.'
+        message: secIdCheck.message
       });
     }
     doc.secretaryApproval = {
-      by: signerName || doc.secretaryName || 'Hanif Abdillah Alatas',
-      npm: signerId || doc.secretaryNim || '2420506041',
+      by: signerName,
+      npm: signerId,
       at: dateStr,
       signedAtIso
     };
@@ -1708,15 +1901,16 @@ app.post('/api/v1/documents/:id/approve', authenticateIfPresent, async (req, res
         message: 'Surat bukan berada pada tahap tanda tangan Ketua Pelaksana atau sudah ditandatangani.'
       });
     }
-    if (doc.submitterNim && String(signerId).trim() !== String(doc.submitterNim).trim()) {
+    const pelIdCheck = assertExactSignerIdentity(doc, req.authUser, 'ketua_pelaksana');
+    if (!pelIdCheck.ok) {
       return res.status(403).json({
         status: 'error',
-        message: 'Akun Anda bukan Ketua Pelaksana yang tercantum pada surat ini.'
+        message: pelIdCheck.message
       });
     }
-    const pelId = signerId || doc.submitterNim || '2505060012';
+    const pelId = signerId;
     doc.pelaksanaApproval = {
-      by: signerName || doc.submitterName || 'Emannuel Henji Pratama Putra',
+      by: signerName,
       npm: pelId,
       at: dateStr,
       signedAtIso
@@ -1747,15 +1941,16 @@ app.post('/api/v1/documents/:id/approve', authenticateIfPresent, async (req, res
         message: 'Surat bukan berada pada tahap persetujuan Ketua HIMATIF atau sudah ditandatangani.'
       });
     }
-    if (doc.ketuaNim && String(signerId).trim() !== String(doc.ketuaNim).trim()) {
+    const ketuaIdCheck = assertExactSignerIdentity(doc, req.authUser, 'ketua_himatif');
+    if (!ketuaIdCheck.ok) {
       return res.status(403).json({
         status: 'error',
-        message: 'Akun Anda bukan Ketua HIMATIF yang berwenang pada surat ini.'
+        message: ketuaIdCheck.message
       });
     }
-    const ketuaId = signerId || doc.ketuaNim || '2440506060';
+    const ketuaId = signerId;
     doc.ketuaApproval = {
-      by: signerName || doc.ketuaName || 'Naufal Miftakhul Siddiq',
+      by: signerName,
       npm: ketuaId,
       role: 'Ketua HIMATIF UNTIDAR',
       at: dateStr,
@@ -1788,9 +1983,16 @@ app.post('/api/v1/documents/:id/approve', authenticateIfPresent, async (req, res
         message: 'Surat bukan berada pada tahap disposisi Wakil Dekan FT atau sudah disahkan.'
       });
     }
-    const nip = signerId || '197510302021211005';
+    const wadekIdCheck = assertExactSignerIdentity(doc, req.authUser, 'wadek');
+    if (!wadekIdCheck.ok) {
+      return res.status(403).json({
+        status: 'error',
+        message: wadekIdCheck.message
+      });
+    }
+    const nip = signerId;
     doc.pembinaApproval = {
-      by: signerName || 'Dr. Sigit Iswahyudi, S.T., M.T.',
+      by: signerName,
       nip,
       role: 'Wakil Dekan Bidang Akademik dan Kemahasiswaan Fakultas Teknik',
       at: dateStr,
@@ -1838,16 +2040,11 @@ app.post('/api/v1/documents/:id/reject', authenticateIfPresent, async (req, res)
       message: 'Hanya peninjau (Ketua Pelaksana, Ketua HIMATIF, atau Wadek FT) yang dapat mengembalikan revisi.'
     });
   }
-  if (effectiveRole === 'ketua_pelaksana' && doc.submitterNim && String(req.authUser.idNum).trim() !== String(doc.submitterNim).trim()) {
+  const rejectIdCheck = assertExactSignerIdentity(doc, req.authUser, effectiveRole);
+  if (!rejectIdCheck.ok) {
     return res.status(403).json({
       status: 'error',
-      message: 'Akun Anda bukan Ketua Pelaksana yang tercantum pada surat ini.'
-    });
-  }
-  if (effectiveRole === 'ketua_himatif' && doc.ketuaNim && String(req.authUser.idNum).trim() !== String(doc.ketuaNim).trim()) {
-    return res.status(403).json({
-      status: 'error',
-      message: 'Akun Anda bukan Ketua HIMATIF yang berwenang pada surat ini.'
+      message: rejectIdCheck.message
     });
   }
   if (doc.status === 'disetujui' || doc.status === 'dicabut') {

@@ -7,6 +7,7 @@ import '../data/models.dart';
 import '../state/auth_controller.dart';
 import '../state/documents_controller.dart';
 import '../theme/app_theme.dart';
+import '../utils/identity_validator.dart';
 import '../utils/phone_utils.dart';
 import '../utils/schedule_validator.dart';
 
@@ -87,9 +88,6 @@ class _ReviewScreenState extends State<ReviewScreen> {
       return 'Sesi pengguna tidak aktif. Silakan masuk terlebih dahulu.';
     }
     final role = auth.currentRole;
-    final idNum = user.idNum.trim();
-    bool sameId(String a, String b) =>
-        a.trim().isNotEmpty && a.trim() == b.trim();
     final status = _doc.status == 'perlu_revisi' ? 'revisi' : _doc.status;
     final isExpired =
         ScheduleValidator.isDocumentExpired(_doc.status, _doc.eventDate);
@@ -102,9 +100,13 @@ class _ReviewScreenState extends State<ReviewScreen> {
         if (role != 'sekretaris') {
           return 'Akses ditolak: Hanya Sekretaris Panitia yang dapat memaraf tahap ini.';
         }
-        if (_doc.secretaryNim.trim().isNotEmpty &&
-            !sameId(idNum, _doc.secretaryNim)) {
-          return 'Akses ditolak: Akun Anda bukan Sekretaris yang tercantum pada surat ini.';
+        final secCheck = IdentityValidator.checkExactSignerIdentity(
+          doc: _doc,
+          user: user,
+          roleOverride: 'sekretaris',
+        );
+        if (!secCheck.ok) {
+          return secCheck.message;
         }
         if (status != 'menunggu_sekretaris' || _doc.secretaryApproval != null) {
           return 'Tahap Paraf Sekretaris sudah selesai atau surat sudah berpindah tahap.';
@@ -117,9 +119,13 @@ class _ReviewScreenState extends State<ReviewScreen> {
         if (_doc.secretaryApproval == null) {
           return 'Alur ditolak: Surat belum diparaf Sekretaris Panitia.';
         }
-        if (_doc.submitterNim.trim().isNotEmpty &&
-            !sameId(idNum, _doc.submitterNim)) {
-          return 'Akses ditolak: Akun Anda bukan Ketua Pelaksana pada surat ini.';
+        final pelCheck = IdentityValidator.checkExactSignerIdentity(
+          doc: _doc,
+          user: user,
+          roleOverride: 'ketua_pelaksana',
+        );
+        if (!pelCheck.ok) {
+          return pelCheck.message;
         }
         if (status != 'menunggu_pelaksana' || _doc.pelaksanaApproval != null) {
           return 'Surat tidak berada pada tahap Ketua Pelaksana atau sudah ditandatangani.';
@@ -135,8 +141,13 @@ class _ReviewScreenState extends State<ReviewScreen> {
         if (_doc.pelaksanaApproval == null) {
           return 'Alur ditolak: Tahap Ketua Pelaksana belum selesai.';
         }
-        if (_doc.ketuaNim.trim().isNotEmpty && !sameId(idNum, _doc.ketuaNim)) {
-          return 'Akses ditolak: Akun Anda bukan Ketua HIMATIF yang berwenang pada surat ini.';
+        final ketCheck = IdentityValidator.checkExactSignerIdentity(
+          doc: _doc,
+          user: user,
+          roleOverride: 'ketua_himatif',
+        );
+        if (!ketCheck.ok) {
+          return ketCheck.message;
         }
         if (status != 'menunggu_ketua' || _doc.ketuaApproval != null) {
           return 'Surat tidak berada pada tahap Ketua HIMATIF atau sudah ditandatangani.';
@@ -153,6 +164,14 @@ class _ReviewScreenState extends State<ReviewScreen> {
             (_doc.requiresKetua && _doc.ketuaApproval == null)) {
           return 'Alur ditolak: Tahap persetujuan sebelumnya belum selesai.';
         }
+        final wadCheck = IdentityValidator.checkExactSignerIdentity(
+          doc: _doc,
+          user: user,
+          roleOverride: 'wadek',
+        );
+        if (!wadCheck.ok) {
+          return wadCheck.message;
+        }
         if (status != 'menunggu_pembina' || _doc.pembinaApproval != null) {
           return 'Surat tidak berada pada tahap disposisi Wakil Dekan FT atau sudah disahkan.';
         }
@@ -166,15 +185,13 @@ class _ReviewScreenState extends State<ReviewScreen> {
         if (expected == null || status != expected) {
           return 'Aksi ditolak: Tahap aktif surat tidak sesuai wewenang peninjauan akun Anda.';
         }
-        if (role == 'ketua_pelaksana' &&
-            _doc.submitterNim.trim().isNotEmpty &&
-            !sameId(idNum, _doc.submitterNim)) {
-          return 'Akses ditolak: Akun Anda bukan Ketua Pelaksana pada surat ini.';
-        }
-        if (role == 'ketua_himatif' &&
-            _doc.ketuaNim.trim().isNotEmpty &&
-            !sameId(idNum, _doc.ketuaNim)) {
-          return 'Akses ditolak: Akun Anda bukan Ketua HIMATIF pada surat ini.';
+        final rejectIdCheck = IdentityValidator.checkExactSignerIdentity(
+          doc: _doc,
+          user: user,
+          roleOverride: role,
+        );
+        if (!rejectIdCheck.ok) {
+          return rejectIdCheck.message;
         }
         return null;
       case 'edit':
@@ -182,9 +199,13 @@ class _ReviewScreenState extends State<ReviewScreen> {
         if (role != 'sekretaris') {
           return 'Akses ditolak: Hanya Sekretaris Panitia yang berhak menyunting draf surat.';
         }
-        if (_doc.secretaryNim.trim().isNotEmpty &&
-            !sameId(idNum, _doc.secretaryNim)) {
-          return 'Akses ditolak: Akun Anda bukan Sekretaris penyusun surat ini.';
+        final editIdCheck = IdentityValidator.checkExactSignerIdentity(
+          doc: _doc,
+          user: user,
+          roleOverride: 'sekretaris',
+        );
+        if (!editIdCheck.ok) {
+          return editIdCheck.message;
         }
         if (!['revisi', 'menunggu_sekretaris', 'menunggu_pelaksana']
             .contains(status)) {
@@ -204,9 +225,13 @@ class _ReviewScreenState extends State<ReviewScreen> {
         if (role != 'sekretaris') {
           return 'Akses ditolak: Hanya Sekretaris Panitia penyusun surat yang berhak menghapus berkas draf.';
         }
-        if (_doc.secretaryNim.trim().isNotEmpty &&
-            !sameId(idNum, _doc.secretaryNim)) {
-          return 'Akses ditolak: Akun Anda bukan Sekretaris penyusun surat ini.';
+        final delIdCheck = IdentityValidator.checkExactSignerIdentity(
+          doc: _doc,
+          user: user,
+          roleOverride: 'sekretaris',
+        );
+        if (!delIdCheck.ok) {
+          return delIdCheck.message;
         }
         if (!['menunggu_sekretaris', 'menunggu_pelaksana', 'revisi']
             .contains(status)) {
@@ -219,8 +244,33 @@ class _ReviewScreenState extends State<ReviewScreen> {
   }
 
   void _showGuardError(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), backgroundColor: AppTheme.sealRed),
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+        title: const Text(
+          'Gagal Menandatangani',
+          style: TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w800,
+            color: AppTheme.sealRed,
+          ),
+        ),
+        content: Text(
+          message,
+          style: const TextStyle(fontSize: 12, height: 1.45),
+        ),
+        actions: [
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppTheme.navy900,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Mengerti'),
+          ),
+        ],
+      ),
     );
   }
 
@@ -1511,7 +1561,7 @@ class _ActionPanel extends StatelessWidget {
   }
 
   Widget _buildActions(BuildContext context) {
-    final userId = context.watch<AuthController>().user?.idNum.trim() ?? '';
+    final activeUser = context.watch<AuthController>().user;
     final isExpired =
         ScheduleValidator.isDocumentExpired(doc.status, doc.eventDate);
 
@@ -1555,11 +1605,18 @@ class _ActionPanel extends StatelessWidget {
 
     if (doc.isRevision) {
       if (role == 'sekretaris') {
-        if (doc.secretaryNim.trim().isNotEmpty &&
-            userId.isNotEmpty &&
-            userId != doc.secretaryNim.trim()) {
-          return _pendingInfo(
-              'Hanya Sekretaris Penyusun (${doc.secretaryName} • NPM ${doc.secretaryNim}) yang berhak mengedit revisi surat ini.');
+        final revCheck = activeUser == null
+            ? const SignerIdentityCheckResult(ok: false)
+            : IdentityValidator.checkExactSignerIdentity(
+                doc: doc,
+                user: activeUser,
+                roleOverride: 'sekretaris',
+              );
+        if (!revCheck.ok) {
+          return _disabledSignWithNotice(
+            '✏️ Perbaiki & Ajukan Ulang Surat',
+            revCheck,
+          );
         }
         return Column(
           children: [
@@ -1578,11 +1635,15 @@ class _ActionPanel extends StatelessWidget {
 
     if (role == 'sekretaris') {
       if (doc.secretaryApproval == null) {
-        if (doc.secretaryNim.trim().isNotEmpty &&
-            userId.isNotEmpty &&
-            userId != doc.secretaryNim.trim()) {
-          return _pendingInfo(
-              'Paraf tahap ini hanya untuk Sekretaris Panitia yang tercantum (${doc.secretaryName} • NPM ${doc.secretaryNim}).');
+        final secCheck = activeUser == null
+            ? const SignerIdentityCheckResult(ok: false)
+            : IdentityValidator.checkExactSignerIdentity(
+                doc: doc,
+                user: activeUser,
+                roleOverride: 'sekretaris',
+              );
+        if (!secCheck.ok) {
+          return _disabledSignWithNotice('Bubuhi Paraf Sekretaris', secCheck);
         }
         return Column(
           children: [
@@ -1608,13 +1669,20 @@ class _ActionPanel extends StatelessWidget {
           return _pendingInfo(
               'Menunggu paraf awal $secLabel sebelum dapat ditandatangani Ketua Pelaksana.');
         }
-        if (doc.submitterNim.trim().isNotEmpty &&
-            userId.isNotEmpty &&
-            userId != doc.submitterNim.trim()) {
-          return _pendingInfo(
-              'Tanda tangan tahap ini hanya untuk Ketua Pelaksana yang tercantum pada surat (${doc.submitterName} • NPM ${doc.submitterNim}).');
-        }
+        final pelCheck = activeUser == null
+            ? const SignerIdentityCheckResult(ok: false)
+            : IdentityValidator.checkExactSignerIdentity(
+                doc: doc,
+                user: activeUser,
+                roleOverride: 'ketua_pelaksana',
+              );
         final finalByPelaksana = !doc.requiresKetua && !doc.requiresPembina;
+        final pelBtnLabel = finalByPelaksana
+            ? 'Tandatangani & Sahkan Surat'
+            : 'Tandatangani & Bubuhi Cap Panitia';
+        if (!pelCheck.ok) {
+          return _disabledSignWithNotice(pelBtnLabel, pelCheck);
+        }
         final pelNextHint = doc.requiresKetua
             ? 'Anda memberikan persetujuan operasional sebelum diajukan ke Ketua HIMATIF.'
             : (doc.requiresPembina
@@ -1622,12 +1690,7 @@ class _ActionPanel extends StatelessWidget {
                 : 'Surat ini hanya ditandatangani Sekretaris & Ketua Pelaksana; tanda tangan Anda langsung mengesahkan surat & QR.');
         return Column(
           children: [
-            _actionBtn(
-                finalByPelaksana
-                    ? 'Tandatangani & Sahkan Surat'
-                    : 'Tandatangani & Bubuhi Cap Panitia',
-                const Color(0xFF2563EB),
-                onSignPelaksana),
+            _actionBtn(pelBtnLabel, const Color(0xFF2563EB), onSignPelaksana),
             const SizedBox(height: 8),
             _revisionBtn(onRequestRevision),
             const SizedBox(height: 6),
@@ -1655,11 +1718,16 @@ class _ActionPanel extends StatelessWidget {
             'Surat ini tidak mencantumkan penandatangan Ketua HIMATIF.');
       }
       if (doc.ketuaApproval == null && doc.pelaksanaApproval != null) {
-        if (doc.ketuaNim.trim().isNotEmpty &&
-            userId.isNotEmpty &&
-            userId != doc.ketuaNim.trim()) {
-          return _pendingInfo(
-              'Paraf tahap ini hanya untuk Ketua HIMATIF yang tercantum pada surat (NPM ${doc.ketuaNim}).');
+        final ketCheck = activeUser == null
+            ? const SignerIdentityCheckResult(ok: false)
+            : IdentityValidator.checkExactSignerIdentity(
+                doc: doc,
+                user: activeUser,
+                roleOverride: 'ketua_himatif',
+              );
+        if (!ketCheck.ok) {
+          return _disabledSignWithNotice(
+              'Beri Paraf & Cap HIMATIF UNTIDAR', ketCheck);
         }
         return Column(
           children: [
@@ -1687,6 +1755,17 @@ class _ActionPanel extends StatelessWidget {
           ? doc.ketuaApproval != null
           : doc.pelaksanaApproval != null;
       if (readyForWadek && !doc.isApproved) {
+        final wadCheck = activeUser == null
+            ? const SignerIdentityCheckResult(ok: false)
+            : IdentityValidator.checkExactSignerIdentity(
+                doc: doc,
+                user: activeUser,
+                roleOverride: 'wadek',
+              );
+        if (!wadCheck.ok) {
+          return _disabledSignWithNotice(
+              'Tulis Disposisi & Sahkan QR Code', wadCheck);
+        }
         return Column(
           children: [
             _actionBtn('Tulis Disposisi & Sahkan QR Code', AppTheme.sealGreen,
@@ -1732,7 +1811,37 @@ class _ActionPanel extends StatelessWidget {
     );
   }
 
-  Widget _actionBtn(String label, Color color, VoidCallback onTap) {
+  Widget _disabledSignWithNotice(
+    String label,
+    SignerIdentityCheckResult check,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _actionBtn(label, AppTheme.navy900, null),
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: const Color(0xFFFEF2F2),
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(color: const Color(0xFFFECACA)),
+          ),
+          child: Text(
+            'Identitas tidak cocok: Tercantum di surat: ${check.docName} (${check.docId}), sedangkan akun aktif Anda: ${check.userName} (${check.userId}).',
+            style: const TextStyle(
+              fontSize: 11,
+              color: AppTheme.sealRed,
+              fontWeight: FontWeight.w600,
+              height: 1.4,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _actionBtn(String label, Color color, VoidCallback? onTap) {
     return SizedBox(
       width: double.infinity,
       height: 44,
@@ -1741,6 +1850,8 @@ class _ActionPanel extends StatelessWidget {
         style: ElevatedButton.styleFrom(
           backgroundColor: color,
           foregroundColor: Colors.white,
+          disabledBackgroundColor: const Color(0xFFE4E4E7),
+          disabledForegroundColor: AppTheme.textTertiary,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
         ),
         child: Text(label,

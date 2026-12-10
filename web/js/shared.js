@@ -601,6 +601,210 @@ function getAllLocalUsers() {
   return [...DEFAULT_WEB_USERS, ...getRegisteredLocalUsers()];
 }
 
+const AUTHORITY_OFFICIALS_KEY = 'validin_authority_officials_v3';
+
+function normalizeName(name) {
+  return String(name || '').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+function normalizeIdNumber(id) {
+  return String(id || '').replace(/[\s.\-,]+/g, '').trim().toUpperCase();
+}
+
+function getAuthorityOfficials(role = null) {
+  const allowedRoles = new Set(['sekretaris', 'ketua_pelaksana', 'ketua_himatif', 'wadek']);
+  const combined = [];
+  const seen = new Set();
+  const pushOfficial = (item) => {
+    if (!item || !allowedRoles.has(item.role)) return;
+    const key = `${item.role}:${normalizeIdNumber(item.idNum)}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    combined.push({
+      role: item.role,
+      name: String(item.name || '').trim(),
+      idNum: String(item.idNum || '').trim(),
+      title: String(item.title || '').trim(),
+      dept: String(item.dept || '').trim()
+    });
+  };
+
+  try {
+    const cachedRaw = safeStorageGet(AUTHORITY_OFFICIALS_KEY);
+    if (cachedRaw) {
+      const parsed = JSON.parse(cachedRaw);
+      if (Array.isArray(parsed)) parsed.forEach(pushOfficial);
+    }
+  } catch (_) {}
+  getAllLocalUsers().forEach(pushOfficial);
+
+  return role ? combined.filter((u) => u.role === role) : combined;
+}
+
+function findRegisteredOfficial(role, name, idNum) {
+  const targetName = normalizeName(name);
+  const targetId = normalizeIdNumber(idNum);
+  if (!targetName || !targetId) return null;
+  return getAuthorityOfficials(role).find(
+    (u) => normalizeName(u.name) === targetName && normalizeIdNumber(u.idNum) === targetId
+  ) || null;
+}
+
+function getCanonicalAuthorityForRole(role) {
+  return getAuthorityOfficials(role)[0] || null;
+}
+
+async function syncAuthorityOfficialsFromApi() {
+  try {
+    const res = await apiRequestDetailed('/authority-officials', { method: 'GET' }, 4000);
+    if (res && res.ok && res.data && Array.isArray(res.data.data)) {
+      safeStorageSet(AUTHORITY_OFFICIALS_KEY, JSON.stringify(res.data.data));
+      return res.data.data;
+    }
+  } catch (_) {}
+  return getAuthorityOfficials();
+}
+
+function getExpectedDocSignerIdentity(doc, role) {
+  if (!doc || typeof doc !== 'object') return { name: '', idNum: '' };
+  switch (role) {
+    case 'sekretaris':
+      return {
+        name: String(doc.secretaryName || '').trim(),
+        idNum: String(doc.secretaryNim || '').trim()
+      };
+    case 'ketua_pelaksana':
+      return {
+        name: String(doc.submitterName || '').trim(),
+        idNum: String(doc.submitterNim || '').trim()
+      };
+    case 'ketua_himatif':
+      return {
+        name: String(doc.ketuaName || 'Naufal Miftakhul Siddiq').trim(),
+        idNum: String(doc.ketuaNim || '2440506060').trim()
+      };
+    case 'wadek':
+      return {
+        name: String(doc.pembinaName || 'Dr. Sigit Iswahyudi, S.T., M.T.').trim(),
+        idNum: String(doc.pembinaNip || '197510302021211005').trim()
+      };
+    default:
+      return { name: '', idNum: '' };
+  }
+}
+
+function checkExactSignerIdentity(doc, user, role) {
+  const expected = getExpectedDocSignerIdentity(doc, role);
+  const activeName = String((user && user.name) || '').trim();
+  const activeId = String((user && user.idNum) || '').trim();
+  const ok = Boolean(
+    expected.name &&
+    expected.idNum &&
+    activeName &&
+    activeId &&
+    normalizeName(expected.name) === normalizeName(activeName) &&
+    normalizeIdNumber(expected.idNum) === normalizeIdNumber(activeId)
+  );
+  if (!ok) {
+    return {
+      ok: false,
+      docName: expected.name || '-',
+      docId: expected.idNum || '-',
+      userName: activeName || '-',
+      userId: activeId || '-',
+      message: `Gagal Menandatangani: Identitas penanda tangan pada surat tidak sesuai dengan akun Anda. Tercantum di surat: ${expected.name || '-'} (${expected.idNum || '-'}), sedangkan akun aktif Anda: ${activeName || '-'} (${activeId || '-'}).`
+    };
+  }
+  return {
+    ok: true,
+    docName: expected.name,
+    docId: expected.idNum,
+    userName: activeName,
+    userId: activeId
+  };
+}
+
+function validateSignerFieldsAgainstAuthority(fields, activeUser) {
+  const errors = [];
+  const fieldErrors = {};
+  const addErr = (field, msg) => {
+    errors.push(msg);
+    if (field && !fieldErrors[field]) fieldErrors[field] = msg;
+  };
+
+  const secName = String(fields.secretaryName || '').trim();
+  const secNim = String(fields.secretaryNim || '').trim();
+  const secOfficial = findRegisteredOfficial('sekretaris', secName, secNim);
+  if (!secOfficial) {
+    addErr(
+      'secretaryName',
+      `Identitas Sekretaris ("${secName || '-'} · ${secNim || '-'}") tidak cocok dengan data pejabat terdaftar pada peran Sekretaris.`
+    );
+  } else if (
+    activeUser &&
+    normalizeRoleKey(activeUser.role) === 'sekretaris' &&
+    (normalizeName(secOfficial.name) !== normalizeName(activeUser.name) ||
+      normalizeIdNumber(secOfficial.idNum) !== normalizeIdNumber(activeUser.idNum))
+  ) {
+    addErr(
+      'secretaryName',
+      `Identitas Sekretaris di surat (${secOfficial.name} · ${secOfficial.idNum}) tidak sesuai dengan akun aktif Anda (${activeUser.name} · ${activeUser.idNum}).`
+    );
+  }
+
+  const subName = String(fields.submitterName || '').trim();
+  const subNim = String(fields.submitterNim || '').trim();
+  const subOfficial = findRegisteredOfficial('ketua_pelaksana', subName, subNim);
+  if (!subOfficial) {
+    addErr(
+      'submitterName',
+      `Identitas Ketua Pelaksana ("${subName || '-'} · ${subNim || '-'}") tidak cocok dengan data pejabat terdaftar pada peran Ketua Pelaksana.`
+    );
+  } else if (
+    activeUser &&
+    normalizeRoleKey(activeUser.role) === 'ketua_pelaksana' &&
+    (normalizeName(subOfficial.name) !== normalizeName(activeUser.name) ||
+      normalizeIdNumber(subOfficial.idNum) !== normalizeIdNumber(activeUser.idNum))
+  ) {
+    addErr(
+      'submitterName',
+      `Identitas Ketua Pelaksana di surat (${subOfficial.name} · ${subOfficial.idNum}) tidak sesuai dengan akun aktif Anda (${activeUser.name} · ${activeUser.idNum}).`
+    );
+  }
+
+  if (fields.requiresKetua !== false && (fields.ketuaName || fields.ketuaNim)) {
+    const defKet = getCanonicalAuthorityForRole('ketua_himatif') || { name: 'Naufal Miftakhul Siddiq', idNum: '2440506060' };
+    const kName = String(fields.ketuaName || defKet.name).trim();
+    const kNim = String(fields.ketuaNim || defKet.idNum).trim();
+    if (!findRegisteredOfficial('ketua_himatif', kName, kNim)) {
+      addErr(
+        'ketuaName',
+        `Identitas Ketua HIMATIF di berkas ("${kName} · ${kNim}") tidak sesuai pejabat resmi terdaftar (${defKet.name} · ${defKet.idNum}).`
+      );
+    }
+  }
+
+  if (fields.requiresPembina !== false && (fields.pembinaName || fields.pembinaNip)) {
+    const defWad = getCanonicalAuthorityForRole('wadek') || { name: 'Dr. Sigit Iswahyudi, S.T., M.T.', idNum: '197510302021211005' };
+    const pName = String(fields.pembinaName || defWad.name).trim();
+    const pNip = String(fields.pembinaNip || defWad.idNum).trim();
+    if (!findRegisteredOfficial('wadek', pName, pNip)) {
+      addErr(
+        'pembinaName',
+        `Identitas Wakil Dekan FT di berkas ("${pName} · ${pNip}") tidak sesuai pejabat resmi terdaftar (${defWad.name} · ${defWad.idNum}).`
+      );
+    }
+  }
+
+  return {
+    ok: errors.length === 0,
+    errors,
+    fieldErrors,
+    secOfficial,
+    subOfficial
+  };
+}
+
 function computeInitials(name) {
   const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return 'ID';
@@ -1007,6 +1211,7 @@ async function syncDocsFromApi(onUpdated, opts = {}) {
     return ok;
   }
   __syncDocsInFlight = (async () => {
+    syncAuthorityOfficialsFromApi();
     const res = await apiRequestDetailed('/documents', { method: 'GET' }, 10000);
     if (res && !res.networkError && res.ok && res.data && Array.isArray(res.data.data)) {
       const cleaned = res.data.data.map(sanitizeDocRecord).filter(Boolean);
@@ -1549,8 +1754,9 @@ function guardDocumentAction(doc, action) {
     if (doc.ownerId && sub && doc.ownerId !== sub) {
       return { ok: false, message: 'Akses ditolak: Anda tidak berhak memaraf surat milik panitia lain.' };
     }
-    if (!doc.ownerId && doc.secretaryNim && !sameId(idNum, doc.secretaryNim)) {
-      return { ok: false, message: 'Akses ditolak: Akun Anda bukan Sekretaris yang tercantum pada surat ini.' };
+    const secCheck = checkExactSignerIdentity(doc, session, 'sekretaris');
+    if (!secCheck.ok) {
+      return { ok: false, message: secCheck.message };
     }
     if (normalizedStatus !== 'menunggu_sekretaris' || doc.secretaryApproval) {
       return { ok: false, message: 'Tahap Paraf Sekretaris sudah selesai atau surat telah berpindah tahap (anti-double sign).' };
@@ -1565,8 +1771,9 @@ function guardDocumentAction(doc, action) {
     if (!doc.secretaryApproval) {
       return { ok: false, message: 'Alur ditolak: Surat belum diparaf oleh Sekretaris Panitia.' };
     }
-    if (doc.submitterNim && !sameId(idNum, doc.submitterNim)) {
-      return { ok: false, message: 'Akses ditolak: Akun Anda bukan Ketua Pelaksana yang tercantum pada surat ini.' };
+    const pelCheck = checkExactSignerIdentity(doc, session, 'ketua_pelaksana');
+    if (!pelCheck.ok) {
+      return { ok: false, message: pelCheck.message };
     }
     if (normalizedStatus !== 'menunggu_pelaksana' || doc.pelaksanaApproval) {
       return { ok: false, message: 'Surat tidak berada pada tahap Ketua Pelaksana atau sudah ditandatangani (anti-double sign).' };
@@ -1584,8 +1791,9 @@ function guardDocumentAction(doc, action) {
     if (!doc.pelaksanaApproval) {
       return { ok: false, message: 'Alur ditolak: Tahap Ketua Pelaksana belum selesai.' };
     }
-    if (doc.ketuaNim && !sameId(idNum, doc.ketuaNim)) {
-      return { ok: false, message: 'Akses ditolak: Akun Anda bukan Ketua HIMATIF yang berwenang pada surat ini.' };
+    const ketCheck = checkExactSignerIdentity(doc, session, 'ketua_himatif');
+    if (!ketCheck.ok) {
+      return { ok: false, message: ketCheck.message };
     }
     if (normalizedStatus !== 'menunggu_ketua' || doc.ketuaApproval) {
       return { ok: false, message: 'Surat tidak berada pada tahap Ketua HIMATIF atau sudah ditandatangani (anti-double sign).' };
@@ -1606,6 +1814,10 @@ function guardDocumentAction(doc, action) {
     if (doc.requiresKetua !== false && !doc.ketuaApproval) {
       return { ok: false, message: 'Alur ditolak: Surat belum disetujui Ketua HIMATIF.' };
     }
+    const wadCheck = checkExactSignerIdentity(doc, session, 'wadek');
+    if (!wadCheck.ok) {
+      return { ok: false, message: wadCheck.message };
+    }
     if (normalizedStatus !== 'menunggu_pembina' || doc.pembinaApproval) {
       return { ok: false, message: 'Surat tidak berada pada tahap disposisi Wakil Dekan FT atau sudah disahkan (anti-double sign).' };
     }
@@ -1624,11 +1836,9 @@ function guardDocumentAction(doc, action) {
     if (normalizedStatus !== stageRoleMap[role]) {
       return { ok: false, message: `Aksi ditolak: Tahap aktif surat ("${normalizedStatus}") bukan wewenang akun ${role}.` };
     }
-    if (role === 'ketua_pelaksana' && doc.submitterNim && !sameId(idNum, doc.submitterNim)) {
-      return { ok: false, message: 'Akses ditolak: Akun Anda bukan Ketua Pelaksana pada surat ini.' };
-    }
-    if (role === 'ketua_himatif' && doc.ketuaNim && !sameId(idNum, doc.ketuaNim)) {
-      return { ok: false, message: 'Akses ditolak: Akun Anda bukan Ketua HIMATIF pada surat ini.' };
+    const rejectIdCheck = checkExactSignerIdentity(doc, session, role);
+    if (!rejectIdCheck.ok) {
+      return { ok: false, message: rejectIdCheck.message };
     }
     return { ok: true, session };
   }
@@ -1651,8 +1861,11 @@ function guardDocumentAction(doc, action) {
     if (doc.ownerId && sub && doc.ownerId !== sub) {
       return { ok: false, message: 'Akses ditolak: Anda tidak berhak menyunting surat milik panitia lain.' };
     }
-    if (!doc.ownerId && doc.secretaryNim && !sameId(idNum, doc.secretaryNim)) {
+    if (doc.secretaryNim && !sameId(idNum, doc.secretaryNim)) {
       return { ok: false, message: 'Akses ditolak: Anda bukan Sekretaris penyusun surat ini.' };
+    }
+    if (doc.secretaryName && normalizeName(doc.secretaryName) !== normalizeName(session.name)) {
+      return { ok: false, message: `Identitas Sekretaris di surat (${doc.secretaryName}) tidak sesuai dengan akun aktif Anda (${session.name}).` };
     }
     if (!['revisi', 'menunggu_sekretaris', 'menunggu_pelaksana'].includes(normalizedStatus)) {
       return { ok: false, message: 'Immutability pasca-TTD: Surat yang telah masuk peninjauan pimpinan atau sudah disahkan tidak dapat diedit.' };
