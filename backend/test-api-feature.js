@@ -297,6 +297,15 @@ test('11. Otorisasi tingkat objek (OWASP API1): Sekretaris B ditolak 403 saat ub
   assert.equal(delByB.status, 403);
   assert.match(delByB.json.message, /milik panitia lain/i);
 
+  // Ketua Pelaksana tidak diperbolehkan menghapus surat (hanya Sekretaris penyusun) -> 403
+  const pelaksanaLogin = await loginAs('2505060012', '123456');
+  const delByPelaksana = await apiRequest(`/api/v1/documents/${docId}`, {
+    method: 'DELETE',
+    token: pelaksanaLogin.token
+  });
+  assert.equal(delByPelaksana.status, 403);
+  assert.match(delByPelaksana.json.message, /Hanya Sekretaris Panitia/i);
+
   // Pemilik asli (Sekretaris A) tetap berhak menghapus draf miliknya sendiri
   const delByA = await apiRequest(`/api/v1/documents/${docId}`, {
     method: 'DELETE',

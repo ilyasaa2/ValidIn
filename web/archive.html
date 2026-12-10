@@ -125,6 +125,8 @@
   <script src="js/shared.js"></script>
   <script>
     let activeArchiveTab = 'all';
+    let __lastTabsSig = '';
+    let __lastArchiveSig = '';
 
     document.addEventListener('DOMContentLoaded', () => {
       renderHeader('archive');
@@ -144,14 +146,21 @@
         loadArchive();
       });
 
-      let archiveSearchTimeout;
-      document.getElementById('archiveSearch').addEventListener('input', () => {
-        clearTimeout(archiveSearchTimeout);
-        archiveSearchTimeout = setTimeout(() => {
+      window.addEventListener('validin:role-changed', () => {
+        __lastTabsSig = '';
+        __lastArchiveSig = '';
+        archivePage = 1;
+        renderTabs();
+        loadArchive();
+      });
+
+      const archiveSearchEl = document.getElementById('archiveSearch');
+      if (archiveSearchEl) {
+        archiveSearchEl.addEventListener('input', debounce(() => {
           archivePage = 1;
           loadArchive();
-        }, 200);
-      });
+        }, 180));
+      }
     });
 
     window.addEventListener('pageshow', (e) => {
@@ -175,7 +184,12 @@
       const panitiaCount = docs.filter(d => d.status === 'menunggu_sekretaris' || d.status === 'menunggu_pelaksana' || d.status === 'revisi' || d.status === 'perlu_revisi').length;
       const revokedCount = docs.filter(d => d.status === 'dicabut').length;
 
+      const tabsSig = `${activeArchiveTab}|${allCount}|${approvedCount}|${wadekCount}|${himatifCount}|${panitiaCount}|${revokedCount}`;
+      if (tabsSig === __lastTabsSig) return;
+      __lastTabsSig = tabsSig;
+
       const container = document.getElementById('archiveTabsContainer');
+      if (!container) return;
       container.innerHTML = `
         <button class="archive-tab-btn ${activeArchiveTab === 'all' ? 'active' : ''}" onclick="setArchiveTab('all')">
           Semua Surat <span class="archive-tab-badge">${allCount}</span>
@@ -216,7 +230,8 @@
 
     function loadArchive() {
       const docs = getDocs();
-      const q = document.getElementById('archiveSearch').value.trim().toLowerCase();
+      const searchEl = document.getElementById('archiveSearch');
+      const q = (searchEl ? searchEl.value : '').trim().toLowerCase();
       const role = getCurrentRole();
       const str = (v) => String(v ?? '').toLowerCase();
 
@@ -238,9 +253,24 @@
         return matchQ && matchTab;
       });
 
-      document.getElementById('archiveCountLabel').textContent = `Menampilkan ${filtered.length} dari ${docs.length} berkas`;
+      const countLabel = document.getElementById('archiveCountLabel');
+      const countText = `Menampilkan ${filtered.length} dari ${docs.length} berkas`;
+      if (countLabel && countLabel.textContent !== countText) countLabel.textContent = countText;
 
       const tbody = document.getElementById('archiveTableBody');
+      if (!tbody) return;
+
+      const rowsSig = filtered
+        .map(d => `${d.id}:${d.status}:${d.title}:${d.regNumber}:${isDocumentExpiredClient(d) ? 1 : 0}`)
+        .join(';');
+      const archiveSig = `${role}|${q}|${activeArchiveTab}|${archivePage}|${docs.length}|${rowsSig}`;
+      if (archiveSig === __lastArchiveSig) {
+        if (typeof refreshSidebarBadgeCount === 'function') refreshSidebarBadgeCount(docs);
+        return;
+      }
+      __lastArchiveSig = archiveSig;
+      if (typeof refreshSidebarBadgeCount === 'function') refreshSidebarBadgeCount(docs);
+
       tbody.innerHTML = '';
 
       if (filtered.length === 0) {
@@ -282,7 +312,7 @@
                 <a href="review.html?id=${encodeURIComponent(doc.id)}" class="btn btn-outline btn-sm">Buka</a>
               `}
               ${doc.status === 'disetujui' ? `<a href="verify.html?token=${encodeURIComponent(doc.qrToken || '')}" class="btn btn-outline btn-sm">Cek QR</a>` : ''}
-              ${(role === 'sekretaris' || role === 'ketua_pelaksana') && ['menunggu_sekretaris', 'menunggu_pelaksana', 'revisi', 'perlu_revisi'].includes(doc.status) && !isDocumentExpiredClient(doc) ? `
+              ${role === 'sekretaris' && ['menunggu_sekretaris', 'menunggu_pelaksana', 'revisi', 'perlu_revisi'].includes(doc.status) && !isDocumentExpiredClient(doc) ? `
                 <button type="button" class="btn btn-outline btn-sm js-delete-doc btn-delete-inline" data-doc-id="${escapeHtml(doc.id)}" data-doc-reg="${escapeHtml(doc.regNumber)}" title="Hapus Berkas Surat" aria-label="Hapus Berkas Surat">
                   ${ICON_SVG_TRASH}
                 </button>

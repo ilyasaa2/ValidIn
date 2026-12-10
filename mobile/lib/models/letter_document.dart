@@ -43,7 +43,8 @@ class LetterDocument {
   final String participantNim;
   final bool requiresKetua;
   final bool requiresPembina;
-  final String status; // 'menunggu_sekretaris', 'menunggu_pelaksana', 'menunggu_ketua', 'menunggu_pembina', 'disetujui', 'revisi'
+  final String
+      status; // 'menunggu_sekretaris', 'menunggu_pelaksana', 'menunggu_ketua', 'menunggu_pembina', 'disetujui', 'revisi'
   final String qrToken;
   final String dispositionNote;
   final String revisionNotes;
@@ -110,6 +111,7 @@ class LetterDocument {
     String? submitterNim,
     String? secretaryName,
     String? secretaryNim,
+    String? ketuaNim,
     String? borrowedItems,
     String? destination,
     String? contactPerson,
@@ -234,8 +236,8 @@ class LetterDocument {
       secretaryNim: json['secretaryNim'] ?? '',
       ketuaNim: json['ketuaNim'] ?? '',
       borrowedItems: json['borrowedItems'] ?? '',
-      destination:
-          json['destination'] ?? 'Yth. Dekan Fakultas Teknik di Universitas Tidar',
+      destination: json['destination'] ??
+          'Yth. Dekan Fakultas Teknik di Universitas Tidar',
       contactPerson: json['contactPerson'] ?? '',
       contactName: json['contactName'] ?? '',
       participantName: json['participantName'] ?? '',

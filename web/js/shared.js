@@ -451,6 +451,7 @@ const API_BASE_URL = (
   ? 'http://localhost:8000/api/v1'
   : `${window.location.origin}/api/v1`;
 let isApiOnline = false;
+let hasReachedApiOnce = false;
 
 function getPublicVerifyUrl(docOrToken) {
   const token = (docOrToken && typeof docOrToken === 'object')
@@ -622,6 +623,7 @@ async function apiRequestDetailed(path, options = {}, timeoutMs = 4000) {
     });
     clearTimeout(timer);
     isApiOnline = true;
+    hasReachedApiOnce = true;
     const retryAfterHeader = res.headers.get('Retry-After');
     let data = null;
     try {
@@ -995,21 +997,23 @@ function enableFocusApiSync(onSynced, minIntervalMs = 5000) {
   });
 }
 
-async function syncDocsFromApi(onUpdated) {
+async function syncDocsFromApi(onUpdated, opts = {}) {
   const res = await apiRequestDetailed('/documents', { method: 'GET' }, 10000);
   if (res && !res.networkError && res.ok && res.data && Array.isArray(res.data.data)) {
     const cleaned = res.data.data.map(sanitizeDocRecord).filter(Boolean);
     safeStorageSet(DOCS_INITIALIZED_KEY, '1');
     safeStorageSet(STORAGE_KEY, JSON.stringify(cleaned));
     setNetworkBanner(false);
+    refreshSidebarBadgeCount(cleaned);
     if (typeof onUpdated === 'function') onUpdated(cleaned);
     return true;
   }
-  if (res && res.networkError) {
+  const isBrowserOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+  if (res && res.networkError && (isBrowserOffline || hasReachedApiOnce || (opts && opts.notifyOnFail))) {
     setNetworkBanner(
       true,
       'Koneksi ke server terputus atau batas waktu jaringan habis. Menampilkan data cache lokal.',
-      () => syncDocsFromApi(onUpdated)
+      () => syncDocsFromApi(onUpdated, { notifyOnFail: true })
     );
   }
   return false;
@@ -1317,6 +1321,7 @@ function saveDoc(updatedDoc) {
     docs[index] = updatedDoc;
     safeStorageSet(STORAGE_KEY, JSON.stringify(docs));
     broadcastStateChange('docs_updated', { id: updatedDoc.id });
+    refreshSidebarBadgeCount(docs);
   }
 }
 
@@ -1325,6 +1330,7 @@ function addDoc(newDoc) {
   docs.unshift(newDoc);
   safeStorageSet(STORAGE_KEY, JSON.stringify(docs));
   broadcastStateChange('docs_updated', { id: newDoc.id });
+  refreshSidebarBadgeCount(docs);
 }
 
 function deleteDoc(id) {
@@ -1332,6 +1338,7 @@ function deleteDoc(id) {
   const filtered = docs.filter(d => d.id !== id);
   safeStorageSet(STORAGE_KEY, JSON.stringify(filtered));
   broadcastStateChange('docs_updated', { id, deleted: true });
+  refreshSidebarBadgeCount(filtered);
   return filtered;
 }
 
@@ -1591,8 +1598,8 @@ function guardDocumentAction(doc, action) {
   }
 
   if (action === 'delete') {
-    if (!['sekretaris', 'ketua_pelaksana'].includes(role)) {
-      return { ok: false, message: 'Akses ditolak: Akun Anda tidak berhak menghapus berkas surat.' };
+    if (role !== 'sekretaris') {
+      return { ok: false, message: 'Akses ditolak: Hanya Sekretaris Panitia penyusun surat yang berhak menghapus berkas draf.' };
     }
     if (doc.ownerId && sub && doc.ownerId !== sub) {
       return { ok: false, message: 'Akses ditolak: Anda tidak berhak menghapus berkas surat milik panitia lain.' };
@@ -1801,10 +1808,88 @@ async function verifyActiveSessionInBackground(activePage) {
   }
 }
 
+function getPendingActionCountForRole(roleKey, docsList) {
+  const docs = Array.isArray(docsList) ? docsList : getDocs();
+  const role = normalizeRoleKey(roleKey || getCurrentRole());
+  if (role === 'sekretaris') {
+    return docs.filter((d) => d.status === 'menunggu_sekretaris' || d.status === 'revisi').length;
+  }
+  if (role === 'ketua_pelaksana') {
+    return docs.filter((d) => d.status === 'menunggu_pelaksana').length;
+  }
+  if (role === 'ketua_himatif') {
+    return docs.filter((d) => d.status === 'menunggu_ketua').length;
+  }
+  if (role === 'wadek') {
+    return docs.filter((d) => d.status === 'menunggu_pembina').length;
+  }
+  if (role === 'satpam') {
+    return docs.filter((d) => d.status === 'disetujui' && !isDocumentExpiredClient(d)).length;
+  }
+  return 0;
+}
+
+function refreshSidebarBadgeCount(docsList) {
+  if (typeof document === 'undefined') return;
+  const badgeEl = document.getElementById('sidebarPendingBadge');
+  if (!badgeEl) return;
+  const count = getPendingActionCountForRole(getCurrentRole(), docsList);
+  const nextText = count > 99 ? '99+' : String(count);
+  if (badgeEl.textContent !== nextText) badgeEl.textContent = nextText;
+  badgeEl.style.display = count > 0 ? 'inline-flex' : 'none';
+}
+
+async function switchWorkspaceRole(targetRole) {
+  const normalizedTarget = normalizeRoleKey(targetRole);
+  const demoUser = getAllLocalUsers().find((u) => normalizeRoleKey(u.role) === normalizedTarget);
+  if (!demoUser || !demoUser.pin) {
+    showToast('Akun peran tersebut tidak ditemukan. Silakan masuk melalui halaman Login.', 'warning');
+    return false;
+  }
+
+  const menuWrap = document.getElementById('headerAccountMenuWrap');
+  const menuToggle = document.getElementById('headerAccountToggle');
+  if (menuWrap) menuWrap.classList.remove('open');
+  if (menuToggle) menuToggle.setAttribute('aria-expanded', 'false');
+
+  if (hasReachedApiOnce) {
+    const res = await loginWithCredentials(demoUser.idNum, demoUser.pin);
+    if (!res || !res.ok) {
+      const safeUser = { ...demoUser, _localFallback: true };
+      delete safeUser.pin;
+      setAuthSession('', safeUser);
+    }
+  } else {
+    const safeUser = { ...demoUser, _localFallback: true };
+    delete safeUser.pin;
+    setAuthSession('', safeUser);
+  }
+
+  const pageKey = (typeof window !== 'undefined' && window.__validinActivePage) || 'dashboard';
+  renderHeader(pageKey);
+  if (typeof document !== 'undefined') {
+    const appMain = document.querySelector('.app-main');
+    if (appMain) {
+      appMain.classList.remove('role-switching-fade');
+      void appMain.offsetWidth;
+      appMain.classList.add('role-switching-fade');
+    }
+  }
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+    window.dispatchEvent(new CustomEvent('validin:role-changed', { detail: { role: getCurrentRole() } }));
+  }
+  const prof = getUserProfileByRole(getCurrentRole());
+  showToast(`Beralih peran aktif ke ${prof.name} (${prof.roleLabel}).`);
+  return true;
+}
+
 // Master Header Generator with Strict Auth Session Guard & Multi-Tab Sync
 function renderHeader(activePage = 'dashboard') {
   const headerElem = document.getElementById('siteHeader');
   if (!headerElem) return;
+  if (typeof window !== 'undefined') {
+    window.__validinActivePage = activePage;
+  }
 
   const authUser = getAuthUser();
   const token = getAuthToken();
@@ -1895,6 +1980,7 @@ function handleCrossTabDocsChange() {
   const currentRole = getCurrentRole();
   const profile = getUserProfileByRole(currentRole);
   const canCreateLetter = currentRole === 'sekretaris' || currentRole === 'ketua_pelaksana';
+  const pendingCount = getPendingActionCountForRole(currentRole);
 
   const iconInbox = '<svg fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3 12l2-7h14l2 7M3 12v6a2 2 0 002 2h14a2 2 0 002-2v-6M3 12h6l2 3h2l2-3h6"/></svg>';
   const iconArchive = '<svg fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8m-9 4h4"/></svg>';
@@ -1907,11 +1993,22 @@ function handleCrossTabDocsChange() {
     ${currentRole === 'admin' ? `
       <a href="admin.html" class="sidebar-nav-item ${activePage === 'admin' ? 'active' : ''}">${iconUsers}<span>Manajemen Akun</span></a>
     ` : ''}
-    <a href="index.html" class="sidebar-nav-item ${activePage === 'dashboard' ? 'active' : ''}">${iconInbox}<span>Meja Pengesahan</span></a>
+    <a href="index.html" class="sidebar-nav-item ${activePage === 'dashboard' ? 'active' : ''}">
+      ${iconInbox}
+      <span style="flex: 1;">Meja Pengesahan</span>
+      <span id="sidebarPendingBadge" class="sidebar-nav-badge tabular-nums" style="display: ${pendingCount > 0 ? 'inline-flex' : 'none'};">${pendingCount > 99 ? '99+' : pendingCount}</span>
+    </a>
     <a href="archive.html" class="sidebar-nav-item ${activePage === 'archive' ? 'active' : ''}">${iconArchive}<span>Arsip Surat</span></a>
     <a href="profile.html" class="sidebar-nav-item ${activePage === 'profile' ? 'active' : ''}">${iconProfile}<span>Profil &amp; Otoritas TTD</span></a>
     <a href="verify.html" class="sidebar-nav-item">${iconQr}<span>Portal Cek QR</span></a>
   `;
+
+  const switchRoleOptions = [
+    { role: 'sekretaris', label: 'Sekretaris Panitia' },
+    { role: 'ketua_pelaksana', label: 'Ketua Pelaksana' },
+    { role: 'ketua_himatif', label: 'Ketua HIMATIF' },
+    { role: 'wadek', label: 'Wadek FT UNTIDAR' }
+  ];
 
   headerElem.innerHTML = `
     <div class="sidebar-brand-bar">
@@ -1949,6 +2046,14 @@ function handleCrossTabDocsChange() {
           </div>
           <a href="profile.html" class="user-dropdown-item" role="menuitem">Profil &amp; Otoritas TTD</a>
           ${currentRole === 'admin' ? '<a href="admin.html" class="user-dropdown-item" role="menuitem">Manajemen Akun</a>' : ''}
+          <div class="user-dropdown-divider"></div>
+          <div class="user-dropdown-section-label">Ganti Peran Demo</div>
+          ${switchRoleOptions.map((opt) => `
+            <button type="button" class="user-dropdown-item js-switch-role-btn ${currentRole === opt.role ? 'active-role' : ''}" data-role="${opt.role}" role="menuitem">
+              <span class="role-switch-dot ${currentRole === opt.role ? 'active' : ''}" aria-hidden="true"></span>
+              <span>${opt.label}</span>
+            </button>
+          `).join('')}
           <div class="user-dropdown-divider"></div>
           <button type="button" id="headerLogoutBtn" class="user-dropdown-item danger" role="menuitem">
             Keluar / Ganti Akun
@@ -2044,6 +2149,13 @@ function handleCrossTabDocsChange() {
     });
   }
 
+  headerElem.querySelectorAll('.js-switch-role-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const targetRole = btn.getAttribute('data-role');
+      if (targetRole) switchWorkspaceRole(targetRole);
+    });
+  });
+
   installImageFallbacks();
   installNetworkStatusListeners();
   installSessionIdleMonitor();
@@ -2060,7 +2172,7 @@ function setNetworkBanner(visible, message, onRetry) {
     banner.setAttribute('role', 'status');
     banner.setAttribute('aria-live', 'polite');
     const appMain = document.getElementById('appMain') || document.querySelector('.app-main');
-    const headerElem = document.getElementById('siteHeader') || document.getElementById('mainHeader');
+    const headerElem = document.getElementById('siteHeader');
     if (appMain) {
       appMain.insertBefore(banner, appMain.firstChild);
     } else if (headerElem && headerElem.parentNode) {
@@ -2231,6 +2343,18 @@ function getDocStatusBadgeMarkup(doc) {
     return `<span class="badge-status badge-pending"><span class="status-dot status-dot-amber" aria-hidden="true"></span>Kedaluwarsa (Acara Berlalu)</span>`;
   }
   return getStatusBadgeMarkup(doc && doc.status);
+}
+
+// Shared debounce utility for smooth input & search performance (150-200ms)
+function debounce(fn, delayMs = 180) {
+  let timerId = null;
+  return function debounced(...args) {
+    if (timerId !== null) clearTimeout(timerId);
+    timerId = setTimeout(() => {
+      timerId = null;
+      fn.apply(this, args);
+    }, delayMs);
+  };
 }
 
 // Shared table pagination renderer for large datasets (20+ rows)

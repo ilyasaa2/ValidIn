@@ -1958,8 +1958,8 @@ app.delete('/api/v1/documents/:id', authenticateIfPresent, async (req, res) => {
   if (idx === -1) return res.status(404).json({ status: 'error', message: 'Dokumen tidak ditemukan' });
 
   const doc = store.docs[idx];
-  if (!['sekretaris', 'ketua_pelaksana'].includes(req.authUser.role)) {
-    return res.status(403).json({ status: 'error', message: 'Anda tidak memiliki izin menghapus berkas surat.' });
+  if (req.authUser.role !== 'sekretaris') {
+    return res.status(403).json({ status: 'error', message: 'Akses ditolak: Hanya Sekretaris Panitia penyusun surat yang berhak menghapus berkas draf.' });
   }
   if (doc.ownerId && doc.ownerId !== req.authUser.sub) {
     return res.status(403).json({

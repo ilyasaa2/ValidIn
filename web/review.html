@@ -537,10 +537,7 @@
       if (loadingBanner) loadingBanner.style.display = 'block';
 
       try {
-        const synced = await syncDocsFromApi(() => loadReviewDocumentState(docIdParam));
-        if (synced === false) {
-          showToast('Gagal menyinkronkan dokumen terbaru dari server. Menampilkan cache lokal.', 'warning');
-        }
+        await syncDocsFromApi(() => loadReviewDocumentState(docIdParam));
       } finally {
         if (loadingBanner) loadingBanner.style.display = 'none';
         if (paperEl) paperEl.style.display = '';
@@ -594,6 +591,14 @@
       enableFocusApiSync((docs) => syncActiveDocFromCrossTab(docs));
       const loaded = await loadReviewDocumentState(docId);
 
+      window.addEventListener('validin:role-changed', () => {
+        closeEditModal();
+        closeDispositionModal();
+        if (activeDoc) {
+          renderReviewView();
+        }
+      });
+
       if (loaded && (urlParams.get('edit') === 'true' || urlParams.get('action') === 'edit')) {
         setTimeout(openEditModal, 150);
       }
@@ -611,7 +616,11 @@
       document.getElementById('dispositionInput').value = text;
     }
 
-    function switchRoleAndSign(roleTarget) {
+    async function switchRoleAndSign(roleTarget) {
+      if (typeof switchWorkspaceRole === 'function') {
+        await switchWorkspaceRole(roleTarget);
+        return;
+      }
       const prof = getUserProfileByRole(roleTarget);
       showToast(`Silakan masuk sebagai ${prof.roleLabel} di halaman Login.`);
       setTimeout(() => logoutAccount(), 300);
@@ -773,7 +782,7 @@
       const isExpiredDoc = isDocumentExpiredClient(doc);
       const canEditStatus = !isExpiredDoc && (doc.status === 'revisi' || doc.status === 'menunggu_sekretaris' || doc.status === 'menunggu_pelaksana');
       const canSecEdit = role === 'sekretaris' && canEditStatus;
-      const canDeleteThis = !isExpiredDoc && (role === 'sekretaris' || role === 'ketua_pelaksana') && ['menunggu_sekretaris', 'menunggu_pelaksana', 'revisi', 'perlu_revisi'].includes(doc.status);
+      const canDeleteThis = !isExpiredDoc && role === 'sekretaris' && ['menunggu_sekretaris', 'menunggu_pelaksana', 'revisi', 'perlu_revisi'].includes(doc.status);
 
       if (topDeleteBtn) topDeleteBtn.style.display = canDeleteThis ? 'inline-flex' : 'none';
       if (calloutEditBtn) calloutEditBtn.style.display = canSecEdit ? 'inline-flex' : 'none';

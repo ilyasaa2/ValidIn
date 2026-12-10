@@ -1151,7 +1151,7 @@ class _LetterCard extends StatelessWidget {
     final canDelete = !doc.isApproved &&
         ['menunggu_sekretaris', 'menunggu_pelaksana', 'revisi', 'perlu_revisi']
             .contains(doc.status) &&
-        (role == 'sekretaris' || role == 'ketua_pelaksana');
+        role == 'sekretaris';
 
     final s1 = doc.secretaryApproval != null ? 'done' : 'waiting';
     final s2 = doc.pelaksanaApproval != null

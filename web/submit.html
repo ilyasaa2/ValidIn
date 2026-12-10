@@ -691,13 +691,19 @@
       initPdfDropzone();
 
       const form = document.getElementById('submitUntidarForm');
-      form.addEventListener('submit', handleFormSubmit);
-      form.addEventListener('input', syncLivePreview);
-      form.addEventListener('change', syncLivePreview);
+      if (form) {
+        form.addEventListener('submit', handleFormSubmit);
+        form.addEventListener('input', debounce(syncLivePreview, 180));
+        form.addEventListener('change', syncLivePreview);
+      }
       syncLivePreview();
 
       const scheduleIdle = window.requestIdleCallback || ((cb) => setTimeout(cb, 700));
       scheduleIdle(() => { ensurePdfJsLoaded(); });
+
+      window.addEventListener('validin:role-changed', () => {
+        adaptToLoggedInUser();
+      });
     });
 
     window.addEventListener('pageshow', (e) => {
@@ -711,9 +717,11 @@
       const role = getCurrentRole();
       const prof = getUserProfileByRole(role);
       const alertBox = document.getElementById('roleAccessNotice');
+      const alertName = document.getElementById('currentRoleAlertName');
+      if (!alertBox) return;
       if (role !== 'sekretaris') {
         alertBox.style.display = 'block';
-        document.getElementById('currentRoleAlertName').textContent = `${prof.name} (${prof.roleLabel})`;
+        if (alertName) alertName.textContent = `${prof.name} (${prof.roleLabel})`;
       } else {
         alertBox.style.display = 'none';
       }
@@ -735,13 +743,12 @@
       const autoReg = `XXX/E/${code}/HIMATIF/UNTIDAR/${new Date().getFullYear()}`;
       const setTxt = (id, text) => {
         const el = document.getElementById(id);
-        if (el) el.textContent = text;
+        if (el && el.textContent !== text) el.textContent = text;
       };
 
       setTxt('prevRegNumber', val('regNumberInput', autoReg));
       setTxt('prevTitle', val('docTitle', 'Perihal Surat Permohonan'));
-      const destEl = document.getElementById('prevDestination');
-      if (destEl) destEl.textContent = val('destination', 'Yth. Dekan Fakultas Teknik Universitas Tidar');
+      setTxt('prevDestination', val('destination', 'Yth. Dekan Fakultas Teknik Universitas Tidar'));
       setTxt('prevDate', `Magelang, ${extractedLetterDate || formatTodayID()}`);
       setTxt('prevEventName', val('eventName', 'Nama Program Kerja / Kegiatan'));
       setTxt('prevEventDate', val('eventDate', '-'));
@@ -791,8 +798,10 @@
           const el = document.getElementById(id);
           if (el) el.value = '';
         });
-      document.getElementById('requiresKetuaInput').checked = false;
-      document.getElementById('requiresPembinaInput').checked = false;
+      const ck = document.getElementById('requiresKetuaInput');
+      const cp = document.getElementById('requiresPembinaInput');
+      if (ck) ck.checked = false;
+      if (cp) cp.checked = false;
       extractedLetterDate = '';
       syncLivePreview();
       showToast('Seluruh kolom formulir telah dikosongkan.');
