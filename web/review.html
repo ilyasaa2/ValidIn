@@ -16,8 +16,8 @@
   <link rel="apple-touch-icon" href="assets/img/logo_untidar.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="css/main.css?v=0.4.5">
-  <link rel="stylesheet" href="css/document.css?v=0.4.3">
+  <link rel="stylesheet" href="css/main.css?v=0.4.6">
+  <link rel="stylesheet" href="css/document.css?v=0.4.6">
   <style>
     .disposition-preset-btn {
       text-align: left;
@@ -488,8 +488,8 @@
 
   <footer class="site-footer" id="siteFooter"></footer>
 
-  <script src="js/qrcode.js?v=0.4.2"></script>
-  <script src="js/shared.js?v=0.4.5"></script>
+  <script src="js/qrcode.js?v=0.4.6"></script>
+  <script src="js/shared.js?v=0.4.6"></script>
   <script>
     let activeDoc = null;
     let currentReviewDocId = '';
@@ -1109,6 +1109,9 @@
     function renderActionButtons() {
       const doc = activeDoc;
       const role = getCurrentRole();
+      const authUser = getAuthUser() || {};
+      const currentIdNum = String(authUser.idNum || '').trim();
+      const sameId = (a, b) => String(a || '').trim() !== '' && String(a || '').trim() === String(b || '').trim();
       const container = document.getElementById('actionButtonsContainer');
 
       if (doc.status === 'dicabut') {
@@ -1127,7 +1130,28 @@
         return;
       }
 
-      if (doc.status === 'revisi') {
+      if (isDocumentExpiredClient(doc)) {
+        container.innerHTML = `
+          <div style="background: var(--seal-amber-bg); border: 1px solid var(--seal-amber-border); padding: 14px; border-radius: var(--radius-sm);">
+            <div style="font-weight: 700; color: var(--seal-amber); font-size: 0.86rem; display: flex; align-items: center; gap: 6px;">
+              <span class="status-dot status-dot-amber" aria-hidden="true"></span>
+              <span>Status Kedaluwarsa</span>
+            </div>
+            <div style="font-size: 0.8rem; color: var(--text-primary); margin-top: 6px; line-height: 1.45;">
+              Tanggal kegiatan (${escapeHtml(doc.eventDate || '-')}) telah berlalu sehingga status surat dan QR Code terkunci permanen.
+            </div>
+          </div>
+          ${doc.status === 'disetujui' ? `
+            <a href="verify.html?token=${encodeURIComponent(doc.qrToken || doc.id)}" class="btn btn-secondary" style="width: 100%; text-decoration: none; margin-top: 10px;">
+              Buka Tampilan Verifikasi Satpam &rarr;
+            </a>
+          ` : ''}
+        `;
+        return;
+      }
+
+      if (doc.status === 'revisi' || doc.status === 'perlu_revisi') {
+        const isAllowedReviser = role === 'sekretaris' && (!doc.secretaryNim || !currentIdNum || sameId(currentIdNum, doc.secretaryNim));
         container.innerHTML = `
           <div style="background: var(--seal-amber-bg); border: 1px solid var(--seal-amber-border); padding: 14px; border-radius: var(--radius-sm); margin-bottom: 12px;">
             <div style="font-weight: 700; color: var(--seal-amber); font-size: 0.86rem; display: flex; align-items: center; gap: 6px;">
@@ -1145,17 +1169,19 @@
             </div>
           </div>
 
-          ${role === 'sekretaris' ? `
+          ${isAllowedReviser ? `
             <button type="button" class="btn btn-primary" style="width: 100%; padding: 10px 14px;" onclick="openEditModal()">
               <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
               Edit &amp; Perbaiki Surat
             </button>
           ` : `
             <div class="quick-role-switch-banner" style="margin-top: 12px;">
-              <strong>Penyusun Berkas:</strong> Sekretaris Panitia (${escapeHtml(doc.secretaryName || 'Sekretaris')}). Hanya Sekretaris Panitia yang dapat mengedit perbaikan draf ini.
-              <button class="btn btn-outline btn-sm" style="width: 100%; margin-top: 6px;" onclick="switchRoleAndSign('sekretaris')">
-                Keluar &amp; Masuk Sebagai Sekretaris &rarr;
-              </button>
+              <strong>Penyusun Berkas:</strong> ${escapeHtml(doc.secretaryName || 'Sekretaris Panitia')}${doc.secretaryNim ? ' (NPM ' + escapeHtml(doc.secretaryNim) + ')' : ''}. Hanya Sekretaris Penyusun yang dapat mengedit perbaikan draf ini.
+              ${role !== 'sekretaris' ? `
+                <button class="btn btn-outline btn-sm" style="width: 100%; margin-top: 6px;" onclick="switchRoleAndSign('sekretaris')">
+                  Keluar &amp; Masuk Sebagai Sekretaris &rarr;
+                </button>
+              ` : ''}
             </div>
           `}
         `;
@@ -1164,6 +1190,14 @@
 
       if (role === 'sekretaris') {
         if (!doc.secretaryApproval) {
+          if (doc.secretaryNim && currentIdNum && !sameId(currentIdNum, doc.secretaryNim)) {
+            container.innerHTML = `
+              <div style="font-size: 0.82rem; color: var(--text-secondary); background: var(--bg-subtle); padding: 12px; border-radius: var(--radius-xs); border: 1px solid var(--border-light);">
+                Paraf tahap ini hanya untuk Sekretaris Panitia yang tercantum pada surat (<strong>${escapeHtml(doc.secretaryName || 'Sekretaris')}</strong> &bull; NPM ${escapeHtml(doc.secretaryNim)}).
+              </div>
+            `;
+            return;
+          }
           container.innerHTML = `
             <button class="btn btn-primary" style="width: 100%;" onclick="signAsSekretaris()">
               Bubuhi Paraf Sekretaris
@@ -1189,6 +1223,28 @@
         }
       } else if (role === 'ketua_pelaksana') {
         if (!doc.pelaksanaApproval) {
+          if (!doc.secretaryApproval) {
+            container.innerHTML = `
+              <div style="font-size: 0.82rem; color: var(--text-secondary); background: var(--bg-subtle); padding: 12px; border-radius: var(--radius-xs); border: 1px solid var(--border-light);">
+                Menunggu paraf awal Sekretaris Panitia (${escapeHtml(doc.secretaryName || 'Sekretaris')}) sebelum dapat ditandatangani Ketua Pelaksana.
+              </div>
+              <div class="quick-role-switch-banner">
+                <strong>Tahap Aktif:</strong> Paraf Sekretaris Panitia.
+                <button class="btn btn-outline btn-sm" style="width: 100%; margin-top: 8px;" onclick="switchRoleAndSign('sekretaris')">
+                  Keluar &amp; Masuk Sebagai Sekretaris &rarr;
+                </button>
+              </div>
+            `;
+            return;
+          }
+          if (doc.submitterNim && currentIdNum && !sameId(currentIdNum, doc.submitterNim)) {
+            container.innerHTML = `
+              <div style="font-size: 0.82rem; color: var(--text-secondary); background: var(--bg-subtle); padding: 12px; border-radius: var(--radius-xs); border: 1px solid var(--border-light);">
+                Tanda tangan tahap ini hanya untuk Ketua Pelaksana yang tercantum pada surat (<strong>${escapeHtml(doc.submitterName || 'Ketua Pelaksana')}</strong> &bull; NPM ${escapeHtml(doc.submitterNim)}).
+              </div>
+            `;
+            return;
+          }
           const pelNextHint = doc.requiresKetua !== false
             ? 'Sebagai Ketua Pelaksana, Anda memberikan persetujuan operasional sebelum diajukan ke Ketua HIMATIF.'
             : (doc.requiresPembina !== false
@@ -1196,7 +1252,10 @@
                 : 'Surat ini hanya ditandatangani Sekretaris & Ketua Pelaksana; tanda tangan Anda langsung mengesahkan surat & QR.');
           container.innerHTML = `
             <button class="btn btn-primary" style="width: 100%;" onclick="signAsPelaksana()">
-              ${doc.requiresKetua === false && doc.requiresPembina === false ? 'Tandatangani & Sahkan Surat' : 'Tandatangani & Bubuhi Cap Panitia'}
+              ${doc.requiresKetua === false && doc.requiresPembina === false ? 'Tandatangani &amp; Sahkan Surat' : 'Tandatangani &amp; Bubuhi Cap Panitia'}
+            </button>
+            <button class="btn btn-danger" style="width: 100%; margin-top: 8px;" onclick="rejectForRevision()">
+              Kembalikan untuk Revisi
             </button>
             <div style="font-size: 0.78rem; color: var(--text-secondary); margin-top: 8px;">
               ${pelNextHint}
@@ -1214,11 +1273,22 @@
               </button>
             </div>
           `;
+        } else if (doc.status === 'menunggu_pembina' && doc.requiresPembina !== false) {
+          container.innerHTML = `
+            <div style="font-size: 0.82rem; color: var(--text-secondary); background: var(--bg-subtle); padding: 12px; border-radius: var(--radius-xs); border: 1px solid var(--border-light);">
+              Surat telah ditandatangani oleh Ketua Pelaksana dan menunggu disposisi Wakil Dekan FT.
+            </div>
+          `;
         } else {
           container.innerHTML = `
             <div style="font-size: 0.82rem; color: var(--seal-green); background: var(--seal-green-bg); padding: 12px; border-radius: var(--radius-xs); border: 1px solid var(--seal-green-border);">
               Surat telah ditandatangani oleh Ketua Pelaksana.
             </div>
+            ${doc.status === 'disetujui' ? `
+              <a href="verify.html?token=${encodeURIComponent(doc.qrToken || doc.id)}" class="btn btn-secondary" style="width: 100%; text-decoration: none; margin-top: 10px;">
+                Buka Tampilan Verifikasi Satpam &rarr;
+              </a>
+            ` : ''}
           `;
         }
       } else if (role === 'ketua_himatif') {
@@ -1229,18 +1299,32 @@
             </div>
           `;
         } else if (doc.status === 'menunggu_ketua') {
+          if (doc.ketuaNim && currentIdNum && !sameId(currentIdNum, doc.ketuaNim)) {
+            container.innerHTML = `
+              <div style="font-size: 0.82rem; color: var(--text-secondary); background: var(--bg-subtle); padding: 12px; border-radius: var(--radius-xs); border: 1px solid var(--border-light);">
+                Paraf tahap ini hanya untuk Ketua HIMATIF yang tercantum pada surat (<strong>${escapeHtml(doc.ketuaName || 'Ketua HIMATIF')}</strong> &bull; NPM ${escapeHtml(doc.ketuaNim)}).
+              </div>
+            `;
+            return;
+          }
           const nextMsg = doc.requiresPembina !== false
             ? 'Sebagai Ketua HIMATIF, stempel resmi ormawa akan dibubuhkan dan berkas diteruskan ke Wadek FT.'
             : 'Surat ini tidak memakai penandatangan Wadek FT; paraf dan cap Ketua HIMATIF langsung mengesahkan surat & QR.';
           container.innerHTML = `
             <button class="btn btn-primary" style="width: 100%;" onclick="approveAsKetuaHimatif()">
-              ${doc.requiresPembina !== false ? 'Beri Paraf & Cap HIMATIF UNTIDAR' : 'Sahkan Surat & Terbitkan QR (Ketua HIMATIF)'}
+              ${doc.requiresPembina !== false ? 'Beri Paraf &amp; Cap HIMATIF UNTIDAR' : 'Sahkan Surat &amp; Terbitkan QR (Ketua HIMATIF)'}
             </button>
             <button class="btn btn-danger" style="width: 100%; margin-top: 8px;" onclick="rejectForRevision()">
               Kembalikan untuk Revisi
             </button>
             <div style="font-size: 0.78rem; color: var(--text-secondary); margin-top: 8px;">
               ${nextMsg}
+            </div>
+          `;
+        } else if (!doc.ketuaApproval) {
+          container.innerHTML = `
+            <div style="font-size: 0.82rem; color: var(--text-secondary); background: var(--bg-subtle); padding: 12px; border-radius: var(--radius-xs); border: 1px solid var(--border-light);">
+              Surat masih dalam tahap paraf panitia (${escapeHtml(doc.status === 'menunggu_sekretaris' ? 'Sekretaris Panitia' : 'Ketua Pelaksana')}) sebelum masuk ke meja Ketua HIMATIF.
             </div>
           `;
         } else {
@@ -1273,7 +1357,7 @@
         } else if (doc.status === 'menunggu_pembina') {
           container.innerHTML = `
             <button class="btn btn-success" style="width: 100%;" onclick="openDispositionModal()">
-              Tulis Disposisi & Sahkan QR Code
+              Tulis Disposisi &amp; Sahkan QR Code
             </button>
             <button class="btn btn-danger" style="width: 100%; margin-top: 8px;" onclick="rejectForRevision()">
               Tolak / Minta Revisi ke Ormawa
@@ -1309,6 +1393,17 @@
             </div>
           `;
         }
+      } else {
+        container.innerHTML = `
+          <div style="font-size: 0.82rem; color: var(--text-secondary); background: var(--bg-subtle); padding: 12px; border-radius: var(--radius-xs); border: 1px solid var(--border-light);">
+            Tidak ada tindakan pengesahan untuk peran akun ini (${escapeHtml(role || 'tamu')}).
+          </div>
+          ${doc.status === 'disetujui' ? `
+            <a href="verify.html?token=${encodeURIComponent(doc.qrToken || doc.id)}" class="btn btn-secondary" style="width: 100%; text-decoration: none; margin-top: 10px;">
+              Buka Tampilan Verifikasi Satpam &rarr;
+            </a>
+          ` : ''}
+        `;
       }
     }
 

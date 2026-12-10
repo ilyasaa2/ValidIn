@@ -2616,23 +2616,6 @@ function validatePdfBinaryClient(arrayBuffer, fileName, fileType) {
   return { ok: true };
 }
 
-function normalizeRegNumberKeyClient(val) {
-  return String(val || '')
-    .trim()
-    .replace(/\s*\/\s*/g, '/')
-    .replace(/\s+/g, ' ')
-    .toLowerCase();
-}
-
-function isDocumentExpiredClient(doc) {
-  if (!doc || doc.status !== 'disetujui') return false;
-  const endCode = parseIndonesianEventEndClient(doc.eventDate);
-  if (endCode === null) return false;
-  const now = new Date();
-  const todayCode = now.getFullYear() * 10000 + (now.getMonth() + 1) * 100 + now.getDate();
-  return endCode < todayCode;
-}
-
 function validateImageBinaryClient(arrayBuffer, fileName, fileType) {
   const cleanName = String(fileName || '').trim().toLowerCase();
   const hasPngExt = cleanName.endsWith('.png');

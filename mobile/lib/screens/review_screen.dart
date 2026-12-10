@@ -1492,8 +1492,56 @@ class _ActionPanel extends StatelessWidget {
   }
 
   Widget _buildActions(BuildContext context) {
+    final userId = context.watch<AuthController>().user?.idNum.trim() ?? '';
+    final isExpired =
+        ScheduleValidator.isDocumentExpired(doc.status, doc.eventDate);
+
+    if (doc.status == 'dicabut') {
+      return Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: const Color(0xFFFEF2F2),
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(color: const Color(0xFFFECACA)),
+        ),
+        child: const Text(
+          'Izin & QR Code Dicabut — Dokumen ini telah dibatalkan dan tidak berlaku lagi untuk kegiatan maupun verifikasi QR.',
+          style: TextStyle(
+            fontSize: 11,
+            color: AppTheme.sealRed,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      );
+    }
+
+    if (isExpired) {
+      return Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: AppTheme.sealAmberBg,
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(color: AppTheme.sealAmberBorder),
+        ),
+        child: const Text(
+          'Status Kedaluwarsa — Tanggal kegiatan telah lewat sehingga berkas dan QR terkunci permanen.',
+          style: TextStyle(
+            fontSize: 11,
+            color: AppTheme.sealAmber,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      );
+    }
+
     if (doc.isRevision) {
       if (role == 'sekretaris') {
+        if (doc.secretaryNim.trim().isNotEmpty &&
+            userId.isNotEmpty &&
+            userId != doc.secretaryNim.trim()) {
+          return _pendingInfo(
+              'Hanya Sekretaris Penyusun (${doc.secretaryName} • NPM ${doc.secretaryNim}) yang berhak mengedit revisi surat ini.');
+        }
         return Column(
           children: [
             _actionBtn('✏️ Perbaiki & Ajukan Ulang Surat',
@@ -1511,6 +1559,12 @@ class _ActionPanel extends StatelessWidget {
 
     if (role == 'sekretaris') {
       if (doc.secretaryApproval == null) {
+        if (doc.secretaryNim.trim().isNotEmpty &&
+            userId.isNotEmpty &&
+            userId != doc.secretaryNim.trim()) {
+          return _pendingInfo(
+              'Paraf tahap ini hanya untuk Sekretaris Panitia yang tercantum (${doc.secretaryName} • NPM ${doc.secretaryNim}).');
+        }
         return Column(
           children: [
             _actionBtn('Bubuhi Paraf Sekretaris', const Color(0xFF0284C7),
@@ -1528,18 +1582,49 @@ class _ActionPanel extends StatelessWidget {
 
     if (role == 'ketua_pelaksana') {
       if (doc.pelaksanaApproval == null) {
+        if (doc.secretaryApproval == null) {
+          final secLabel = doc.secretaryName.isNotEmpty
+              ? doc.secretaryName
+              : 'Sekretaris Panitia';
+          return _pendingInfo(
+              'Menunggu paraf awal $secLabel sebelum dapat ditandatangani Ketua Pelaksana.');
+        }
+        if (doc.submitterNim.trim().isNotEmpty &&
+            userId.isNotEmpty &&
+            userId != doc.submitterNim.trim()) {
+          return _pendingInfo(
+              'Tanda tangan tahap ini hanya untuk Ketua Pelaksana yang tercantum pada surat (${doc.submitterName} • NPM ${doc.submitterNim}).');
+        }
+        final finalByPelaksana = !doc.requiresKetua && !doc.requiresPembina;
+        final pelNextHint = doc.requiresKetua
+            ? 'Anda memberikan persetujuan operasional sebelum diajukan ke Ketua HIMATIF.'
+            : (doc.requiresPembina
+                ? 'Setelah ditandatangani Ketua Pelaksana, surat langsung diteruskan ke Wadek FT.'
+                : 'Surat ini hanya ditandatangani Sekretaris & Ketua Pelaksana; tanda tangan Anda langsung mengesahkan surat & QR.');
         return Column(
           children: [
-            _actionBtn('Tandatangani & Bubuhi Cap Panitia',
-                const Color(0xFF2563EB), onSignPelaksana),
+            _actionBtn(
+                finalByPelaksana
+                    ? 'Tandatangani & Sahkan Surat'
+                    : 'Tandatangani & Bubuhi Cap Panitia',
+                const Color(0xFF2563EB),
+                onSignPelaksana),
             const SizedBox(height: 8),
             _revisionBtn(onRequestRevision),
             const SizedBox(height: 6),
-            const Text(
-                'Anda memberikan persetujuan operasional sebelum diajukan ke Ketua HIMATIF.',
-                style: TextStyle(fontSize: 10, color: AppTheme.textSecondary)),
+            Text(pelNextHint,
+                style: const TextStyle(
+                    fontSize: 10, color: AppTheme.textSecondary)),
           ],
         );
+      }
+      if (doc.isApproved) {
+        return _doneInfo(
+            '✓ Surat telah ditandatangani Ketua Pelaksana dan berstatus Disahkan.');
+      }
+      if (!doc.requiresKetua) {
+        return _doneInfo(
+            '✓ Surat telah ditandatangani Ketua Pelaksana. Menunggu disposisi Wakil Dekan FT.');
       }
       return _doneInfo(
           '✓ Surat telah ditandatangani Ketua Pelaksana. Menunggu paraf Ketua HIMATIF.');
@@ -1551,6 +1636,12 @@ class _ActionPanel extends StatelessWidget {
             'Surat ini tidak mencantumkan penandatangan Ketua HIMATIF.');
       }
       if (doc.ketuaApproval == null && doc.pelaksanaApproval != null) {
+        if (doc.ketuaNim.trim().isNotEmpty &&
+            userId.isNotEmpty &&
+            userId != doc.ketuaNim.trim()) {
+          return _pendingInfo(
+              'Paraf tahap ini hanya untuk Ketua HIMATIF yang tercantum pada surat (NPM ${doc.ketuaNim}).');
+        }
         return Column(
           children: [
             _actionBtn('Beri Paraf & Cap HIMATIF UNTIDAR',
@@ -1680,6 +1771,9 @@ class _StatusBadge extends StatelessWidget {
     if (status == 'disetujui') {
       return _badge('✓ Disahkan', AppTheme.sealGreen, AppTheme.sealGreenBg,
           AppTheme.sealGreenBorder);
+    } else if (status == 'dicabut') {
+      return _badge('✕ Dicabut', AppTheme.sealRed, const Color(0xFFFEF2F2),
+          const Color(0xFFFECACA));
     } else if (status == 'revisi' || status == 'perlu_revisi') {
       return _badge('⚠ Revisi', AppTheme.sealAmber, AppTheme.sealAmberBg,
           AppTheme.sealAmberBorder);

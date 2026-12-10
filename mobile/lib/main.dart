@@ -1536,6 +1536,12 @@ class _StatusBadge extends StatelessWidget {
         text = AppTheme.sealGreen;
         label = 'Disetujui';
         break;
+      case 'dicabut':
+        bg = const Color(0xFFFEF2F2);
+        border = const Color(0xFFFECACA);
+        text = AppTheme.sealRed;
+        label = 'Dicabut';
+        break;
       case 'revisi':
       case 'perlu_revisi':
         bg = const Color(0xFFFEF2F2);
