@@ -733,11 +733,16 @@ body {
   border-color: var(--seal-red-border);
 }
 
-.btn-danger:hover,
+.btn-danger:hover {
+  background-color: var(--seal-red);
+  border-color: var(--seal-red);
+  color: #ffffff;
+}
+
 .btn-danger:active {
-  background-color: rgba(185, 28, 28, 0.14);
-  border-color: rgba(185, 28, 28, 0.42);
-  color: var(--seal-red);
+  background-color: #991b1b;
+  border-color: #991b1b;
+  color: #ffffff;
 }
 
 .btn-warning {
