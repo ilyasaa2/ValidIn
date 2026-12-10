@@ -238,6 +238,41 @@
       margin-top: 16px;
     }
 
+    .preview-tab-strip {
+      display: inline-flex;
+      background: #e5e7eb;
+      padding: 3px;
+      border-radius: var(--radius-xs);
+      gap: 3px;
+    }
+
+    .preview-tab-btn {
+      border: 0;
+      background: transparent;
+      color: var(--text-secondary);
+      font-size: 0.76rem;
+      font-weight: 600;
+      padding: 5px 10px;
+      border-radius: 4px;
+      cursor: pointer;
+      transition: background-color 0.15s ease, color 0.15s ease;
+    }
+
+    .preview-tab-btn:hover {
+      color: var(--text-primary);
+    }
+
+    .preview-tab-btn.is-active {
+      background: #ffffff;
+      color: var(--navy-900);
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+    }
+
+    .preview-tab-btn:focus-visible {
+      outline: 2px solid var(--navy-900);
+      outline-offset: 1px;
+    }
+
     .form-actions-bar {
       display: flex;
       justify-content: flex-end;
@@ -253,7 +288,42 @@
       .studio-form-pane {
         padding: 16px;
       }
-      .form-actions-bar {
+      .preview-tab-strip {
+      display: inline-flex;
+      background: #e5e7eb;
+      padding: 3px;
+      border-radius: var(--radius-xs);
+      gap: 3px;
+    }
+
+    .preview-tab-btn {
+      border: 0;
+      background: transparent;
+      color: var(--text-secondary);
+      font-size: 0.76rem;
+      font-weight: 600;
+      padding: 5px 10px;
+      border-radius: 4px;
+      cursor: pointer;
+      transition: background-color 0.15s ease, color 0.15s ease;
+    }
+
+    .preview-tab-btn:hover {
+      color: var(--text-primary);
+    }
+
+    .preview-tab-btn.is-active {
+      background: #ffffff;
+      color: var(--navy-900);
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+    }
+
+    .preview-tab-btn:focus-visible {
+      outline: 2px solid var(--navy-900);
+      outline-offset: 1px;
+    }
+
+    .form-actions-bar {
         flex-direction: column-reverse;
         align-items: stretch;
       }
@@ -523,23 +593,30 @@
           <footer class="site-footer" id="siteFooter" style="margin-top: 24px; padding: 14px 0 0;"></footer>
         </div>
 
-        <!-- Panel Kanan (50%, Latar #F3F4F6): Pratinjau Dokumen PDF Asli -->
-        <aside class="studio-preview-pane" aria-label="Pratinjau langsung dokumen PDF">
+        <!-- Panel Kanan (50%, Latar #F3F4F6): Pratinjau Real-Time A4 & Berkas PDF Asli -->
+        <aside class="studio-preview-pane" aria-label="Pratinjau langsung dokumen dan PDF">
           <div class="desk-controls" style="margin-bottom: 10px; gap: 8px; flex-wrap: wrap;">
-            <span>Pratinjau Dokumen PDF Asli</span>
+            <div class="preview-tab-strip" role="tablist" aria-label="Mode Pratinjau Dokumen">
+              <button type="button" role="tab" id="tabPreviewLive" class="preview-tab-btn is-active" aria-selected="true" onclick="switchSubmitPreviewTab('live')">
+                Pratinjau Surat (Real-Time)
+              </button>
+              <button type="button" role="tab" id="tabPreviewPdf" class="preview-tab-btn" aria-selected="false" style="display: none;" onclick="switchSubmitPreviewTab('pdf')">
+                Berkas PDF Asli
+              </button>
+            </div>
             <div style="display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-              <span id="pdfPreviewPageInfo">Belum ada berkas</span>
+              <span id="pdfPreviewPageInfo" style="font-size: 0.74rem; color: var(--text-secondary);">Pratinjau Draf Aktif</span>
               <button type="button" id="btnSwitchPdfRenderMode" class="btn btn-outline btn-sm" style="display: none; padding: 3px 9px; font-size: 0.72rem;" onclick="toggleSubmitPdfRenderMode()">Mode Canvas</button>
               <a id="btnOpenSelectedPdfTab" href="#" target="_blank" rel="noopener" class="btn btn-outline btn-sm" style="display: none; padding: 3px 9px; font-size: 0.72rem; text-decoration: none;">Buka PDF di Tab Baru</a>
             </div>
           </div>
-          <div id="pdfPreviewEmptyState" style="background: #ffffff; border: 1px dashed #cbd5e1; border-radius: 4px; padding: 64px 24px; text-align: center; color: #64748b; font-size: 0.88rem;">
+          <div id="pdfPreviewEmptyState" style="display: none; background: #ffffff; border: 1px dashed #cbd5e1; border-radius: 4px; padding: 64px 24px; text-align: center; color: #64748b; font-size: 0.88rem;">
             <div style="font-weight: 600; color: #334155; margin-bottom: 6px;">Belum Ada Dokumen PDF</div>
             <div>Pratinjau dokumen asli akan muncul di sini setelah Anda memilih berkas PDF di sebelah kiri.</div>
           </div>
           <iframe id="submitPdfPreviewFrame" title="Pratinjau PDF Surat" style="display: none; width: 100%; height: 760px; border: 1px solid #cbd5e1; border-radius: 4px; background: #ffffff;"></iframe>
           <div id="submitPdfCanvasFallback" style="display: none; flex-direction: column; gap: 12px; align-items: center; width: 100%;"></div>
-          <article class="official-paper" id="livePreviewPaper" style="display: none;">
+          <article class="official-paper" id="livePreviewPaper">
             <header class="untidar-letterhead">
               <div class="emblem-untidar">
                 <img src="assets/img/logo_untidar.png" alt="Logo Universitas Tidar" class="letterhead-logo-img">
@@ -721,18 +798,20 @@
       const form = document.getElementById('submitUntidarForm');
       if (form) {
         form.addEventListener('submit', handleFormSubmit);
-        form.addEventListener('input', debounce(() => {
-          syncLivePreview();
+        const onFormEdited = () => {
+          updateLivePreview();
+          if (activeSubmitPreviewTab !== 'live') {
+            switchSubmitPreviewTab('live');
+          }
           validateSignerFormLive();
           validateSubmitContentLive();
-        }, 180));
-        form.addEventListener('change', () => {
-          syncLivePreview();
-          validateSignerFormLive();
-          validateSubmitContentLive();
-        });
+        };
+        const debouncedEdit = debounce(onFormEdited, 100);
+        form.addEventListener('input', debouncedEdit);
+        form.addEventListener('change', onFormEdited);
       }
-      syncLivePreview();
+      switchSubmitPreviewTab('live');
+      updateLivePreview();
 
       const scheduleIdle = window.requestIdleCallback || ((cb) => setTimeout(cb, 700));
       scheduleIdle(() => { ensurePdfJsLoaded(); });
@@ -768,7 +847,55 @@
       setTimeout(() => logoutAccount(), 300);
     }
 
-    function syncLivePreview() {
+    let activeSubmitPreviewTab = 'live';
+    let currentPdfPageCount = 0;
+
+    function switchSubmitPreviewTab(tab) {
+      const targetTab = (tab === 'pdf' && hasAttachment) ? 'pdf' : 'live';
+      activeSubmitPreviewTab = targetTab;
+
+      const liveBtn = document.getElementById('tabPreviewLive');
+      const pdfBtn = document.getElementById('tabPreviewPdf');
+      const paper = document.getElementById('livePreviewPaper');
+      const frame = document.getElementById('submitPdfPreviewFrame');
+      const canvasBox = document.getElementById('submitPdfCanvasFallback');
+      const empty = document.getElementById('pdfPreviewEmptyState');
+      const openTabBtn = document.getElementById('btnOpenSelectedPdfTab');
+      const switchBtn = document.getElementById('btnSwitchPdfRenderMode');
+      const info = document.getElementById('pdfPreviewPageInfo');
+
+      if (liveBtn) {
+        liveBtn.classList.toggle('is-active', targetTab === 'live');
+        liveBtn.setAttribute('aria-selected', targetTab === 'live' ? 'true' : 'false');
+      }
+      if (pdfBtn) {
+        pdfBtn.style.display = hasAttachment ? 'inline-flex' : 'none';
+        pdfBtn.classList.toggle('is-active', targetTab === 'pdf');
+        pdfBtn.setAttribute('aria-selected', targetTab === 'pdf' ? 'true' : 'false');
+      }
+
+      if (targetTab === 'live') {
+        if (paper) paper.style.display = 'block';
+        if (frame) frame.style.display = 'none';
+        if (canvasBox) canvasBox.style.display = 'none';
+        if (empty) empty.style.display = 'none';
+        if (switchBtn) switchBtn.style.display = 'none';
+        if (openTabBtn) openTabBtn.style.display = hasAttachment && currentPdfPreviewUrl ? 'inline-flex' : 'none';
+        if (info) info.textContent = hasAttachment ? 'Sinkron real-time dengan formulir' : 'Pratinjau Draf Aktif';
+      } else {
+        if (paper) paper.style.display = 'none';
+        if (empty) empty.style.display = 'none';
+        if (switchBtn) switchBtn.style.display = 'inline-flex';
+        if (openTabBtn) openTabBtn.style.display = currentPdfPreviewUrl ? 'inline-flex' : 'none';
+        if (info) info.textContent = currentPdfPageCount ? `${currentPdfPageCount} halaman` : 'PDF aktif';
+        applySubmitPdfRenderMode(currentPdfRenderMode || 'iframe');
+      }
+    }
+
+    function updateLivePreview() {
+      if (typeof syncEventDateFromPicker === 'function') syncEventDateFromPicker();
+      if (typeof syncEventTimeFromPickers === 'function') syncEventTimeFromPickers();
+
       const val = (id, fallback) => {
         const el = document.getElementById(id);
         const v = el ? String(el.value || '').trim() : '';
@@ -776,7 +903,9 @@
       };
       const type = val('docType', 'Permohonan Izin Kegiatan');
       const code = type.includes('Kegiatan') ? 'PH' : 'PM';
-      const autoReg = `XXX/E/${code}/HIMATIF/UNTIDAR/${new Date().getFullYear()}`;
+      const now = new Date();
+      const roman = ROMAN_MONTHS_CLIENT[now.getMonth()] || 'XII';
+      const autoReg = `XXX/E/${code}/HIMATIF/UNTIDAR/${roman}/${now.getFullYear()}`;
       const setTxt = (id, text) => {
         const el = document.getElementById(id);
         if (el && el.textContent !== text) el.textContent = text;
@@ -784,7 +913,10 @@
 
       setTxt('prevRegNumber', val('regNumberInput', autoReg));
       setTxt('prevTitle', val('docTitle', 'Perihal Surat Permohonan'));
-      setTxt('prevDestination', val('destination', 'Yth. Dekan Fakultas Teknik Universitas Tidar'));
+      const destEl = document.getElementById('prevDestination');
+      if (destEl) {
+        destEl.innerHTML = escapeHtml(val('destination', 'Yth. Dekan Fakultas Teknik Universitas Tidar')).replace(' di ', '<br>di ');
+      }
       setTxt('prevDate', `Magelang, ${extractedLetterDate || formatTodayID()}`);
       setTxt('prevEventName', val('eventName', 'Nama Program Kerja / Kegiatan'));
       setTxt('prevEventDate', val('eventDate', '-'));
@@ -804,7 +936,8 @@
         }
       }
 
-      const cpNum = val('contactPerson', '-');
+      const rawCp = sanitizePhoneDigits(val('contactPerson', ''));
+      const cpNum = rawCp ? normalizeWhatsAppNumber(rawCp) : '-';
       const cpName = val('contactName', '');
       setTxt('prevContactLine', `Narahubung Panitia: ${cpName ? `${cpName} (${cpNum})` : cpNum}`);
       setTxt('prevSubmitterName', val('submitterName', 'Nama Ketua Pelaksana'));
@@ -824,6 +957,10 @@
         const cp = document.getElementById('requiresPembinaInput');
         pembinaWrap.style.display = cp && cp.checked ? 'flex' : 'none';
       }
+    }
+
+    function syncLivePreview() {
+      updateLivePreview();
     }
 
     function clearFormFields() {
@@ -856,7 +993,8 @@
       const contentAlert = document.getElementById('formContentValidationAlert');
       if (contentAlert) { contentAlert.style.display = 'none'; contentAlert.innerHTML = ''; }
       if (typeof clearRealPdfPreview === 'function') clearRealPdfPreview();
-      syncLivePreview();
+      updateLivePreview();
+      switchSubmitPreviewTab('live');
       showToast('Seluruh kolom formulir telah dikosongkan.');
     }
 
@@ -954,7 +1092,8 @@
       }
       pdfValidationIssues = [];
       updateRegPreview();
-      syncLivePreview();
+      updateLivePreview();
+      switchSubmitPreviewTab('live');
       validateSignerFormLive();
       validateSubmitContentLive();
       showToast('Contoh isian berhasil diterapkan.');
@@ -981,35 +1120,45 @@
       const ud = document.getElementById('eventTimeUntilDone');
       if (dp) {
         dp.min = getTodayIsoLocal();
-        dp.addEventListener('change', () => {
+        const onDateChange = () => {
           pdfValidationIssues = pdfValidationIssues.filter((i) => i.field !== 'eventDate');
           syncEventDateFromPicker();
           validateSubmitContentLive();
-          syncLivePreview();
-        });
+          updateLivePreview();
+          switchSubmitPreviewTab('live');
+        };
+        dp.addEventListener('input', onDateChange);
+        dp.addEventListener('change', onDateChange);
       }
       if (st) {
-        st.addEventListener('change', () => {
+        const onStartChange = () => {
           pdfValidationIssues = pdfValidationIssues.filter((i) => i.field !== 'eventTime');
           syncEventTimeFromPickers();
           validateSubmitContentLive();
-          syncLivePreview();
-        });
+          updateLivePreview();
+          switchSubmitPreviewTab('live');
+        };
+        st.addEventListener('input', onStartChange);
+        st.addEventListener('change', onStartChange);
       }
       if (et) {
-        et.addEventListener('change', () => {
+        const onEndChange = () => {
           pdfValidationIssues = pdfValidationIssues.filter((i) => i.field !== 'eventTime');
           syncEventTimeFromPickers();
           validateSubmitContentLive();
-          syncLivePreview();
-        });
+          updateLivePreview();
+          switchSubmitPreviewTab('live');
+        };
+        et.addEventListener('input', onEndChange);
+        et.addEventListener('change', onEndChange);
       }
       if (ud) {
         ud.addEventListener('change', () => {
           pdfValidationIssues = pdfValidationIssues.filter((i) => i.field !== 'eventTime');
           syncEventTimeFromPickers();
           validateSubmitContentLive();
-          syncLivePreview();
+          updateLivePreview();
+          switchSubmitPreviewTab('live');
         });
       }
       syncEventDateFromPicker();
@@ -1545,37 +1694,31 @@
 
     function showRealPdfPreview(file, numPages, pdfBuffer) {
       const frame = document.getElementById('submitPdfPreviewFrame');
-      const empty = document.getElementById('pdfPreviewEmptyState');
-      const info = document.getElementById('pdfPreviewPageInfo');
       const openTabBtn = document.getElementById('btnOpenSelectedPdfTab');
-      const switchBtn = document.getElementById('btnSwitchPdfRenderMode');
       if (currentPdfPreviewUrl) {
         URL.revokeObjectURL(currentPdfPreviewUrl);
       }
       currentPdfPreviewUrl = URL.createObjectURL(file);
       currentPdfPreviewBuffer = pdfBuffer ? pdfBuffer.slice(0) : null;
+      currentPdfPageCount = numPages || 0;
 
       if (openTabBtn) {
         openTabBtn.href = currentPdfPreviewUrl;
-        openTabBtn.style.display = 'inline-flex';
       }
-      if (switchBtn) switchBtn.style.display = 'inline-flex';
-      if (empty) empty.style.display = 'none';
-      if (info) info.textContent = numPages ? `${numPages} halaman` : 'PDF aktif';
 
       const ua = navigator.userAgent || '';
       const isMobilePdfLimited = /Android|iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      currentPdfRenderMode = (isMobilePdfLimited && currentPdfPreviewBuffer) ? 'canvas' : 'iframe';
       if (frame) {
         frame.onerror = () => applySubmitPdfRenderMode('canvas');
       }
-      applySubmitPdfRenderMode(isMobilePdfLimited && currentPdfPreviewBuffer ? 'canvas' : 'iframe');
+      switchSubmitPreviewTab('pdf');
     }
 
     function clearRealPdfPreview() {
       const frame = document.getElementById('submitPdfPreviewFrame');
       const canvasBox = document.getElementById('submitPdfCanvasFallback');
       const empty = document.getElementById('pdfPreviewEmptyState');
-      const info = document.getElementById('pdfPreviewPageInfo');
       const openTabBtn = document.getElementById('btnOpenSelectedPdfTab');
       const switchBtn = document.getElementById('btnSwitchPdfRenderMode');
       if (currentPdfPreviewUrl) {
@@ -1583,6 +1726,7 @@
         currentPdfPreviewUrl = null;
       }
       currentPdfPreviewBuffer = null;
+      currentPdfPageCount = 0;
       if (frame) {
         frame.src = '';
         frame.style.display = 'none';
@@ -1596,8 +1740,8 @@
         openTabBtn.style.display = 'none';
       }
       if (switchBtn) switchBtn.style.display = 'none';
-      if (empty) empty.style.display = 'block';
-      if (info) info.textContent = 'Belum ada berkas';
+      if (empty) empty.style.display = 'none';
+      switchSubmitPreviewTab('live');
     }
 
     function refreshAuthorityDisplayLabels() {
@@ -1649,7 +1793,6 @@
     }
 
     function rejectPdfAttachment(reason) {
-      clearRealPdfPreview();
       hasAttachment = false;
       attachedFileName = '';
       attachedFileSizeLabel = '';
@@ -1657,6 +1800,7 @@
       attachedBase64 = '';
       extractedLetterDate = '';
       parsedAuthoritySigners = { ketuaName: '', ketuaNim: '', pembinaName: '', pembinaNip: '' };
+      clearRealPdfPreview();
       const input = document.getElementById('pdfFileInput');
       if (input) input.value = '';
       renderAttachmentUi(true);
@@ -1828,12 +1972,12 @@
     }
 
     function removeAttachment() {
-      clearRealPdfPreview();
       hasAttachment = false;
       attachedFileName = '';
       attachedFileSizeLabel = '';
       attachedFileSizeBytes = 0;
       attachedBase64 = '';
+      clearRealPdfPreview();
       const input = document.getElementById('pdfFileInput');
       if (input) input.value = '';
       renderAttachmentUi();
