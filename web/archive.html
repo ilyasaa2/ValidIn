@@ -312,7 +312,7 @@
                 <a href="review.html?id=${encodeURIComponent(doc.id)}" class="btn btn-outline btn-sm">Buka</a>
               `}
               ${doc.status === 'disetujui' ? `<a href="verify.html?token=${encodeURIComponent(doc.qrToken || '')}" class="btn btn-outline btn-sm">Cek QR</a>` : ''}
-              ${(role === 'sekretaris' || role === 'ketua_pelaksana') && ['menunggu_sekretaris', 'menunggu_pelaksana', 'revisi', 'perlu_revisi'].includes(doc.status) && !isDocumentExpiredClient(doc) ? `
+              ${role === 'sekretaris' && ['menunggu_sekretaris', 'menunggu_pelaksana', 'revisi', 'perlu_revisi'].includes(doc.status) && !isDocumentExpiredClient(doc) ? `
                 <button type="button" class="btn btn-outline btn-sm js-delete-doc btn-delete-inline" data-doc-id="${escapeHtml(doc.id)}" data-doc-reg="${escapeHtml(doc.regNumber)}" title="Hapus Berkas Surat" aria-label="Hapus Berkas Surat">
                   ${ICON_SVG_TRASH}
                 </button>

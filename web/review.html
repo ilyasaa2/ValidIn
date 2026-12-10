@@ -748,7 +748,7 @@
       const isExpiredDoc = isDocumentExpiredClient(doc);
       const canEditStatus = !isExpiredDoc && (doc.status === 'revisi' || doc.status === 'menunggu_sekretaris' || doc.status === 'menunggu_pelaksana');
       const canSecEdit = role === 'sekretaris' && canEditStatus;
-      const canDeleteThis = !isExpiredDoc && (role === 'sekretaris' || role === 'ketua_pelaksana') && ['menunggu_sekretaris', 'menunggu_pelaksana', 'revisi', 'perlu_revisi'].includes(doc.status);
+      const canDeleteThis = !isExpiredDoc && role === 'sekretaris' && ['menunggu_sekretaris', 'menunggu_pelaksana', 'revisi', 'perlu_revisi'].includes(doc.status);
 
       if (topDeleteBtn) topDeleteBtn.style.display = canDeleteThis ? 'inline-flex' : 'none';
       if (calloutEditBtn) calloutEditBtn.style.display = canSecEdit ? 'inline-flex' : 'none';

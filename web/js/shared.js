@@ -1598,8 +1598,8 @@ function guardDocumentAction(doc, action) {
   }
 
   if (action === 'delete') {
-    if (!['sekretaris', 'ketua_pelaksana'].includes(role)) {
-      return { ok: false, message: 'Akses ditolak: Akun Anda tidak berhak menghapus berkas surat.' };
+    if (role !== 'sekretaris') {
+      return { ok: false, message: 'Akses ditolak: Hanya Sekretaris Panitia penyusun surat yang berhak menghapus berkas draf.' };
     }
     if (doc.ownerId && sub && doc.ownerId !== sub) {
       return { ok: false, message: 'Akses ditolak: Anda tidak berhak menghapus berkas surat milik panitia lain.' };

@@ -377,7 +377,7 @@
         }
 
         const isDraftOrRevision = ['menunggu_sekretaris', 'menunggu_pelaksana', 'revisi', 'perlu_revisi'].includes(doc.status) && !isDocumentExpiredClient(doc);
-        const canDeleteRow = (role === 'sekretaris' || role === 'ketua_pelaksana') && isDraftOrRevision;
+        const canDeleteRow = role === 'sekretaris' && isDraftOrRevision;
 
         const tr = document.createElement('tr');
         if (isNeedsMyAction) {

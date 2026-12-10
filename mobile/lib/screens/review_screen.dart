@@ -201,8 +201,12 @@ class _ReviewScreenState extends State<ReviewScreen> {
         }
         return null;
       case 'delete':
-        if (role != 'sekretaris' && role != 'ketua_pelaksana') {
-          return 'Akses ditolak: Peran Anda tidak berhak menghapus surat.';
+        if (role != 'sekretaris') {
+          return 'Akses ditolak: Hanya Sekretaris Panitia penyusun surat yang berhak menghapus berkas draf.';
+        }
+        if (_doc.secretaryNim.trim().isNotEmpty &&
+            !sameId(idNum, _doc.secretaryNim)) {
+          return 'Akses ditolak: Akun Anda bukan Sekretaris penyusun surat ini.';
         }
         if (!['menunggu_sekretaris', 'menunggu_pelaksana', 'revisi']
             .contains(status)) {
@@ -578,8 +582,10 @@ class _ReviewScreenState extends State<ReviewScreen> {
             tooltip: 'Salin Ringkasan & Link Verifikasi',
             onPressed: _copyShareSummary,
           ),
-          if (!_doc.isApproved &&
-              (role == 'sekretaris' || role == 'ketua_pelaksana'))
+          if (!ScheduleValidator.isDocumentExpired(_doc.status, _doc.eventDate) &&
+              ['menunggu_sekretaris', 'menunggu_pelaksana', 'revisi', 'perlu_revisi']
+                  .contains(_doc.status) &&
+              role == 'sekretaris')
             IconButton(
               icon: const Icon(Icons.delete_outline, color: Color(0xFFFCA5A5)),
               tooltip: 'Hapus Berkas Surat',
@@ -1454,8 +1460,10 @@ class _ActionPanel extends StatelessWidget {
                     color: AppTheme.navy900)),
             const SizedBox(height: 12),
             _buildActions(context),
-            if (!doc.isApproved &&
-                (role == 'sekretaris' || role == 'ketua_pelaksana')) ...[
+            if (!ScheduleValidator.isDocumentExpired(doc.status, doc.eventDate) &&
+                ['menunggu_sekretaris', 'menunggu_pelaksana', 'revisi', 'perlu_revisi']
+                    .contains(doc.status) &&
+                role == 'sekretaris') ...[
               const Divider(height: 24),
               SizedBox(
                 width: double.infinity,
