@@ -111,8 +111,29 @@ void main() {
         destination: 'Yth. Dekan Fakultas Teknik di Universitas Tidar',
         location: 'Gedung FT 03 Ruang Kelas E.03.3.04',
         borrowedItems: '2 ruang kelas, 1 proyektor, dan perangkat audio',
+        contactName: 'Ilyasa',
       );
       expect(goodFields.ok, isTrue);
+
+      final emojiDest = ScheduleValidator.validateFormalLetterFields(
+        title: 'Surat Permohonan Peminjaman Gedung FT 03 Ruang Kelas',
+        eventName: 'Peningkatan Kompetensi Mahasiswa DigitalWave 2026',
+        destination: 'Yth. Rektor 🤭🤭🤭 di Universitas Tidar',
+        location: 'Gedung FT 03 Ruang Kelas E.03.3.04',
+        borrowedItems: '2 ruang kelas, 1 proyektor, dan perangkat audio',
+      );
+      expect(emojiDest.ok, isFalse);
+      expect(emojiDest.field, 'destination');
+
+      final emojiTitle = ScheduleValidator.validateFormalLetterFields(
+        title: 'Surat Permohonan Peminjaman Gedung 🔥',
+        eventName: 'Peningkatan Kompetensi Mahasiswa DigitalWave 2026',
+        destination: 'Yth. Dekan Fakultas Teknik di Universitas Tidar',
+        location: 'Gedung FT 03 Ruang Kelas E.03.3.04',
+        borrowedItems: '2 ruang kelas, 1 proyektor, dan perangkat audio',
+      );
+      expect(emojiTitle.ok, isFalse);
+      expect(emojiTitle.field, 'title');
     });
   });
 }

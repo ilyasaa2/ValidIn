@@ -1287,13 +1287,19 @@
       const eventVal = (document.getElementById('eventName')?.value || '').trim();
       const locVal = (document.getElementById('location')?.value || '').trim();
       const itemsVal = (document.getElementById('borrowedItems')?.value || '').trim();
-      if (destVal || titleVal || eventVal || locVal || itemsVal) {
+      const cpNameVal = (document.getElementById('contactName')?.value || '').trim();
+      const partNameVal = (document.getElementById('participantName')?.value || '').trim();
+      const partNimVal = (document.getElementById('participantNim')?.value || '').trim();
+      if (destVal || titleVal || eventVal || locVal || itemsVal || cpNameVal || partNameVal || partNimVal) {
         const formalCheck = validateFormalLetterFieldsClient({
           destination: destVal,
           title: titleVal,
           eventName: eventVal,
           location: locVal,
-          borrowedItems: itemsVal
+          borrowedItems: itemsVal,
+          contactName: cpNameVal,
+          participantName: partNameVal,
+          participantNim: partNimVal
         });
         if (!formalCheck.ok) {
           Object.entries(formalCheck.fieldErrors).forEach(([fld, msg]) => {
@@ -2072,7 +2078,10 @@
         eventName,
         destination,
         location,
-        borrowedItems
+        borrowedItems,
+        contactName: document.getElementById('contactName').value.trim(),
+        participantName: document.getElementById('participantName').value.trim(),
+        participantNim: document.getElementById('participantNim').value.trim()
       });
       if (!formalFieldCheck.ok) {
         alert(`Isian Surat Ditolak (Harap Gunakan Bahasa Formal & Lokasi Kampus yang Jelas):\n\n${formalFieldCheck.errors.join('\n')}`);

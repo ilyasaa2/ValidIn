@@ -426,13 +426,53 @@ class ScheduleValidator {
     return ScheduleValidationResult.valid;
   }
 
-  /// Menolak teks tidak formal/asal-asalan (seperti "SAYA", "MAKAN", "WARJO", "MM").
+  /// Memastikan teks dokumen resmi bebas emoji, simbol non-standar, atau karakter kontrol/tak terlihat.
+  static ScheduleValidationResult validateCleanFormalText(
+    String value, {
+    bool allowNewlines = false,
+  }) {
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) return ScheduleValidationResult.valid;
+    final controlOrHiddenRe = allowNewlines
+        ? RegExp(
+            r'[\u0000-\u0009\u000B\u000C\u000E-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFE00-\uFE0F\uFEFF\uD800-\uDFFF]',
+          )
+        : RegExp(
+            r'[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFE00-\uFE0F\uFEFF\uD800-\uDFFF]',
+          );
+    if (controlOrHiddenRe.hasMatch(value)) {
+      return const ScheduleValidationResult(
+        ok: false,
+        message:
+            'mengandung emoji, karakter tak terlihat, atau karakter kontrol yang tidak diperbolehkan pada dokumen resmi.',
+      );
+    }
+    final normalized = allowNewlines
+        ? trimmed.replaceAll('\r\n', '\n')
+        : trimmed.replaceAll(RegExp(r'\s+'), ' ');
+    final allowedRe = allowNewlines
+        ? RegExp(r'''^[A-Za-z0-9\u00C0-\u024F \n.,;:()\/\-–—&'+%"]+$''')
+        : RegExp(r'''^[A-Za-z0-9\u00C0-\u024F .,;:()\/\-–—&'+%"]+$''');
+    if (!allowedRe.hasMatch(normalized)) {
+      return const ScheduleValidationResult(
+        ok: false,
+        message:
+            'mengandung emoji atau simbol tidak standar. Gunakan huruf, angka, dan tanda baca resmi saja.',
+      );
+    }
+    return ScheduleValidationResult.valid;
+  }
+
+  /// Menolak teks tidak formal/asal-asalan serta emoji/karakter non-standar pada kolom surat.
   static ScheduleValidationResult validateFormalLetterFields({
     required String title,
     required String eventName,
     String? destination,
     required String location,
     String? borrowedItems,
+    String? contactName,
+    String? participantName,
+    String? participantNim,
   }) {
     int countWords(String s) => s
         .trim()
@@ -443,6 +483,14 @@ class ScheduleValidator {
 
     if (destination != null) {
       final cleanDest = destination.trim();
+      final destChar = validateCleanFormalText(destination);
+      if (!destChar.ok) {
+        return ScheduleValidationResult(
+          ok: false,
+          field: 'destination',
+          message: 'Tujuan surat ${destChar.message}',
+        );
+      }
       final hasRecipientCue = RegExp(
         r'\b(yth|dekan|wakil|rektor|kepala|ketua|pembina|dosen|pengelola|laboran|bapak|ibu|unit|bagian|fakultas|universitas|tidar|untidar|himatif|ormawa|ft|satpam|keamanan)\b',
         caseSensitive: false,
@@ -460,6 +508,14 @@ class ScheduleValidator {
       }
     }
 
+    final titleChar = validateCleanFormalText(title);
+    if (!titleChar.ok) {
+      return ScheduleValidationResult(
+        ok: false,
+        field: 'title',
+        message: 'Perihal surat ${titleChar.message}',
+      );
+    }
     final cleanTitle = title.trim();
     if (cleanTitle.length < 10 ||
         countWords(cleanTitle) < 3 ||
@@ -472,6 +528,14 @@ class ScheduleValidator {
       );
     }
 
+    final eventChar = validateCleanFormalText(eventName);
+    if (!eventChar.ok) {
+      return ScheduleValidationResult(
+        ok: false,
+        field: 'eventName',
+        message: 'Nama kegiatan ${eventChar.message}',
+      );
+    }
     final cleanEvent = eventName.trim();
     if (cleanEvent.length < 8 ||
         countWords(cleanEvent) < 2 ||
@@ -484,6 +548,14 @@ class ScheduleValidator {
       );
     }
 
+    final locChar = validateCleanFormalText(location);
+    if (!locChar.ok) {
+      return ScheduleValidationResult(
+        ok: false,
+        field: 'location',
+        message: 'Tempat/lokasi ${locChar.message}',
+      );
+    }
     final cleanLoc = location.trim();
     final hasVenueCue = RegExp(
       r'\b(gedung|ruang|ruangan|kelas|auditorium|lab|laboratorium|aula|ft|untidar|kampus|lapangan|taman|lantai|hall|masjid|perpustakaan|sekretariat|himatif|pendopo|gsg|pos|e\.?\d+|r\.?\d+)\b',
@@ -501,6 +573,14 @@ class ScheduleValidator {
     }
 
     if (borrowedItems != null) {
+      final itemsChar = validateCleanFormalText(borrowedItems);
+      if (!itemsChar.ok) {
+        return ScheduleValidationResult(
+          ok: false,
+          field: 'borrowedItems',
+          message: 'Rincian permohonan ${itemsChar.message}',
+        );
+      }
       final cleanItems = borrowedItems.trim();
       if (cleanItems.length < 8 ||
           countWords(cleanItems) < 2 ||
@@ -510,6 +590,49 @@ class ScheduleValidator {
           field: 'borrowedItems',
           message:
               'Keterangan/rincian permohonan harus jelas dan formal (minimal 8 karakter dan 2 kata).',
+        );
+      }
+    }
+
+    if (contactName != null && contactName.trim().isNotEmpty) {
+      final cleanCp = contactName.replaceAll(RegExp(r'\s+'), ' ').trim();
+      if (RegExp(r'[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFE00-\uFE0F\uFEFF\uD800-\uDFFF]').hasMatch(contactName) ||
+          !RegExp(r"^[A-Za-z\u00C0-\u024F][A-Za-z\u00C0-\u024F .,'-]*[A-Za-z\u00C0-\u024F.]$")
+              .hasMatch(cleanCp) ||
+          cleanCp.length < 2 ||
+          cleanCp.length > 80) {
+        return const ScheduleValidationResult(
+          ok: false,
+          field: 'contactName',
+          message:
+              'Nama narahubung CP hanya boleh berisi huruf alfabet yang valid (tanpa emoji, angka, atau karakter aneh).',
+        );
+      }
+    }
+
+    if (participantName != null && participantName.trim().isNotEmpty) {
+      final cleanPart = participantName.replaceAll(RegExp(r'\s+'), ' ').trim();
+      if (RegExp(r'[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFE00-\uFE0F\uFEFF\uD800-\uDFFF]').hasMatch(participantName) ||
+          !RegExp(r"^[A-Za-z\u00C0-\u024F][A-Za-z\u00C0-\u024F .,'-]*[A-Za-z\u00C0-\u024F.]$")
+              .hasMatch(cleanPart) ||
+          cleanPart.length < 3 ||
+          cleanPart.length > 100) {
+        return const ScheduleValidationResult(
+          ok: false,
+          field: 'participantName',
+          message:
+              'Nama mahasiswa yang diizinkan hanya boleh berisi huruf alfabet yang valid (tanpa emoji, angka, atau karakter aneh).',
+        );
+      }
+    }
+
+    if (participantNim != null && participantNim.trim().isNotEmpty) {
+      final cleanNim = participantNim.replaceAll(RegExp(r'[\s.\-]'), '');
+      if (!RegExp(r'^[0-9]{10}$').hasMatch(cleanNim)) {
+        return const ScheduleValidationResult(
+          ok: false,
+          field: 'participantNim',
+          message: 'NPM mahasiswa yang diizinkan harus tepat 10 digit angka.',
         );
       }
     }

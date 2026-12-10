@@ -1130,3 +1130,112 @@ test('24. Admin registrasi akun: tolak emoji, karakter aneh/zero-width pada nama
   });
   assert.equal(cleanUp.status, 200);
 });
+
+test('25. Input surat (create, edit, disposisi, revisi, pencabutan): tolak emoji & karakter tidak standar (422)', async () => {
+  const hanif = await loginAs('2420506041', '123456');
+  const pelaksana = await loginAs('2505060012', '123456');
+  const wadek = await loginAs('197510302021211005', '197510');
+  const futureDate = 'Sabtu, 16 Januari 2027';
+  const validBase = {
+    title: 'Surat Permohonan Peminjaman Gedung FT 03',
+    type: 'Peminjaman Tempat / Gedung',
+    eventName: 'Pelatihan Keamanan Siber Mahasiswa FT',
+    destination: 'Yth. Dekan Fakultas Teknik di Universitas Tidar',
+    location: `Gedung FT 03 Ruang Uji Emoji ${runTag}`,
+    borrowedItems: 'Ruang kelas dan fasilitas proyektor',
+    eventDate: futureDate,
+    eventTime: '08.00 - 11.00 WIB',
+    submitterName: 'Emannuel Henji Pratama Putra',
+    submitterNim: '2505060012',
+    secretaryName: 'Hanif Abdillah Alatas',
+    secretaryNim: '2420506041',
+    contactPerson: '6285184709553',
+    contactName: 'Ilyasa',
+    requiresKetua: false,
+    requiresPembina: true
+  };
+
+  // 1. Tujuan surat mengandung emoji "Yth. Rektor 🤭🤭🤭" -> ditolak 422
+  const destEmojiRes = await apiRequest('/api/v1/documents', {
+    method: 'POST',
+    token: hanif.token,
+    body: { ...validBase, destination: 'Yth. Rektor 🤭🤭🤭 di Universitas Tidar' }
+  });
+  assert.equal(destEmojiRes.status, 422);
+  assert.ok(destEmojiRes.json.errors.destination);
+
+  // 2. Perihal, lokasi, rincian, dan nama CP mengandung emoji -> ditolak 422
+  const multiEmojiRes = await apiRequest('/api/v1/documents', {
+    method: 'POST',
+    token: hanif.token,
+    body: {
+      ...validBase,
+      title: 'Surat Permohonan Izin Kegiatan 🔥',
+      location: 'Auditorium FT 01 🏢',
+      borrowedItems: 'Ruang aula utama ⭐',
+      contactName: 'Ilyasa 😎'
+    }
+  });
+  assert.equal(multiEmojiRes.status, 422);
+  assert.ok(multiEmojiRes.json.errors.title);
+  assert.ok(multiEmojiRes.json.errors.location);
+  assert.ok(multiEmojiRes.json.errors.borrowedItems);
+  assert.ok(multiEmojiRes.json.errors.contactName);
+
+  // 3. Buat surat bersih -> berhasil 201
+  const cleanDocRes = await apiRequest('/api/v1/documents', {
+    method: 'POST',
+    token: hanif.token,
+    body: validBase
+  });
+  assert.equal(cleanDocRes.status, 201);
+  const docId = cleanDocRes.json.data.id;
+
+  // 4. Edit surat memasukkan emoji di destination -> ditolak 422
+  const editEmojiRes = await apiRequest(`/api/v1/documents/${docId}`, {
+    method: 'PUT',
+    token: hanif.token,
+    body: { destination: 'Yth. Rektor 🤭🤭🤭 di Universitas Tidar' }
+  });
+  assert.equal(editEmojiRes.status, 422);
+  assert.ok(editEmojiRes.json.errors.destination);
+
+  // 5. Pelaksana tanda tangan -> Wadek coba isi disposisi pakai emoji -> ditolak 422
+  const pelApp = await apiRequest(`/api/v1/documents/${docId}/approve`, {
+    method: 'POST',
+    token: pelaksana.token,
+    body: { role: 'ketua_pelaksana' }
+  });
+  assert.equal(pelApp.status, 200);
+
+  const dispEmojiRes = await apiRequest(`/api/v1/documents/${docId}/approve`, {
+    method: 'POST',
+    token: wadek.token,
+    body: { role: 'wadek', dispositionNote: 'ACC disetujui 👍' }
+  });
+  assert.equal(dispEmojiRes.status, 422);
+  assert.ok(dispEmojiRes.json.errors.dispositionNote);
+
+  // 6. Disposisi bersih -> sah 200, lalu coba revoke dengan emoji -> ditolak 422
+  const wadekOk = await apiRequest(`/api/v1/documents/${docId}/approve`, {
+    method: 'POST',
+    token: wadek.token,
+    body: { role: 'wadek', dispositionNote: 'ACC: Silakan digunakan sesuai jadwal resmi.' }
+  });
+  assert.equal(wadekOk.status, 200);
+
+  const revokeEmoji = await apiRequest(`/api/v1/documents/${docId}/revoke`, {
+    method: 'POST',
+    token: wadek.token,
+    body: { reason: 'Kegiatan dibatalkan ❌' }
+  });
+  assert.equal(revokeEmoji.status, 422);
+  assert.ok(revokeEmoji.json.errors.reason);
+
+  // Bersihkan surat uji
+  const cleanupDoc = await apiRequest(`/api/v1/documents/${docId}`, {
+    method: 'DELETE',
+    token: hanif.token
+  });
+  assert.equal(cleanupDoc.status, 200);
+});

@@ -224,7 +224,44 @@ function validateOfficialRegNumberClient(regNumberStr, letterDateStr) {
   return { ok: true, clean };
 }
 
-function validateFormalLetterFieldsClient({ title, eventName, destination, location, borrowedItems }) {
+function validateCleanFormalTextClient(value, { allowNewlines = false } = {}) {
+  const raw = String(value ?? '');
+  const trimmed = raw.trim();
+  if (!trimmed) return { ok: true, clean: '' };
+  const controlOrHiddenRe = allowNewlines
+    ? /[\u0000-\u0009\u000B\u000C\u000E-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFE00-\uFE0F\uFEFF\uD800-\uDFFF]/
+    : /[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFE00-\uFE0F\uFEFF\uD800-\uDFFF]/;
+  if (controlOrHiddenRe.test(raw)) {
+    return {
+      ok: false,
+      message: 'mengandung emoji, karakter tak terlihat, atau karakter kontrol yang tidak diperbolehkan pada dokumen resmi.'
+    };
+  }
+  const normalized = allowNewlines
+    ? trimmed.replace(/\r\n/g, '\n')
+    : trimmed.replace(/\s+/g, ' ');
+  const allowedRe = allowNewlines
+    ? /^[A-Za-z0-9\u00C0-\u024F \n.,;:()\/\-–—&'+%"]+$/
+    : /^[A-Za-z0-9\u00C0-\u024F .,;:()\/\-–—&'+%"]+$/;
+  if (!allowedRe.test(normalized)) {
+    return {
+      ok: false,
+      message: 'mengandung emoji atau simbol tidak standar. Gunakan huruf, angka, dan tanda baca resmi saja.'
+    };
+  }
+  return { ok: true, clean: normalized };
+}
+
+function validateFormalLetterFieldsClient({
+  title,
+  eventName,
+  destination,
+  location,
+  borrowedItems,
+  contactName,
+  participantName,
+  participantNim
+}) {
   const errors = [];
   const fieldErrors = {};
   const addErr = (field, msg) => {
@@ -235,30 +272,76 @@ function validateFormalLetterFieldsClient({ title, eventName, destination, locat
   const hasRepeatNoise = (s) => /(.)\1{4,}/.test(String(s || ''));
 
   const cleanDest = String(destination || '').trim();
+  const destCharCheck = validateCleanFormalTextClient(destination);
   const hasRecipientCue = /\b(yth|dekan|wakil|rektor|kepala|ketua|pembina|dosen|pengelola|laboran|bapak|ibu|unit|bagian|fakultas|universitas|tidar|untidar|himatif|ormawa|ft|satpam|keamanan)\b/i.test(cleanDest);
-  if (cleanDest.length < 10 || countWords(cleanDest) < 2 || !hasRecipientCue || hasRepeatNoise(cleanDest)) {
+  if (!destCharCheck.ok) {
+    addErr('destination', `Tujuan surat ${destCharCheck.message}`);
+  } else if (cleanDest.length < 10 || countWords(cleanDest) < 2 || !hasRecipientCue || hasRepeatNoise(cleanDest)) {
     addErr('destination', 'Tujuan surat harus mencantumkan sapaan/jabatan resmi kampus (mis. Yth. Dekan Fakultas Teknik Universitas Tidar).');
   }
 
   const cleanTitle = String(title || '').trim();
-  if (cleanTitle.length < 10 || countWords(cleanTitle) < 3 || hasRepeatNoise(cleanTitle)) {
+  const titleCharCheck = validateCleanFormalTextClient(title);
+  if (!titleCharCheck.ok) {
+    addErr('docTitle', `Perihal surat ${titleCharCheck.message}`);
+  } else if (cleanTitle.length < 10 || countWords(cleanTitle) < 3 || hasRepeatNoise(cleanTitle)) {
     addErr('docTitle', 'Perihal surat harus jelas dan formal (minimal 10 karakter dan 3 kata bermakna).');
   }
 
   const cleanEvent = String(eventName || '').trim();
-  if (cleanEvent.length < 8 || countWords(cleanEvent) < 2 || hasRepeatNoise(cleanEvent)) {
+  const eventCharCheck = validateCleanFormalTextClient(eventName);
+  if (!eventCharCheck.ok) {
+    addErr('eventName', `Nama kegiatan ${eventCharCheck.message}`);
+  } else if (cleanEvent.length < 8 || countWords(cleanEvent) < 2 || hasRepeatNoise(cleanEvent)) {
     addErr('eventName', 'Nama kegiatan harus lengkap dan jelas (minimal 8 karakter dan 2 kata).');
   }
 
   const cleanLoc = String(location || '').trim();
+  const locCharCheck = validateCleanFormalTextClient(location);
   const hasVenueCue = /\b(gedung|ruang|ruangan|kelas|auditorium|lab|laboratorium|aula|ft|untidar|kampus|lapangan|taman|lantai|hall|masjid|perpustakaan|sekretariat|himatif|pendopo|gsg|pos|e\.?\d+|r\.?\d+)\b/i.test(cleanLoc);
-  if (cleanLoc.length < 6 || (!hasVenueCue && countWords(cleanLoc) < 2) || hasRepeatNoise(cleanLoc)) {
+  if (!locCharCheck.ok) {
+    addErr('location', `Tempat/lokasi ${locCharCheck.message}`);
+  } else if (cleanLoc.length < 6 || (!hasVenueCue && countWords(cleanLoc) < 2) || hasRepeatNoise(cleanLoc)) {
     addErr('location', 'Tempat/lokasi harus berupa ruangan atau lokasi kegiatan resmi yang valid (mis. Gedung FT 03 Ruang Kelas E.03.3.04).');
   }
 
   const cleanItems = String(borrowedItems || '').trim();
-  if (cleanItems.length < 8 || countWords(cleanItems) < 2 || hasRepeatNoise(cleanItems)) {
+  const itemsCharCheck = validateCleanFormalTextClient(borrowedItems);
+  if (!itemsCharCheck.ok) {
+    addErr('borrowedItems', `Rincian permohonan ${itemsCharCheck.message}`);
+  } else if (cleanItems.length < 8 || countWords(cleanItems) < 2 || hasRepeatNoise(cleanItems)) {
     addErr('borrowedItems', 'Keterangan/rincian permohonan harus jelas dan formal (minimal 8 karakter dan 2 kata).');
+  }
+
+  if (contactName !== undefined && String(contactName || '').trim() !== '') {
+    const cleanCpName = String(contactName).replace(/\s+/g, ' ').trim();
+    if (
+      /[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFE00-\uFE0F\uFEFF\uD800-\uDFFF]/.test(String(contactName)) ||
+      !/^[A-Za-z\u00C0-\u024F][A-Za-z\u00C0-\u024F .,'-]*[A-Za-z\u00C0-\u024F.]$/.test(cleanCpName) ||
+      cleanCpName.length < 2 ||
+      cleanCpName.length > 80
+    ) {
+      addErr('contactName', 'Nama narahubung CP hanya boleh berisi huruf alfabet yang valid (tanpa emoji, angka, atau karakter aneh).');
+    }
+  }
+
+  if (participantName !== undefined && String(participantName || '').trim() !== '') {
+    const cleanPartName = String(participantName).replace(/\s+/g, ' ').trim();
+    if (
+      /[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFE00-\uFE0F\uFEFF\uD800-\uDFFF]/.test(String(participantName)) ||
+      !/^[A-Za-z\u00C0-\u024F][A-Za-z\u00C0-\u024F .,'-]*[A-Za-z\u00C0-\u024F.]$/.test(cleanPartName) ||
+      cleanPartName.length < 3 ||
+      cleanPartName.length > 100
+    ) {
+      addErr('participantName', 'Nama mahasiswa yang diizinkan hanya boleh berisi huruf alfabet yang valid (tanpa emoji, angka, atau karakter aneh).');
+    }
+  }
+
+  if (participantNim !== undefined && String(participantNim || '').trim() !== '') {
+    const cleanPartNim = String(participantNim).replace(/[\s.\-]/g, '');
+    if (!/^[0-9]{10}$/.test(cleanPartNim)) {
+      addErr('participantNim', 'NPM mahasiswa yang diizinkan harus tepat 10 digit angka.');
+    }
   }
 
   return { ok: errors.length === 0, errors, fieldErrors };

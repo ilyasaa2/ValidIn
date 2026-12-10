@@ -1788,6 +1788,11 @@
         if (!session) return;
         const note = document.getElementById('dispositionInput').value.trim();
         const finalNote = note || 'ACC: Disetujui peminjaman fasilitas sesuai permohonan.';
+        const dispCharCheck = validateCleanFormalTextClient(finalNote, { allowNewlines: true });
+        if (!dispCharCheck.ok) {
+          alert(`Catatan disposisi ${dispCharCheck.message}`);
+          return;
+        }
         const res = await syncApproveDoc(activeDoc.id, 'wadek', finalNote);
         if (!res.ok) {
           if (res.networkError) {
@@ -1824,6 +1829,11 @@
         const reason = prompt('Tuliskan catatan revisi/perbaikan untuk panitia pelaksana:', 'Mohon lengkapi surat pengantar dan rincian jam pinjam ruangan.');
         if (!reason || !reason.trim()) return;
         const cleanReason = reason.trim();
+        const revCharCheck = validateCleanFormalTextClient(cleanReason, { allowNewlines: true });
+        if (!revCharCheck.ok) {
+          alert(`Catatan revisi ${revCharCheck.message}`);
+          return;
+        }
         const res = await syncRejectDoc(activeDoc.id, session.role, cleanReason);
         if (!res.ok) {
           if (res.networkError) {
@@ -1855,6 +1865,11 @@
         const reason = prompt('Tuliskan alasan pembatalan acara / pencabutan izin QR Code:', 'Kegiatan dibatalkan atau dijadwal ulang.');
         if (!reason || reason.trim().length < 5) {
           if (reason !== null) alert('Alasan pencabutan wajib diisi minimal 5 karakter.');
+          return;
+        }
+        const revokeCharCheck = validateCleanFormalTextClient(reason.trim(), { allowNewlines: true });
+        if (!revokeCharCheck.ok) {
+          alert(`Alasan pencabutan ${revokeCharCheck.message}`);
           return;
         }
         const res = await syncRevokeDoc(activeDoc.id, reason.trim());
