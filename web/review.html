@@ -17,7 +17,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="css/main.css?v=0.4.6">
-  <link rel="stylesheet" href="css/document.css?v=0.4.6">
+  <link rel="stylesheet" href="css/document.css?v=0.4.7">
   <style>
     .disposition-preset-btn {
       text-align: left;
@@ -119,6 +119,7 @@
                 <div id="uploadedPdfName" style="font-family: var(--font-mono); font-size: 0.82rem; font-weight: 600; color: var(--navy-900); margin-top: 1px; word-break: break-all;">-</div>
               </div>
               <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                <button type="button" id="btnToggleCanvasMode" class="btn btn-primary btn-sm" style="display: none;" onclick="toggleReviewCanvasMode()">Lihat Pratinjau PDF Asli</button>
                 <a id="btnOpenOriginalPdf" href="#" target="_blank" rel="noopener" class="btn btn-outline btn-sm" style="text-decoration: none; display: none;">Buka PDF di Tab Baru</a>
                 <a id="btnDownloadOriginalPdf" href="#" download="surat.pdf" class="btn btn-outline btn-sm" style="text-decoration: none; display: none;">Unduh</a>
                 <button type="button" id="btnRetryPdfPreview" class="btn btn-outline btn-sm" style="display: none;" onclick="if (activeDoc) { window.__loadedPdfDocId = null; loadPdfAttachmentSafely(activeDoc, API_BASE_URL + '/documents/' + encodeURIComponent(activeDoc.id) + '/attachment'); }">Muat Ulang PDF</button>
@@ -639,20 +640,86 @@
       }
     }
 
+    let __reviewCanvasMode = null;
+    let __reviewCanvasDocId = null;
+    let __reviewCanvasStatus = null;
+
+    function getReviewCanvasMode(doc) {
+      if (!doc || !doc.hasAttachmentFile) return 'paper';
+      if (__reviewCanvasDocId !== doc.id || (__reviewCanvasStatus !== 'disetujui' && doc.status === 'disetujui')) {
+        __reviewCanvasDocId = doc.id;
+        __reviewCanvasStatus = doc.status;
+        __reviewCanvasMode = doc.status === 'disetujui' ? 'paper' : 'pdf';
+      } else {
+        __reviewCanvasStatus = doc.status;
+      }
+      return __reviewCanvasMode || (doc.status === 'disetujui' ? 'paper' : 'pdf');
+    }
+
+    function applyReviewCanvasVisibility(doc) {
+      const mode = getReviewCanvasMode(doc);
+      const wrap = document.getElementById('pdfPreviewWrapper');
+      const officialPaper = document.getElementById('officialPaper');
+      const toggleBtn = document.getElementById('btnToggleCanvasMode');
+      const hasAttachment = Boolean(doc && doc.hasAttachmentFile);
+
+      if (!hasAttachment) {
+        if (officialPaper) officialPaper.style.display = '';
+        if (toggleBtn) toggleBtn.style.display = 'none';
+        return;
+      }
+
+      if (mode === 'paper') {
+        if (officialPaper) officialPaper.style.display = '';
+        if (wrap) wrap.style.display = 'none';
+        if (toggleBtn) {
+          toggleBtn.style.display = 'inline-flex';
+          toggleBtn.textContent = 'Lihat Pratinjau PDF Asli';
+        }
+      } else {
+        if (officialPaper) officialPaper.style.display = 'none';
+        if (wrap && window.__loadedPdfDocId === doc.id && __activePdfBlobUrl) {
+          wrap.style.display = 'block';
+        }
+        if (toggleBtn) {
+          toggleBtn.style.display = 'inline-flex';
+          toggleBtn.textContent = doc.status === 'disetujui'
+            ? 'Lihat Surat Sah & QR'
+            : 'Lihat Lembar Pengesahan';
+        }
+      }
+    }
+
+    function toggleReviewCanvasMode() {
+      if (!activeDoc || !activeDoc.hasAttachmentFile) return;
+      const current = getReviewCanvasMode(activeDoc);
+      __reviewCanvasMode = current === 'paper' ? 'pdf' : 'paper';
+      applyReviewCanvasVisibility(activeDoc);
+      if (__reviewCanvasMode === 'pdf') {
+        const pdfUrl = `${API_BASE_URL}/documents/${encodeURIComponent(activeDoc.id)}/attachment`;
+        loadPdfAttachmentSafely(activeDoc, pdfUrl);
+      }
+    }
+
     async function loadPdfAttachmentSafely(doc, pdfUrl) {
       const openBtn = document.getElementById('btnOpenOriginalPdf');
       const dlBtn = document.getElementById('btnDownloadOriginalPdf');
       const wrap = document.getElementById('pdfPreviewWrapper');
       const frame = document.getElementById('pdfPreviewFrame');
       const notice = document.getElementById('uploadedPdfStatusNotice');
-      const officialPaper = document.getElementById('officialPaper');
+      const toggleBtn = document.getElementById('btnToggleCanvasMode');
+      const mode = getReviewCanvasMode(doc);
 
       if (notice) {
-        notice.style.display = 'block';
-        notice.style.color = '#1e3a8a';
-        notice.style.background = '#eff6ff';
-        notice.style.borderColor = '#bfdbfe';
-        notice.textContent = 'Memeriksa ketersediaan berkas PDF asli dari server...';
+        if (mode === 'pdf') {
+          notice.style.display = 'block';
+          notice.style.color = '#1e3a8a';
+          notice.style.background = '#eff6ff';
+          notice.style.borderColor = '#bfdbfe';
+          notice.textContent = 'Memeriksa ketersediaan berkas PDF asli dari server...';
+        } else {
+          notice.style.display = 'none';
+        }
       }
 
       const retryBtn = document.getElementById('btnRetryPdfPreview');
@@ -664,11 +731,10 @@
         (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
       );
       const expectedDocId = doc.id;
-      if (officialPaper) officialPaper.style.display = 'none';
+      applyReviewCanvasVisibility(doc);
       if (window.__loadedPdfDocId === expectedDocId && __activePdfBlobUrl) {
         if (notice) notice.style.display = 'none';
-        if (wrap) wrap.style.display = 'block';
-        if (officialPaper) officialPaper.style.display = 'none';
+        applyReviewCanvasVisibility(doc);
         return;
       }
       if (window.__loadingPdfDocId === expectedDocId) return;
@@ -707,7 +773,7 @@
         const renderReviewPdfCanvas = async () => {
           if (!canvasFallbackEl) return;
           if (frame) frame.style.display = 'none';
-          if (wrap) wrap.style.display = 'block';
+          if (wrap && getReviewCanvasMode(doc) === 'pdf') wrap.style.display = 'block';
           canvasFallbackEl.style.display = 'flex';
           canvasFallbackEl.innerHTML = '<div style="padding: 16px; font-size: 0.82rem; color: #475569;">Merender halaman PDF...</div>';
           try {
@@ -745,10 +811,9 @@
         if (isIosSafari || /Android/i.test(navigator.userAgent || '')) {
           await renderReviewPdfCanvas();
           window.__loadedPdfDocId = expectedDocId;
-          if (officialPaper) officialPaper.style.display = 'none';
           if (notice) notice.style.display = 'none';
+          applyReviewCanvasVisibility(doc);
         } else {
-          if (wrap) wrap.style.display = 'block';
           if (frame) {
             frame.style.display = 'block';
             frame.onerror = () => renderReviewPdfCanvas();
@@ -758,17 +823,19 @@
             frame.src = `${__activePdfBlobUrl}#view=FitH`;
           }
           window.__loadedPdfDocId = expectedDocId;
-          if (officialPaper) officialPaper.style.display = 'none';
           if (notice) notice.style.display = 'none';
+          applyReviewCanvasVisibility(doc);
         }
       } catch (err) {
         if (pdfTimer) clearTimeout(pdfTimer);
         if (openBtn) openBtn.style.display = 'none';
         if (dlBtn) dlBtn.style.display = 'none';
         if (retryBtn) retryBtn.style.display = 'inline-flex';
+        if (toggleBtn) toggleBtn.style.display = 'none';
         if (wrap) wrap.style.display = 'none';
         if (frame) frame.removeAttribute('src');
-        if (officialPaper) officialPaper.style.display = '';
+        __reviewCanvasMode = 'paper';
+        applyReviewCanvasVisibility({ ...doc, hasAttachmentFile: false });
         if (notice) {
           const isTimeoutOrNet = err && (err.name === 'AbortError' || err instanceof TypeError);
           notice.style.display = 'block';
@@ -891,9 +958,10 @@
         }
       }
 
-      // Uploaded PDF panel (auto-show original PDF preview when available)
+      // Uploaded PDF panel (auto-show original PDF preview during review, or official signed A4 paper + QR when approved)
       const pdfPanel = document.getElementById('uploadedPdfPanel');
       const officialPaper = document.getElementById('officialPaper');
+      const toggleBtn = document.getElementById('btnToggleCanvasMode');
       if (officialPaper && !doc.hasAttachmentFile) {
         officialPaper.style.display = '';
       }
@@ -913,10 +981,12 @@
         const frame = document.getElementById('pdfPreviewFrame');
         const notice = document.getElementById('uploadedPdfStatusNotice');
         if (doc.hasAttachmentFile) {
+          applyReviewCanvasVisibility(doc);
           const pdfUrl = `${API_BASE_URL}/documents/${encodeURIComponent(doc.id)}/attachment`;
           loadPdfAttachmentSafely(doc, pdfUrl);
         } else {
           revokeActivePdfBlob();
+          if (toggleBtn) toggleBtn.style.display = 'none';
           if (openBtn) openBtn.style.display = 'none';
           if (dlBtn) dlBtn.style.display = 'none';
           if (wrap) wrap.style.display = 'none';
@@ -935,6 +1005,7 @@
       } else if (pdfPanel) {
         revokeActivePdfBlob();
         pdfPanel.style.display = 'none';
+        if (toggleBtn) toggleBtn.style.display = 'none';
         if (officialPaper) officialPaper.style.display = '';
       }
 
