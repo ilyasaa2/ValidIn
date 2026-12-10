@@ -2389,6 +2389,20 @@ function guardDocumentAction(doc, action) {
   return { ok: false, message: 'Aksi dokumen tidak dikenali.' };
 }
 
+function findRegisteredSecretaryOwnerClient(docSecNim, docSecNameNorm) {
+  const list = getAuthorityOfficials('sekretaris');
+  if (!list.length) return null;
+  if (docSecNim) {
+    const byNim = list.find((u) => normalizeIdNumber(u.idNum) === docSecNim);
+    if (byNim) return byNim;
+  }
+  if (docSecNameNorm) {
+    const byName = list.find((u) => normalizeName(u.name) === docSecNameNorm);
+    if (byName) return byName;
+  }
+  return null;
+}
+
 function checkDocumentCreatorOwnershipClient(doc, activeUser) {
   if (!doc || typeof doc !== 'object') {
     return { ok: false, ownerName: 'Tidak diketahui', tooltipMessage: 'Dokumen tidak ditemukan.', errorMessage: 'Gagal Menghapus: Dokumen tidak valid.' };
@@ -2405,6 +2419,7 @@ function checkDocumentCreatorOwnershipClient(doc, activeUser) {
   const docSecName = String(doc.secretaryName || '').trim();
   const docSecNameNorm = normalizeName(docSecName);
   const ownerDisplay = String(doc.createdByName || '').trim() || docSecName || (docSecNim ? `Sekretaris (${docSecNim})` : 'akun lain');
+  const regSecOwner = findRegisteredSecretaryOwnerClient(docSecNim, docSecNameNorm);
 
   if (docCreatorId) {
     if (!userSub || docCreatorId !== userSub) {
@@ -2427,12 +2442,12 @@ function checkDocumentCreatorOwnershipClient(doc, activeUser) {
         errorMessage: `Gagal Menghapus: Anda tidak memiliki otoritas untuk menghapus surat milik ${ownerDisplay}.`
       };
     }
-    if (userRole === 'sekretaris' && docSecNim && userNim && docSecNim !== userNim) {
+    if (regSecOwner && normalizeIdNumber(regSecOwner.idNum) !== userNim) {
       return {
         ok: false,
-        ownerName: ownerDisplay,
-        tooltipMessage: `Akses ditolak: Surat ini dikelola oleh ${ownerDisplay}.`,
-        errorMessage: `Gagal Menghapus: Anda tidak memiliki otoritas untuk menghapus surat milik ${ownerDisplay}.`
+        ownerName: regSecOwner.name || ownerDisplay,
+        tooltipMessage: `Akses ditolak: Surat ini dikelola oleh ${regSecOwner.name || ownerDisplay}.`,
+        errorMessage: `Gagal Menghapus: Anda tidak memiliki otoritas untuk menghapus surat milik ${regSecOwner.name || ownerDisplay}.`
       };
     }
     return { ok: true, ownerName: userObj.name || ownerDisplay, tooltipMessage: '', errorMessage: '' };
@@ -2446,21 +2461,16 @@ function checkDocumentCreatorOwnershipClient(doc, activeUser) {
       errorMessage: `Gagal Menghapus: Anda tidak memiliki otoritas untuk menghapus surat milik ${ownerDisplay}.`
     };
   }
-  if ((docSecNim && (!userNim || docSecNim !== userNim)) || (docSecNameNorm && (!userName || docSecNameNorm !== userName))) {
-    return {
-      ok: false,
-      ownerName: ownerDisplay,
-      tooltipMessage: `Akses ditolak: Surat ini dikelola oleh ${ownerDisplay}.`,
-      errorMessage: `Gagal Menghapus: Anda tidak memiliki otoritas untuk menghapus surat milik ${ownerDisplay}.`
-    };
-  }
-  if (!docSecNim && !docSecNameNorm) {
-    return {
-      ok: false,
-      ownerName: ownerDisplay,
-      tooltipMessage: `Akses ditolak: Surat ini dikelola oleh ${ownerDisplay}.`,
-      errorMessage: `Gagal Menghapus: Anda tidak memiliki otoritas untuk menghapus surat milik ${ownerDisplay}.`
-    };
+  if (regSecOwner) {
+    if (normalizeIdNumber(regSecOwner.idNum) !== userNim || normalizeName(regSecOwner.name) !== userName) {
+      return {
+        ok: false,
+        ownerName: regSecOwner.name || ownerDisplay,
+        tooltipMessage: `Akses ditolak: Surat ini dikelola oleh ${regSecOwner.name || ownerDisplay}.`,
+        errorMessage: `Gagal Menghapus: Anda tidak memiliki otoritas untuk menghapus surat milik ${regSecOwner.name || ownerDisplay}.`
+      };
+    }
+    return { ok: true, ownerName: userObj.name || ownerDisplay, tooltipMessage: '', errorMessage: '' };
   }
   return { ok: true, ownerName: userObj.name || ownerDisplay, tooltipMessage: '', errorMessage: '' };
 }
@@ -2474,37 +2484,45 @@ function checkSecretaryDeleteOwnershipClient(doc, activeUser) {
   const userNim = normalizeIdNumber(userObj.idNum || '');
   const userName = normalizeName(userObj.name || '');
 
+  const docCreatorId = String(doc.createdById || '').trim();
+  const docOwnerId = String(doc.ownerId || '').trim();
   const docSecNim = normalizeIdNumber(doc.secretaryNim || '');
   const docSecName = String(doc.secretaryName || '').trim();
   const docSecNameNorm = normalizeName(docSecName);
-  const docOwnerId = String(doc.ownerId || '').trim();
   const ownerDisplay = docSecName || (docSecNim ? `Sekretaris (${docSecNim})` : 'Sekretaris lain');
+  const regSecOwner = findRegisteredSecretaryOwnerClient(docSecNim, docSecNameNorm);
 
-  if (docSecNim && (!userNim || docSecNim !== userNim)) {
-    return {
-      ok: false,
-      ownerName: ownerDisplay,
-      tooltipMessage: `Akses ditolak: Surat ini dikelola oleh ${ownerDisplay}.`,
-      errorMessage: `Gagal Menghapus: Anda tidak memiliki otoritas untuk menghapus surat milik ${ownerDisplay}.`
-    };
+  if (docCreatorId && userSub && docCreatorId === userSub) {
+    return { ok: true, ownerName: userObj.name || ownerDisplay, tooltipMessage: '', errorMessage: '' };
   }
-  if (docSecNameNorm && (!userName || docSecNameNorm !== userName)) {
-    return {
-      ok: false,
-      ownerName: ownerDisplay,
-      tooltipMessage: `Akses ditolak: Surat ini dikelola oleh ${ownerDisplay}.`,
-      errorMessage: `Gagal Menghapus: Anda tidak memiliki otoritas untuk menghapus surat milik ${ownerDisplay}.`
-    };
+  if (docOwnerId && userSub && docOwnerId === userSub) {
+    if (!regSecOwner || normalizeIdNumber(regSecOwner.idNum) === userNim) {
+      return { ok: true, ownerName: userObj.name || ownerDisplay, tooltipMessage: '', errorMessage: '' };
+    }
   }
-  if (!docSecNim && !docSecNameNorm && (!docOwnerId || !userSub || docOwnerId !== userSub)) {
-    return {
-      ok: false,
-      ownerName: ownerDisplay,
-      tooltipMessage: `Akses ditolak: Surat ini dikelola oleh ${ownerDisplay}.`,
-      errorMessage: `Gagal Menghapus: Anda tidak memiliki otoritas untuk menghapus surat milik ${ownerDisplay}.`
-    };
+  if (regSecOwner) {
+    if (normalizeIdNumber(regSecOwner.idNum) !== userNim || normalizeName(regSecOwner.name) !== userName) {
+      return {
+        ok: false,
+        ownerName: regSecOwner.name || ownerDisplay,
+        tooltipMessage: `Akses ditolak: Surat ini dikelola oleh ${regSecOwner.name || ownerDisplay}.`,
+        errorMessage: `Gagal Menghapus: Anda tidak memiliki otoritas untuk menghapus surat milik ${regSecOwner.name || ownerDisplay}.`
+      };
+    }
+    return { ok: true, ownerName: userObj.name || ownerDisplay, tooltipMessage: '', errorMessage: '' };
   }
-  return { ok: true, ownerName: userObj.name || ownerDisplay, tooltipMessage: '', errorMessage: '' };
+  if ((docSecNim && docSecNim === userNim) && (docSecNameNorm && docSecNameNorm === userName)) {
+    return { ok: true, ownerName: userObj.name || ownerDisplay, tooltipMessage: '', errorMessage: '' };
+  }
+  if (!docCreatorId && !docOwnerId && !regSecOwner) {
+    return { ok: true, ownerName: userObj.name || ownerDisplay, tooltipMessage: '', errorMessage: '' };
+  }
+  return {
+    ok: false,
+    ownerName: ownerDisplay,
+    tooltipMessage: `Akses ditolak: Surat ini dikelola oleh ${ownerDisplay}.`,
+    errorMessage: `Gagal Menghapus: Anda tidak memiliki otoritas untuk menghapus surat milik ${ownerDisplay}.`
+  };
 }
 
 function canDeleteDocumentForUser(doc, activeUser) {

@@ -254,14 +254,30 @@ class _ReviewScreenState extends State<ReviewScreen> {
             IdentityValidator.normalizeName(_doc.secretaryName);
         final activeNim = IdentityValidator.normalizeIdNumber(user.idNum);
         final activeName = IdentityValidator.normalizeName(user.name);
+        final registeredSecs = IdentityValidator.officialsForRole('sekretaris');
+        final matchedRegSec = registeredSecs.cast<AuthorityOfficial?>().firstWhere(
+              (o) =>
+                  o != null &&
+                  ((docSecNim.isNotEmpty &&
+                          IdentityValidator.normalizeIdNumber(o.idNum) ==
+                              docSecNim) ||
+                      (docSecName.isNotEmpty &&
+                          IdentityValidator.normalizeName(o.name) ==
+                              docSecName)),
+              orElse: () => null,
+            );
         final ownerDisplay = _doc.secretaryName.trim().isNotEmpty
             ? _doc.secretaryName.trim()
             : 'akun lain';
-        if (role != 'sekretaris' ||
-            (docSecNim.isEmpty && docSecName.isEmpty) ||
-            (docSecNim.isNotEmpty && docSecNim != activeNim) ||
-            (docSecName.isNotEmpty && docSecName != activeName)) {
+        if (role != 'sekretaris') {
           return 'Gagal Menghapus: Anda tidak memiliki otoritas untuk menghapus surat milik $ownerDisplay.';
+        }
+        if (matchedRegSec != null &&
+            (IdentityValidator.normalizeIdNumber(matchedRegSec.idNum) !=
+                    activeNim ||
+                IdentityValidator.normalizeName(matchedRegSec.name) !=
+                    activeName)) {
+          return 'Gagal Menghapus: Anda tidak memiliki otoritas untuk menghapus surat milik ${matchedRegSec.name}.';
         }
         return null;
       default:
@@ -1609,11 +1625,23 @@ class _ActionPanel extends StatelessWidget {
     final activeName = IdentityValidator.normalizeName(activeUser?.name ?? '');
     final docSecNim = IdentityValidator.normalizeIdNumber(doc.secretaryNim);
     final docSecName = IdentityValidator.normalizeName(doc.secretaryName);
+    final registeredSecs = IdentityValidator.officialsForRole('sekretaris');
+    final matchedRegSec = registeredSecs.cast<AuthorityOfficial?>().firstWhere(
+          (o) =>
+              o != null &&
+              ((docSecNim.isNotEmpty &&
+                      IdentityValidator.normalizeIdNumber(o.idNum) ==
+                          docSecNim) ||
+                  (docSecName.isNotEmpty &&
+                      IdentityValidator.normalizeName(o.name) == docSecName)),
+          orElse: () => null,
+        );
     final ownsAsSecretary = role == 'sekretaris' &&
-        (docSecNim.isNotEmpty || docSecName.isNotEmpty) &&
-        (docSecNim.isEmpty || (activeNim.isNotEmpty && activeNim == docSecNim)) &&
-        (docSecName.isEmpty ||
-            (activeName.isNotEmpty && activeName == docSecName));
+        (matchedRegSec == null ||
+            (IdentityValidator.normalizeIdNumber(matchedRegSec.idNum) ==
+                    activeNim &&
+                IdentityValidator.normalizeName(matchedRegSec.name) ==
+                    activeName));
     final showSecretaryManageSection = role == 'sekretaris';
     final foreignOwnerName = doc.secretaryName.trim().isNotEmpty
         ? doc.secretaryName.trim()

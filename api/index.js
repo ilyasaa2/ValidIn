@@ -1155,7 +1155,21 @@ function getExpectedSignerFromDoc(doc, role) {
   }
 }
 
-function checkDocumentCreatorOwnership(doc, user) {
+function findRegisteredSecretaryOwner(users, docSecNim, docSecNameNorm) {
+  const list = (Array.isArray(users) ? users : []).filter((u) => u && u.role === 'sekretaris');
+  if (!list.length) return null;
+  if (docSecNim) {
+    const byNim = list.find((u) => normalizeIdNumber(u.idNum) === docSecNim);
+    if (byNim) return byNim;
+  }
+  if (docSecNameNorm) {
+    const byName = list.find((u) => normalizeName(u.name) === docSecNameNorm);
+    if (byName) return byName;
+  }
+  return null;
+}
+
+function checkDocumentCreatorOwnership(doc, user, users = null) {
   if (!doc || typeof doc !== 'object' || !user) {
     return { ok: false, message: 'Gagal Menghapus: Data dokumen atau sesi pengguna tidak valid.' };
   }
@@ -1169,6 +1183,7 @@ function checkDocumentCreatorOwnership(doc, user) {
   const docSecName = String(doc.secretaryName || '').trim();
   const docSecNameNorm = normalizeName(docSecName);
   const ownerDisplay = String(doc.createdByName || '').trim() || docSecName || (docSecNim ? `Sekretaris (${docSecNim})` : 'akun lain');
+  const regSecOwner = findRegisteredSecretaryOwner(users, docSecNim, docSecNameNorm);
 
   // 1. Jika tercatat pembuat (createdById), cocokkan langsung dengan ID pembuat surat.
   if (docCreatorId) {
@@ -1176,16 +1191,12 @@ function checkDocumentCreatorOwnership(doc, user) {
       const msg = userRole !== 'sekretaris'
         ? `Gagal Menghapus: Hanya Sekretaris Panitia atau akun pembuat surat yang berhak menghapus berkas milik ${ownerDisplay} (berkas milik panitia lain).`
         : `Gagal Menghapus: Anda tidak memiliki otoritas untuk menghapus surat milik ${ownerDisplay} (berkas milik panitia lain).`;
-      return {
-        ok: false,
-        ownerName: ownerDisplay,
-        message: msg
-      };
+      return { ok: false, ownerName: ownerDisplay, message: msg };
     }
     return { ok: true, ownerName: user.name || ownerDisplay };
   }
 
-  // 2. Fallback dokumen lama sebelum createdById ada: cocokkan ownerId atau identitas Sekretaris penyusun.
+  // 2. Fallback dokumen lama sebelum createdById ada: cocokkan ownerId.
   if (docOwnerId) {
     if (!userId || docOwnerId !== userId) {
       return {
@@ -1194,16 +1205,17 @@ function checkDocumentCreatorOwnership(doc, user) {
         message: `Gagal Menghapus: Anda tidak memiliki otoritas untuk menghapus surat milik ${ownerDisplay} (berkas milik panitia lain).`
       };
     }
-    if (userRole === 'sekretaris' && docSecNim && userNim && docSecNim !== userNim) {
+    if (regSecOwner && normalizeIdNumber(regSecOwner.idNum) !== userNim) {
       return {
         ok: false,
-        ownerName: ownerDisplay,
-        message: `Gagal Menghapus: Anda tidak memiliki otoritas untuk menghapus surat milik ${ownerDisplay} (berkas milik panitia lain).`
+        ownerName: regSecOwner.name || ownerDisplay,
+        message: `Gagal Menghapus: Anda tidak memiliki otoritas untuk menghapus surat milik ${regSecOwner.name || ownerDisplay} (berkas milik panitia lain).`
       };
     }
     return { ok: true, ownerName: user.name || ownerDisplay };
   }
 
+  // 3. Dokumen lama tanpa createdById & tanpa ownerId
   if (userRole !== 'sekretaris') {
     return {
       ok: false,
@@ -1211,70 +1223,64 @@ function checkDocumentCreatorOwnership(doc, user) {
       message: 'Akses ditolak: Hanya Sekretaris Panitia penyusun surat atau pembuat berkas yang berhak menghapus.'
     };
   }
-  if ((docSecNim && (!userNim || docSecNim !== userNim)) || (docSecNameNorm && (!userName || docSecNameNorm !== userName))) {
-    return {
-      ok: false,
-      ownerName: ownerDisplay,
-      message: `Gagal Menghapus: Anda tidak memiliki otoritas untuk menghapus surat milik ${ownerDisplay} (berkas milik panitia lain).`
-    };
+  if (regSecOwner) {
+    if (normalizeIdNumber(regSecOwner.idNum) !== userNim || normalizeName(regSecOwner.name) !== userName) {
+      return {
+        ok: false,
+        ownerName: regSecOwner.name || ownerDisplay,
+        message: `Gagal Menghapus: Anda tidak memiliki otoritas untuk menghapus surat milik ${regSecOwner.name || ownerDisplay} (berkas milik panitia lain).`
+      };
+    }
+    return { ok: true, ownerName: user.name || ownerDisplay };
   }
-  if (!docSecNim && !docSecNameNorm) {
-    return {
-      ok: false,
-      ownerName: ownerDisplay,
-      message: `Gagal Menghapus: Anda tidak memiliki otoritas untuk menghapus surat milik ${ownerDisplay} (berkas milik panitia lain).`
-    };
-  }
+  // Orphan dummy (mis. identitas PDF lama tidak terdaftar di basis data pejabat manapun) -> boleh dibersihkan Sekretaris aktif
   return { ok: true, ownerName: user.name || ownerDisplay };
 }
 
-function checkSecretaryOwnership(doc, user) {
+function checkSecretaryOwnership(doc, user, users = null) {
   if (!doc || typeof doc !== 'object' || !user) {
-    return { ok: false, message: 'Gagal Menghapus: Data dokumen atau sesi pengguna tidak valid.' };
+    return { ok: false, message: 'Gagal Memproses: Data dokumen atau sesi pengguna tidak valid.' };
   }
   const userId = String(user.sub || user.id || '').trim();
   const userNim = normalizeIdNumber(user.idNum);
   const userName = normalizeName(user.name);
+  const docCreatorId = String(doc.createdById || '').trim();
   const docOwnerId = String(doc.ownerId || '').trim();
   const docSecNim = normalizeIdNumber(doc.secretaryNim);
   const docSecName = String(doc.secretaryName || '').trim();
   const docSecNameNorm = normalizeName(docSecName);
   const ownerDisplay = docSecName || (docSecNim ? `Sekretaris (${docSecNim})` : 'Sekretaris lain');
+  const regSecOwner = findRegisteredSecretaryOwner(users, docSecNim, docSecNameNorm);
 
-  if (docSecNim) {
-    if (!userNim || docSecNim !== userNim) {
-      return {
-        ok: false,
-        ownerName: ownerDisplay,
-        message: `Gagal Menghapus: Anda tidak memiliki otoritas untuk menghapus surat milik ${ownerDisplay} (berkas milik panitia lain).`
-      };
+  if (docCreatorId && userId && docCreatorId === userId) {
+    return { ok: true, ownerName: user.name || ownerDisplay };
+  }
+  if (docOwnerId && userId && docOwnerId === userId) {
+    if (!regSecOwner || normalizeIdNumber(regSecOwner.idNum) === userNim) {
+      return { ok: true, ownerName: user.name || ownerDisplay };
     }
   }
-  if (docSecNameNorm) {
-    if (!userName || docSecNameNorm !== userName) {
+  if (regSecOwner) {
+    if (normalizeIdNumber(regSecOwner.idNum) !== userNim || normalizeName(regSecOwner.name) !== userName) {
       return {
         ok: false,
-        ownerName: ownerDisplay,
-        message: `Gagal Menghapus: Anda tidak memiliki otoritas untuk menghapus surat milik ${ownerDisplay} (berkas milik panitia lain).`
+        ownerName: regSecOwner.name || ownerDisplay,
+        message: `Akses ditolak: Surat ini dikelola oleh ${regSecOwner.name || ownerDisplay} (berkas milik panitia lain).`
       };
     }
+    return { ok: true, ownerName: user.name || ownerDisplay };
   }
-  if (!docSecNim && !docSecNameNorm) {
-    if (!docOwnerId || !userId || docOwnerId !== userId) {
-      return {
-        ok: false,
-        ownerName: ownerDisplay,
-        message: `Gagal Menghapus: Anda tidak memiliki otoritas untuk menghapus surat milik ${ownerDisplay} (berkas milik panitia lain).`
-      };
-    }
-  } else if (docOwnerId && userId && docOwnerId !== userId && doc.createdByRole === 'sekretaris') {
-    return {
-      ok: false,
-      ownerName: ownerDisplay,
-      message: `Gagal Menghapus: Anda tidak memiliki otoritas untuk menghapus surat milik ${ownerDisplay} (berkas milik panitia lain).`
-    };
+  if ((docSecNim && docSecNim === userNim) && (docSecNameNorm && docSecNameNorm === userName)) {
+    return { ok: true, ownerName: user.name || ownerDisplay };
   }
-  return { ok: true, ownerName: user.name || ownerDisplay };
+  if (!docCreatorId && !docOwnerId && !regSecOwner) {
+    return { ok: true, ownerName: user.name || ownerDisplay };
+  }
+  return {
+    ok: false,
+    ownerName: ownerDisplay,
+    message: `Akses ditolak: Surat ini dikelola oleh ${ownerDisplay} (berkas milik panitia lain).`
+  };
 }
 
 function assertExactSignerIdentity(doc, user, role, users = null) {
@@ -2111,7 +2117,7 @@ app.put('/api/v1/documents/:id', authenticateIfPresent, async (req, res) => {
       message: 'Hanya Sekretaris Panitia yang berhak merevisi draf surat.'
     });
   }
-  const editOwnership = checkSecretaryOwnership(doc, req.authUser);
+  const editOwnership = checkSecretaryOwnership(doc, req.authUser, store.users);
   if (!editOwnership.ok) {
     return res.status(403).json({
       status: 'error',
@@ -2735,7 +2741,7 @@ app.delete('/api/v1/documents/:id', authenticateIfPresent, async (req, res) => {
   if (idx === -1) return res.status(404).json({ status: 'error', message: 'Dokumen tidak ditemukan' });
 
   const doc = store.docs[idx];
-  const delOwnership = checkDocumentCreatorOwnership(doc, req.authUser);
+  const delOwnership = checkDocumentCreatorOwnership(doc, req.authUser, store.users);
   if (!delOwnership.ok) {
     return res.status(403).json({
       status: 'error',
