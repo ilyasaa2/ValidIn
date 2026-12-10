@@ -1662,44 +1662,130 @@ function requireAdminAuth(req, res) {
   return true;
 }
 
-async function handleAdminCreateUser(req, res) {
-  if (!requireAdminAuth(req, res)) return;
-  const store = await loadStore();
-  const { name, npm, idNum, password, email, role, title, dept } = req.body || {};
+function validateAdminUserPayload({ name, npm, idNum, password, email, role, title, dept }) {
+  const errors = {};
+  const addErr = (field, msg) => {
+    if (!errors[field]) errors[field] = [];
+    errors[field].push(msg);
+  };
 
-  const cleanName = String(name || '').trim();
-  const rawIdInput = String(idNum ?? npm ?? '').trim();
   const cleanRole = String(role || 'sekretaris').trim().toLowerCase();
-  const cleanPassword = String(password || '');
-
   if (!VALID_ROLES.has(cleanRole)) {
-    return res.status(422).json({
-      status: 'error',
-      message: 'Peran akun tidak valid.'
-    });
-  }
-  if (cleanName.length < 3) {
-    return res.status(422).json({ status: 'error', message: 'Nama lengkap minimal 3 karakter.' });
+    addErr('role', 'Peran akun tidak valid.');
   }
 
-  const isStudentRole = cleanRole === 'sekretaris' || cleanRole === 'ketua_pelaksana' || cleanRole === 'ketua_himatif';
+  const rawName = String(name || '');
+  const hasForbiddenControlOrInvisible = /[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFE00-\uFE0F\uFEFF]/.test(rawName);
+  const cleanName = rawName.replace(/\s+/g, ' ').trim();
+  const latinLettersCount = (cleanName.match(/[A-Za-z\u00C0-\u024F]/g) || []).length;
+  if (cleanName.length < 3 || cleanName.length > 100) {
+    addErr('name', 'Nama lengkap harus 3–100 karakter.');
+  } else if (
+    hasForbiddenControlOrInvisible ||
+    !/^[A-Za-z\u00C0-\u024F][A-Za-z\u00C0-\u024F .,'-]*[A-Za-z\u00C0-\u024F.]$/.test(cleanName) ||
+    latinLettersCount < 3 ||
+    /(\.{2,}|,{2,}|-{2,}|'{2,})/.test(cleanName) ||
+    /(.)\1{3,}/i.test(cleanName)
+  ) {
+    addErr(
+      'name',
+      'Nama lengkap hanya boleh berisi huruf alfabet, spasi, titik, koma, tanda hubung, atau apostrof (tanpa emoji, angka, simbol, atau karakter aneh).'
+    );
+  }
+
+  const rawIdInput = String(idNum ?? npm ?? '').trim();
+  const isStudentRole =
+    cleanRole === 'sekretaris' || cleanRole === 'ketua_pelaksana' || cleanRole === 'ketua_himatif';
   const cleanIdNum = (isStudentRole || cleanRole === 'wadek')
     ? rawIdInput.replace(/[\s.\-]/g, '')
     : rawIdInput.replace(/\s+/g, '');
   if (isStudentRole || cleanRole === 'wadek') {
     const idCheck = validateOfficialIdFormat(cleanRole, rawIdInput);
     if (!idCheck.ok) {
-      return res.status(422).json({ status: 'error', message: idCheck.message });
+      addErr('idNum', idCheck.message);
     }
-  } else if (cleanIdNum.length < 5) {
-    return res.status(422).json({ status: 'error', message: 'NIP / Kode akun resmi minimal 5 karakter.' });
+  } else if (!/^[A-Za-z0-9][A-Za-z0-9._-]{4,31}$/.test(cleanIdNum)) {
+    addErr(
+      'idNum',
+      'NIP / Kode akun resmi harus 5–32 karakter dan hanya boleh berisi huruf, angka, titik, garis bawah, atau tanda hubung.'
+    );
   }
-  if (cleanPassword.length < 6) {
-    return res.status(422).json({ status: 'error', message: 'PIN / Kata sandi minimal 6 karakter.' });
+
+  const rawPassword = String(password || '');
+  if (rawPassword.length < 6 || rawPassword.length > 64) {
+    addErr('password', 'PIN / Kata sandi harus 6–64 karakter.');
+  } else if (!/^[A-Za-z0-9!@#$%^&*()_\-+=\[\]{}.:,;?/~]+$/.test(rawPassword)) {
+    addErr(
+      'password',
+      'PIN / Kata sandi hanya boleh memakai huruf ASCII, angka, atau simbol standar keyboard (tanpa spasi, emoji, atau karakter non-ASCII).'
+    );
   }
 
   const defaultDomain = isStudentRole ? 'students.untidar.ac.id' : 'untidar.ac.id';
-  const cleanEmail = String(email || `${cleanIdNum.toLowerCase()}@${defaultDomain}`).trim().toLowerCase();
+  const rawEmail = String(email || '').trim();
+  const cleanEmail = (rawEmail || `${cleanIdNum.toLowerCase()}@${defaultDomain}`).toLowerCase();
+  if (
+    rawEmail &&
+    (rawEmail.length > 120 || !/^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(rawEmail))
+  ) {
+    addErr('email', 'Format email tidak valid (gunakan huruf ASCII, angka, dan domain resmi tanpa emoji/spasi).');
+  }
+
+  const rawTitle = String(title || '').replace(/\s+/g, ' ').trim();
+  if (
+    rawTitle &&
+    (rawTitle.length > 100 || !/^[A-Za-z0-9\u00C0-\u024F .,()\/&-]+$/.test(rawTitle) || !/[A-Za-z\u00C0-\u024F]/.test(rawTitle))
+  ) {
+    addErr('title', 'Jabatan spesifik mengandung karakter tidak valid atau melebihi 100 karakter.');
+  }
+
+  const rawDept = String(dept || '').replace(/\s+/g, ' ').trim();
+  if (
+    rawDept &&
+    (rawDept.length > 100 || !/^[A-Za-z0-9\u00C0-\u024F .,()\/&-]+$/.test(rawDept) || !/[A-Za-z\u00C0-\u024F]/.test(rawDept))
+  ) {
+    addErr('dept', 'Nama unit/departemen mengandung karakter tidak valid atau melebihi 100 karakter.');
+  }
+
+  const firstMessage = Object.values(errors)[0]?.[0] || '';
+  return {
+    ok: Object.keys(errors).length === 0,
+    errors,
+    message: firstMessage,
+    cleaned: {
+      cleanRole,
+      cleanName,
+      cleanIdNum,
+      cleanPassword: rawPassword,
+      cleanEmail,
+      cleanTitle: rawTitle,
+      cleanDept: rawDept
+    }
+  };
+}
+
+async function handleAdminCreateUser(req, res) {
+  if (!requireAdminAuth(req, res)) return;
+  const store = await loadStore();
+  const validation = validateAdminUserPayload(req.body || {});
+  if (!validation.ok) {
+    return res.status(422).json({
+      status: 'error',
+      message: validation.message || 'Data pendaftaran akun tidak valid.',
+      errors: validation.errors
+    });
+  }
+
+  const {
+    cleanRole,
+    cleanName,
+    cleanIdNum,
+    cleanPassword,
+    cleanEmail,
+    cleanTitle,
+    cleanDept
+  } = validation.cleaned;
+
   const duplicate = store.users.find(
     (u) =>
       String(u.idNum).toLowerCase() === cleanIdNum.toLowerCase() ||
@@ -1719,8 +1805,8 @@ async function handleAdminCreateUser(req, res) {
     role: cleanRole,
     name: cleanName,
     idNum: cleanIdNum,
-    title: String(title || '').trim() || meta.title,
-    dept: String(dept || '').trim() || meta.dept,
+    title: cleanTitle || meta.title,
+    dept: cleanDept || meta.dept,
     dutyDesc: meta.dutyDesc,
     email: cleanEmail,
     createdBy: req.authUser.sub,

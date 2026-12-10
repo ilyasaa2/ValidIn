@@ -1433,6 +1433,93 @@ async function fetchAdminUsers() {
   };
 }
 
+function validateAdminUserAccountInput({ name, idNum, npm, password, email, role, title, dept }) {
+  const validRoles = ['sekretaris', 'ketua_pelaksana', 'ketua_himatif', 'wadek', 'satpam', 'admin'];
+  const cleanRole = validRoles.includes(role) ? role : 'sekretaris';
+  const isStudent = cleanRole === 'sekretaris' || cleanRole === 'ketua_pelaksana' || cleanRole === 'ketua_himatif';
+
+  const rawName = String(name || '');
+  const hasForbiddenControlOrInvisible = /[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFE00-\uFE0F\uFEFF]/.test(rawName);
+  const cleanName = rawName.replace(/\s+/g, ' ').trim();
+  const latinLettersCount = (cleanName.match(/[A-Za-z\u00C0-\u024F]/g) || []).length;
+
+  const rawId = String(idNum ?? npm ?? '').trim();
+  const cleanId = (isStudent || cleanRole === 'wadek')
+    ? rawId.replace(/\D/g, '')
+    : rawId.replace(/\s+/g, '');
+  const cleanPin = String(password || '');
+  const rawEmail = String(email || '').trim();
+  const cleanTitle = String(title || '').replace(/\s+/g, ' ').trim();
+  const cleanDept = String(dept || '').replace(/\s+/g, ' ').trim();
+
+  const fieldErrors = {};
+  if (cleanName.length < 3 || cleanName.length > 100) {
+    fieldErrors.name = 'Nama lengkap harus 3–100 karakter.';
+  } else if (
+    hasForbiddenControlOrInvisible ||
+    !/^[A-Za-z\u00C0-\u024F][A-Za-z\u00C0-\u024F .,'-]*[A-Za-z\u00C0-\u024F.]$/.test(cleanName) ||
+    latinLettersCount < 3 ||
+    /(\.{2,}|,{2,}|-{2,}|'{2,})/.test(cleanName) ||
+    /(.)\1{3,}/i.test(cleanName)
+  ) {
+    fieldErrors.name =
+      'Nama lengkap hanya boleh berisi huruf alfabet, spasi, titik, koma, tanda hubung, atau apostrof (tanpa emoji, angka, simbol, atau karakter aneh).';
+  }
+
+  if (isStudent && !/^[0-9]{10}$/.test(cleanId)) {
+    fieldErrors.idNum = 'NPM mahasiswa harus tepat 10 digit angka.';
+  } else if (cleanRole === 'wadek' && !/^[0-9]{18}$/.test(cleanId)) {
+    fieldErrors.idNum = 'NIP Wadek / pejabat fakultas harus tepat 18 digit angka.';
+  } else if (!isStudent && cleanRole !== 'wadek' && !/^[A-Za-z0-9][A-Za-z0-9._-]{4,31}$/.test(cleanId)) {
+    fieldErrors.idNum =
+      'NIP / Kode akun resmi harus 5–32 karakter dan hanya boleh berisi huruf, angka, titik, garis bawah, atau tanda hubung.';
+  }
+
+  if (cleanPin.length < 6 || cleanPin.length > 64) {
+    fieldErrors.password = 'PIN / Kata sandi harus 6–64 karakter.';
+  } else if (!/^[A-Za-z0-9!@#$%^&*()_\-+=\[\]{}.:,;?/~]+$/.test(cleanPin)) {
+    fieldErrors.password =
+      'PIN / Kata sandi hanya boleh memakai huruf ASCII, angka, atau simbol standar keyboard (tanpa spasi, emoji, atau karakter non-ASCII).';
+  }
+
+  if (
+    rawEmail &&
+    (rawEmail.length > 120 || !/^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(rawEmail))
+  ) {
+    fieldErrors.email = 'Format email tidak valid (gunakan huruf ASCII, angka, dan domain resmi tanpa emoji/spasi).';
+  }
+
+  if (
+    cleanTitle &&
+    (cleanTitle.length > 100 || !/^[A-Za-z0-9\u00C0-\u024F .,()\/&-]+$/.test(cleanTitle) || !/[A-Za-z\u00C0-\u024F]/.test(cleanTitle))
+  ) {
+    fieldErrors.title = 'Jabatan spesifik mengandung karakter tidak valid atau melebihi 100 karakter.';
+  }
+
+  if (
+    cleanDept &&
+    (cleanDept.length > 100 || !/^[A-Za-z0-9\u00C0-\u024F .,()\/&-]+$/.test(cleanDept) || !/[A-Za-z\u00C0-\u024F]/.test(cleanDept))
+  ) {
+    fieldErrors.dept = 'Nama unit/departemen mengandung karakter tidak valid atau melebihi 100 karakter.';
+  }
+
+  return {
+    ok: Object.keys(fieldErrors).length === 0,
+    fieldErrors,
+    firstMessage: Object.values(fieldErrors)[0] || '',
+    cleaned: {
+      cleanRole,
+      isStudent,
+      cleanName,
+      cleanId,
+      cleanPin,
+      rawEmail,
+      cleanTitle,
+      cleanDept
+    }
+  };
+}
+
 async function adminCreateUserAccount({ name, idNum, npm, password, email, role, title, dept }) {
   const authUser = getAuthUser();
   if (!authUser || authUser.role !== 'admin') {
@@ -1444,27 +1531,26 @@ async function adminCreateUserAccount({ name, idNum, npm, password, email, role,
     };
   }
 
-  const validRoles = ['sekretaris', 'ketua_pelaksana', 'ketua_himatif', 'wadek', 'satpam', 'admin'];
-  const cleanName = String(name || '').trim();
-  const cleanRole = validRoles.includes(role) ? role : 'sekretaris';
-  const isStudent = cleanRole === 'sekretaris' || cleanRole === 'ketua_pelaksana' || cleanRole === 'ketua_himatif';
-  const rawId = String(idNum ?? npm ?? '').trim();
-  const cleanId = isStudent ? rawId.replace(/\D/g, '') : rawId.replace(/\s+/g, '');
-  const cleanPin = String(password || '');
-
-  const fieldErrors = {};
-  if (cleanName.length < 3) fieldErrors.name = 'Nama lengkap minimal 3 karakter.';
-  if (isStudent && !/^[0-9]{10}$/.test(cleanId)) fieldErrors.idNum = 'NPM mahasiswa harus 10 digit angka.';
-  if (!isStudent && cleanId.length < 5) fieldErrors.idNum = 'NIP / Kode akun minimal 5 karakter.';
-  if (cleanPin.length < 6) fieldErrors.password = 'PIN / Kata sandi minimal 6 karakter.';
-  if (Object.keys(fieldErrors).length > 0) {
+  const check = validateAdminUserAccountInput({ name, idNum, npm, password, email, role, title, dept });
+  if (!check.ok) {
     return {
       ok: false,
       status: 422,
-      message: 'Mohon periksa kembali data pendaftaran akun.',
-      fieldErrors
+      message: check.firstMessage || 'Mohon periksa kembali data pendaftaran akun.',
+      fieldErrors: check.fieldErrors
     };
   }
+
+  const {
+    cleanRole,
+    isStudent,
+    cleanName,
+    cleanId,
+    cleanPin,
+    rawEmail,
+    cleanTitle,
+    cleanDept
+  } = check.cleaned;
 
   const res = await apiRequestDetailed('/admin/users', {
     method: 'POST',
@@ -1472,10 +1558,10 @@ async function adminCreateUserAccount({ name, idNum, npm, password, email, role,
       name: cleanName,
       idNum: cleanId,
       password: cleanPin,
-      email: String(email || '').trim(),
+      email: rawEmail,
       role: cleanRole,
-      title: String(title || '').trim(),
-      dept: String(dept || '').trim()
+      title: cleanTitle,
+      dept: cleanDept
     })
   }, 4000);
 
@@ -1488,13 +1574,13 @@ async function adminCreateUserAccount({ name, idNum, npm, password, email, role,
       ok: false,
       status: res.status,
       message: errPayload.message || 'Gagal mendaftarkan akun baru.',
-      fieldErrors: {}
+      fieldErrors: errPayload.errors || {}
     };
   }
 
   // Fallback Mode Lokal saat API offline
   const defaultDomain = isStudent ? 'students.untidar.ac.id' : 'untidar.ac.id';
-  const cleanEmail = String(email || `${cleanId.toLowerCase()}@${defaultDomain}`).trim().toLowerCase();
+  const cleanEmail = (rawEmail || `${cleanId.toLowerCase()}@${defaultDomain}`).toLowerCase();
   const duplicate = getAllLocalUsers().find(
     (u) => String(u.idNum).toLowerCase() === cleanId.toLowerCase() || String(u.email).toLowerCase() === cleanEmail
   );
@@ -1514,8 +1600,8 @@ async function adminCreateUserAccount({ name, idNum, npm, password, email, role,
     name: cleanName,
     idNum: cleanId,
     pin: cleanPin,
-    title: String(title || '').trim() || profTemplate.roleLabel,
-    dept: String(dept || '').trim() || profTemplate.dept,
+    title: cleanTitle || profTemplate.roleLabel,
+    dept: cleanDept || profTemplate.dept,
     email: cleanEmail
   };
 

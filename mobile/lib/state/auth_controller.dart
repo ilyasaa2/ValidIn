@@ -134,22 +134,62 @@ class AuthController extends ChangeNotifier {
     final isStudentRole = role == 'sekretaris' ||
         role == 'ketua_pelaksana' ||
         role == 'ketua_himatif';
-    final cleanId =
-        isStudentRole ? idNum.replaceAll(RegExp(r'\D'), '') : idNum.trim();
+    final cleanId = (isStudentRole || role == 'wadek')
+        ? idNum.replaceAll(RegExp(r'\D'), '')
+        : idNum.trim();
+    final hasForbiddenNameControl = RegExp(
+      r'[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFE00-\uFE0F\uFEFF]',
+    ).hasMatch(name);
+    final cleanName = name.replaceAll(RegExp(r'\s+'), ' ').trim();
+    final nameLetterCount =
+        RegExp(r'[A-Za-z\u00C0-\u024F]').allMatches(cleanName).length;
+    final cleanEmail = email.trim();
+    final cleanTitle = title.replaceAll(RegExp(r'\s+'), ' ').trim();
 
-    if (name.trim().length < 3) {
-      fieldErrors['name'] = 'Nama lengkap minimal 3 karakter.';
+    if (cleanName.length < 3 || cleanName.length > 100) {
+      fieldErrors['name'] = 'Nama lengkap harus 3–100 karakter.';
+    } else if (hasForbiddenNameControl ||
+        !RegExp(r"^[A-Za-z\u00C0-\u024F][A-Za-z\u00C0-\u024F .,'-]*[A-Za-z\u00C0-\u024F.]$")
+            .hasMatch(cleanName) ||
+        nameLetterCount < 3 ||
+        RegExp(r'(\.{2,}|,{2,}|-{2,}|\x27{2,})').hasMatch(cleanName) ||
+        RegExp(r'(.)\1{3,}', caseSensitive: false).hasMatch(cleanName)) {
+      fieldErrors['name'] =
+          'Nama lengkap hanya boleh berisi huruf alfabet, spasi, titik, koma, tanda hubung, atau apostrof (tanpa emoji, angka, atau karakter aneh).';
     }
     if (isStudentRole && !RegExp(r'^[0-9]{10}$').hasMatch(cleanId)) {
       fieldErrors['idNum'] = 'NPM mahasiswa harus tepat 10 digit angka.';
-    } else if (!isStudentRole && cleanId.length < 5) {
-      fieldErrors['idNum'] = 'NIP / Kode akun minimal 5 karakter.';
+    } else if (role == 'wadek' && !RegExp(r'^[0-9]{18}$').hasMatch(cleanId)) {
+      fieldErrors['idNum'] = 'NIP Wadek / pejabat fakultas harus tepat 18 digit angka.';
+    } else if (!isStudentRole &&
+        role != 'wadek' &&
+        !RegExp(r'^[A-Za-z0-9][A-Za-z0-9._-]{4,31}$').hasMatch(cleanId)) {
+      fieldErrors['idNum'] =
+          'NIP / Kode akun resmi harus 5–32 karakter (huruf, angka, titik, garis bawah, atau tanda hubung).';
     }
-    if (password.length < 6) {
-      fieldErrors['password'] = 'PIN / Kata sandi minimal 6 karakter.';
+    if (password.length < 6 || password.length > 64) {
+      fieldErrors['password'] = 'PIN / Kata sandi harus 6–64 karakter.';
+    } else if (!RegExp(r'^[A-Za-z0-9!@#$%^&*()_\-+=\[\]{}.:,;?/~]+$')
+        .hasMatch(password)) {
+      fieldErrors['password'] =
+          'PIN / Kata sandi hanya boleh memakai huruf ASCII, angka, atau simbol standar keyboard (tanpa spasi, emoji, atau karakter non-ASCII).';
+    }
+    if (cleanEmail.isNotEmpty &&
+        (cleanEmail.length > 120 ||
+            !RegExp(r'^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$')
+                .hasMatch(cleanEmail))) {
+      fieldErrors['email'] =
+          'Format email tidak valid (tanpa emoji atau spasi).';
+    }
+    if (cleanTitle.isNotEmpty &&
+        (cleanTitle.length > 100 ||
+            !RegExp(r'^[A-Za-z0-9\u00C0-\u024F .,()\/&-]+$')
+                .hasMatch(cleanTitle))) {
+      fieldErrors['title'] =
+          'Jabatan spesifik mengandung karakter tidak valid.';
     }
     if (fieldErrors.isNotEmpty) {
-      errorMessage = 'Lengkapi data akun baru dengan benar.';
+      errorMessage = fieldErrors.values.first;
       notifyListeners();
       return null;
     }
@@ -158,12 +198,12 @@ class AuthController extends ChangeNotifier {
     notifyListeners();
     try {
       final created = await _repo.adminCreateUser(
-        name: name,
+        name: cleanName,
         idNum: cleanId,
         password: password,
         role: role,
-        email: email,
-        title: title,
+        email: cleanEmail,
+        title: cleanTitle,
       );
       errorMessage = null;
       return created;

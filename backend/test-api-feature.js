@@ -1034,3 +1034,99 @@ test('23. Otorisasi Hapus Pembuat Surat (termasuk sudah disahkan) & Edit-Reset S
   });
   assert.equal(rayfalDeletesOwn.status, 200);
 });
+
+test('24. Admin registrasi akun: tolak emoji, karakter aneh/zero-width pada nama/password/email/ID, terima gelar akademik valid', async () => {
+  const admin = await loginAs('ADMIN01', '123456');
+  const uniqueSuffix = String(Date.now()).slice(-6);
+
+  // 1. Nama mengandung emoji -> ditolak 422
+  const emojiNameRes = await apiRequest('/api/v1/admin/users', {
+    method: 'POST',
+    token: admin.token,
+    body: {
+      name: 'Budi Santoso 🔥',
+      idNum: `2611${uniqueSuffix}`,
+      password: 'ValidPin123',
+      role: 'sekretaris'
+    }
+  });
+  assert.equal(emojiNameRes.status, 422);
+  assert.ok(emojiNameRes.json.errors.name);
+
+  // 2. Nama menggunakan angka / simbol aneh / huruf fancy unicode -> ditolak 422
+  const weirdNameRes = await apiRequest('/api/v1/admin/users', {
+    method: 'POST',
+    token: admin.token,
+    body: {
+      name: '𝐇𝐚𝐧𝐢𝐟 @#$123',
+      idNum: `2612${uniqueSuffix}`,
+      password: 'ValidPin123',
+      role: 'sekretaris'
+    }
+  });
+  assert.equal(weirdNameRes.status, 422);
+  assert.ok(weirdNameRes.json.errors.name);
+
+  // 3. Password mengandung emoji / spasi / zero-width -> ditolak 422
+  const emojiPassRes = await apiRequest('/api/v1/admin/users', {
+    method: 'POST',
+    token: admin.token,
+    body: {
+      name: 'Budi Santoso',
+      idNum: `2613${uniqueSuffix}`,
+      password: 'pass😎123',
+      role: 'sekretaris'
+    }
+  });
+  assert.equal(emojiPassRes.status, 422);
+  assert.ok(emojiPassRes.json.errors.password);
+
+  const spacePassRes = await apiRequest('/api/v1/admin/users', {
+    method: 'POST',
+    token: admin.token,
+    body: {
+      name: 'Budi Santoso',
+      idNum: `2614${uniqueSuffix}`,
+      password: 'pass 1234',
+      role: 'sekretaris'
+    }
+  });
+  assert.equal(spacePassRes.status, 422);
+  assert.ok(spacePassRes.json.errors.password);
+
+  // 4. ID non-student berisi emoji / karakter aneh -> ditolak 422
+  const weirdIdRes = await apiRequest('/api/v1/admin/users', {
+    method: 'POST',
+    token: admin.token,
+    body: {
+      name: 'Petugas Keamanan Baru',
+      idNum: `SAT🔥${uniqueSuffix}`,
+      password: 'ValidPin123',
+      role: 'satpam'
+    }
+  });
+  assert.equal(weirdIdRes.status, 422);
+  assert.ok(weirdIdRes.json.errors.idNum);
+
+  // 5. Nama dengan gelar akademik valid & simbol password ASCII standar -> diterima 201, lalu bersih dihapus
+  const validNip = `198501012010${uniqueSuffix}`;
+  const validRes = await apiRequest('/api/v1/admin/users', {
+    method: 'POST',
+    token: admin.token,
+    body: {
+      name: 'Dr. Ahmad Izzuddin, S.T., M.T.',
+      idNum: validNip,
+      password: 'ValidIn@2026!',
+      role: 'wadek',
+      title: 'Wakil Dekan FT UNTIDAR'
+    }
+  });
+  assert.equal(validRes.status, 201);
+  assert.equal(validRes.json.data.user.name, 'Dr. Ahmad Izzuddin, S.T., M.T.');
+
+  const cleanUp = await apiRequest(`/api/v1/admin/users/${validRes.json.data.user.id}`, {
+    method: 'DELETE',
+    token: admin.token
+  });
+  assert.equal(cleanUp.status, 200);
+});

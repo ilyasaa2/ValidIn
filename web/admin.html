@@ -252,9 +252,11 @@
 
     function fillDemoNewUser() {
       const randomTail = String(Date.now()).slice(-4);
+      const demoNames = ['Ahmad Izzuddin Pratama', 'Rizky Ramadhan Putra', 'Farhan Nugroho', 'Salsa Azzahra', 'Bagas Saputra'];
+      const pickedName = demoNames[Number(randomTail) % demoNames.length];
       document.getElementById('newRoleSelect').value = 'sekretaris';
       updateIdPlaceholder();
-      document.getElementById('newNameInput').value = `Panitia Baru ${randomTail}`;
+      document.getElementById('newNameInput').value = pickedName;
       document.getElementById('newIdNumInput').value = `260506${randomTail}`;
       document.getElementById('newEmailInput').value = '';
       document.getElementById('newTitleInput').value = 'Sekretaris Panitia Kegiatan FT';
@@ -357,7 +359,10 @@
       }
 
       if (!res.ok) {
-        errBox.textContent = res.message || 'Gagal mendaftarkan akun.';
+        const extraMsgs = res.fieldErrors
+          ? Object.values(res.fieldErrors).flatMap((v) => Array.isArray(v) ? v : [v]).filter(Boolean)
+          : [];
+        errBox.textContent = extraMsgs.length > 0 ? extraMsgs[0] : (res.message || 'Gagal mendaftarkan akun.');
         errBox.style.display = 'block';
         return;
       }

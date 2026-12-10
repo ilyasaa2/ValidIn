@@ -102,10 +102,26 @@ void main() {
     expect(loggedIn, isTrue);
     expect(auth.currentRole, 'admin');
 
-    final created = await auth.adminCreateUser(
-      name: 'Panitia Baru',
-      idNum: '2605060099',
+    final emojiNameCreate = await auth.adminCreateUser(
+      name: 'Panitia Baru 🔥',
+      idNum: '2605060098',
       password: 'password123',
+    );
+    expect(emojiNameCreate, isNull);
+    expect(auth.fieldErrors['name'], isNotNull);
+
+    final emojiPassCreate = await auth.adminCreateUser(
+      name: 'Panitia Baru',
+      idNum: '2605060098',
+      password: 'pass😎123',
+    );
+    expect(emojiPassCreate, isNull);
+    expect(auth.fieldErrors['password'], isNotNull);
+
+    final created = await auth.adminCreateUser(
+      name: 'Dr. Panitia Baru, S.T., M.T.',
+      idNum: '2605060099',
+      password: 'Password@123',
     );
     expect(created, isNotNull);
     expect(created!.idNum, '2605060099');
