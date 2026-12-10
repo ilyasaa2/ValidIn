@@ -16,8 +16,8 @@
   <link rel="apple-touch-icon" href="assets/img/logo_untidar.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="css/main.css">
-  <link rel="stylesheet" href="css/document.css">
+  <link rel="stylesheet" href="css/main.css?v=0.4.2">
+  <link rel="stylesheet" href="css/document.css?v=0.4.2">
   <style>
     .submit-panel {
       background-color: var(--bg-surface);
@@ -511,15 +511,20 @@
 
         <!-- Panel Kanan (50%, Latar #F3F4F6): Pratinjau Dokumen PDF Asli -->
         <aside class="studio-preview-pane" aria-label="Pratinjau langsung dokumen PDF">
-          <div class="desk-controls" style="margin-bottom: 10px;">
+          <div class="desk-controls" style="margin-bottom: 10px; gap: 8px; flex-wrap: wrap;">
             <span>Pratinjau Dokumen PDF Asli</span>
-            <span id="pdfPreviewPageInfo">Belum ada berkas</span>
+            <div style="display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+              <span id="pdfPreviewPageInfo">Belum ada berkas</span>
+              <button type="button" id="btnSwitchPdfRenderMode" class="btn btn-outline btn-sm" style="display: none; padding: 3px 9px; font-size: 0.72rem;" onclick="toggleSubmitPdfRenderMode()">Mode Canvas</button>
+              <a id="btnOpenSelectedPdfTab" href="#" target="_blank" rel="noopener" class="btn btn-outline btn-sm" style="display: none; padding: 3px 9px; font-size: 0.72rem; text-decoration: none;">Buka PDF di Tab Baru</a>
+            </div>
           </div>
           <div id="pdfPreviewEmptyState" style="background: #ffffff; border: 1px dashed #cbd5e1; border-radius: 4px; padding: 64px 24px; text-align: center; color: #64748b; font-size: 0.88rem;">
             <div style="font-weight: 600; color: #334155; margin-bottom: 6px;">Belum Ada Dokumen PDF</div>
             <div>Pratinjau dokumen asli akan muncul di sini setelah Anda memilih berkas PDF di sebelah kiri.</div>
           </div>
           <iframe id="submitPdfPreviewFrame" title="Pratinjau PDF Surat" style="display: none; width: 100%; height: 760px; border: 1px solid #cbd5e1; border-radius: 4px; background: #ffffff;"></iframe>
+          <div id="submitPdfCanvasFallback" style="display: none; flex-direction: column; gap: 12px; align-items: center; width: 100%;"></div>
           <article class="official-paper" id="livePreviewPaper" style="display: none;">
             <header class="untidar-letterhead">
               <div class="emblem-untidar">
@@ -629,7 +634,7 @@
     </div>
   </div>
 
-  <script src="js/shared.js"></script>
+  <script src="js/shared.js?v=0.4.2"></script>
   <script>
     let hasAttachment = false;
     let attachedFileName = '';
@@ -1138,35 +1143,128 @@
     }
 
     let currentPdfPreviewUrl = null;
+    let currentPdfPreviewBuffer = null;
+    let currentPdfRenderMode = 'iframe';
 
-    function showRealPdfPreview(file, numPages) {
+    async function renderPdfBytesToCanvasContainer(containerEl, arrayBuffer) {
+      if (!containerEl || !arrayBuffer) return false;
+      const loaded = await ensurePdfJsLoaded();
+      if (!loaded || !window.pdfjsLib) return false;
+      try {
+        containerEl.innerHTML = '<div style="padding: 18px; font-size: 0.82rem; color: #475569;">Merender halaman PDF...</div>';
+        const pdf = await window.pdfjsLib.getDocument({ data: arrayBuffer.slice(0) }).promise;
+        containerEl.innerHTML = '';
+        const maxRender = Math.min(pdf.numPages, 5);
+        for (let p = 1; p <= maxRender; p++) {
+          const page = await pdf.getPage(p);
+          const vp = page.getViewport({ scale: 1.35 });
+          const canvas = document.createElement('canvas');
+          canvas.width = vp.width;
+          canvas.height = vp.height;
+          canvas.style.width = '100%';
+          canvas.style.maxWidth = '740px';
+          canvas.style.height = 'auto';
+          canvas.style.background = '#ffffff';
+          canvas.style.border = '1px solid #cbd5e1';
+          canvas.style.borderRadius = '4px';
+          const ctx2d = canvas.getContext('2d');
+          await page.render({ canvasContext: ctx2d, viewport: vp }).promise;
+          containerEl.appendChild(canvas);
+        }
+        if (pdf.numPages > maxRender) {
+          const note = document.createElement('div');
+          note.style.cssText = 'font-size: 0.78rem; color: #64748b; padding: 6px 0;';
+          note.textContent = `Menampilkan ${maxRender} dari ${pdf.numPages} halaman. Klik "Buka PDF di Tab Baru" untuk melihat seluruh halaman.`;
+          containerEl.appendChild(note);
+        }
+        return true;
+      } catch (_) {
+        containerEl.innerHTML = '<div style="padding: 16px; font-size: 0.82rem; color: #92400e;">Gagal merender kanvas PDF. Silakan gunakan tombol "Buka PDF di Tab Baru".</div>';
+        return false;
+      }
+    }
+
+    async function applySubmitPdfRenderMode(mode) {
+      const frame = document.getElementById('submitPdfPreviewFrame');
+      const canvasBox = document.getElementById('submitPdfCanvasFallback');
+      const switchBtn = document.getElementById('btnSwitchPdfRenderMode');
+      currentPdfRenderMode = mode;
+      if (mode === 'canvas') {
+        if (frame) frame.style.display = 'none';
+        if (canvasBox) {
+          canvasBox.style.display = 'flex';
+          if (currentPdfPreviewBuffer) {
+            await renderPdfBytesToCanvasContainer(canvasBox, currentPdfPreviewBuffer);
+          }
+        }
+        if (switchBtn) switchBtn.textContent = 'Mode Iframe';
+      } else {
+        if (canvasBox) canvasBox.style.display = 'none';
+        if (frame && currentPdfPreviewUrl) {
+          frame.src = currentPdfPreviewUrl;
+          frame.style.display = 'block';
+        }
+        if (switchBtn) switchBtn.textContent = 'Mode Canvas';
+      }
+    }
+
+    function toggleSubmitPdfRenderMode() {
+      applySubmitPdfRenderMode(currentPdfRenderMode === 'iframe' ? 'canvas' : 'iframe');
+    }
+
+    function showRealPdfPreview(file, numPages, pdfBuffer) {
       const frame = document.getElementById('submitPdfPreviewFrame');
       const empty = document.getElementById('pdfPreviewEmptyState');
       const info = document.getElementById('pdfPreviewPageInfo');
+      const openTabBtn = document.getElementById('btnOpenSelectedPdfTab');
+      const switchBtn = document.getElementById('btnSwitchPdfRenderMode');
       if (currentPdfPreviewUrl) {
         URL.revokeObjectURL(currentPdfPreviewUrl);
       }
       currentPdfPreviewUrl = URL.createObjectURL(file);
-      if (frame) {
-        frame.src = currentPdfPreviewUrl;
-        frame.style.display = 'block';
+      currentPdfPreviewBuffer = pdfBuffer ? pdfBuffer.slice(0) : null;
+
+      if (openTabBtn) {
+        openTabBtn.href = currentPdfPreviewUrl;
+        openTabBtn.style.display = 'inline-flex';
       }
+      if (switchBtn) switchBtn.style.display = 'inline-flex';
       if (empty) empty.style.display = 'none';
       if (info) info.textContent = numPages ? `${numPages} halaman` : 'PDF aktif';
+
+      const ua = navigator.userAgent || '';
+      const isMobilePdfLimited = /Android|iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      if (frame) {
+        frame.onerror = () => applySubmitPdfRenderMode('canvas');
+      }
+      applySubmitPdfRenderMode(isMobilePdfLimited && currentPdfPreviewBuffer ? 'canvas' : 'iframe');
     }
 
     function clearRealPdfPreview() {
       const frame = document.getElementById('submitPdfPreviewFrame');
+      const canvasBox = document.getElementById('submitPdfCanvasFallback');
       const empty = document.getElementById('pdfPreviewEmptyState');
       const info = document.getElementById('pdfPreviewPageInfo');
+      const openTabBtn = document.getElementById('btnOpenSelectedPdfTab');
+      const switchBtn = document.getElementById('btnSwitchPdfRenderMode');
       if (currentPdfPreviewUrl) {
         URL.revokeObjectURL(currentPdfPreviewUrl);
         currentPdfPreviewUrl = null;
       }
+      currentPdfPreviewBuffer = null;
       if (frame) {
         frame.src = '';
         frame.style.display = 'none';
       }
+      if (canvasBox) {
+        canvasBox.innerHTML = '';
+        canvasBox.style.display = 'none';
+      }
+      if (openTabBtn) {
+        openTabBtn.href = '#';
+        openTabBtn.style.display = 'none';
+      }
+      if (switchBtn) switchBtn.style.display = 'none';
       if (empty) empty.style.display = 'block';
       if (info) info.textContent = 'Belum ada berkas';
     }
@@ -1281,6 +1379,7 @@
 
       try {
         const buf = await file.arrayBuffer();
+        const previewBufferCopy = buf.slice(0);
         const binCheck = validatePdfBinaryClient(buf, file.name, file.type);
         if (!binCheck.ok) {
           rejectPdfAttachment(binCheck.message);
@@ -1313,7 +1412,7 @@
           ? `${(file.size / (1024 * 1024)).toFixed(1)} MB`
           : `${Math.max(1, Math.round(file.size / 1024))} KB`;
         renderAttachmentUi();
-        showRealPdfPreview(file, parsed.numPages);
+        showRealPdfPreview(file, parsed.numPages, previewBufferCopy);
 
         const count = autofillFromPdfText(extractedText, file.name);
         if (count > 0) {

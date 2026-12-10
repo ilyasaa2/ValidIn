@@ -432,6 +432,8 @@ const DEFAULT_UNTIDAR_DOCUMENTS = [
   }
 ];
 
+const APP_STORAGE_VERSION = '2026.12.10-v2';
+const STORAGE_VERSION_KEY = 'validin_app_storage_version';
 const STORAGE_KEY = 'validin_untidar_docs_v3';
 const DOCS_INITIALIZED_KEY = 'validin_docs_init_v3';
 const ROLE_KEY = 'validin_active_role_untidar_v3';
@@ -1264,8 +1266,66 @@ function sanitizeDocRecord(doc) {
   };
 }
 
+function migrateClientStorageIfNeeded() {
+  const recordedVersion = safeStorageGet(STORAGE_VERSION_KEY);
+  if (recordedVersion === APP_STORAGE_VERSION) return;
+
+  // Bersihkan kunci localStorage versi lawas (v1/v2) agar tidak bentrok
+  [
+    'validin_docs_v1',
+    'validin_docs_v2',
+    'validin_untidar_docs_v1',
+    'validin_untidar_docs_v2',
+    'validin_docs_init_v1',
+    'validin_docs_init_v2',
+    'validin_active_role',
+    'validin_user_v1',
+    'validin_user_v2'
+  ].forEach((legacyKey) => safeStorageRemove(legacyKey));
+
+  // Sanitasi atau pulihkan array dokumen yang tersimpan dari versi lama
+  const rawDocs = safeStorageGet(STORAGE_KEY);
+  if (rawDocs) {
+    try {
+      const parsed = JSON.parse(rawDocs);
+      if (!Array.isArray(parsed)) {
+        throw new Error('Legacy docs payload is not an array');
+      }
+      const migrated = parsed.map(sanitizeDocRecord).filter(Boolean);
+      if (parsed.length > 0 && migrated.length === 0) {
+        throw new Error('Legacy docs entries were incompatible');
+      }
+      safeStorageSet(STORAGE_KEY, JSON.stringify(migrated));
+    } catch (_) {
+      safeStorageSet(STORAGE_KEY, JSON.stringify(cloneDefaultDocs()));
+      safeStorageSet(DOCS_INITIALIZED_KEY, '1');
+    }
+  }
+
+  // Validasi struktur user auth jika rusak atau format JSON usang
+  const rawAuth = safeStorageGet(AUTH_USER_KEY);
+  if (rawAuth) {
+    try {
+      const u = JSON.parse(rawAuth);
+      if (!u || typeof u !== 'object' || Array.isArray(u) || typeof u.role !== 'string' || !u.role.trim()) {
+        throw new Error('Invalid auth user');
+      }
+      const normalized = normalizeRoleKey(u.role);
+      if (normalized !== u.role) {
+        safeStorageSet(AUTH_USER_KEY, JSON.stringify({ ...u, role: normalized }));
+      }
+    } catch (_) {
+      safeStorageRemove(AUTH_USER_KEY);
+      safeStorageRemove(TOKEN_KEY);
+    }
+  }
+
+  safeStorageSet(STORAGE_VERSION_KEY, APP_STORAGE_VERSION);
+}
+
 // Initialize storage cleanly without throwing when storage is full/disabled
 function initStorage() {
+  migrateClientStorageIfNeeded();
   const existingDocs = safeStorageGet(STORAGE_KEY);
   const initialized = safeStorageGet(DOCS_INITIALIZED_KEY) === '1';
   if (!existingDocs && !initialized) {

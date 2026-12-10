@@ -16,8 +16,8 @@
   <link rel="apple-touch-icon" href="assets/img/logo_untidar.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="css/main.css">
-  <link rel="stylesheet" href="css/document.css">
+  <link rel="stylesheet" href="css/main.css?v=0.4.2">
+  <link rel="stylesheet" href="css/document.css?v=0.4.2">
   <style>
     .disposition-preset-btn {
       text-align: left;
@@ -119,14 +119,15 @@
                 <div id="uploadedPdfName" style="font-family: var(--font-mono); font-size: 0.82rem; font-weight: 600; color: var(--navy-900); margin-top: 1px; word-break: break-all;">-</div>
               </div>
               <div style="display: flex; gap: 6px; flex-wrap: wrap;">
-                <a id="btnOpenOriginalPdf" href="#" target="_blank" rel="noopener" class="btn btn-outline btn-sm" style="text-decoration: none; display: none;">Buka PDF</a>
+                <a id="btnOpenOriginalPdf" href="#" target="_blank" rel="noopener" class="btn btn-outline btn-sm" style="text-decoration: none; display: none;">Buka PDF di Tab Baru</a>
                 <a id="btnDownloadOriginalPdf" href="#" download="surat.pdf" class="btn btn-outline btn-sm" style="text-decoration: none; display: none;">Unduh</a>
-                <button type="button" id="btnRetryPdfPreview" class="btn btn-outline btn-sm" style="display: none;" onclick="if (activeDoc) loadServerPdfPreview(activeDoc);">Muat Ulang PDF</button>
+                <button type="button" id="btnRetryPdfPreview" class="btn btn-outline btn-sm" style="display: none;" onclick="if (activeDoc) { window.__loadedPdfDocId = null; loadPdfAttachmentSafely(activeDoc, API_BASE_URL + '/documents/' + encodeURIComponent(activeDoc.id) + '/attachment'); }">Muat Ulang PDF</button>
               </div>
             </div>
             <div id="uploadedPdfStatusNotice" style="display: none; width: 100%; font-size: 0.78rem; color: var(--seal-amber); background: var(--seal-amber-bg); border: 1px solid var(--seal-amber-border); border-radius: var(--radius-xs); padding: 8px 10px;"></div>
             <div id="pdfPreviewWrapper" style="display: none; width: 100%; border: 1px solid var(--border-light); border-radius: var(--radius-xs); overflow: hidden;">
               <iframe id="pdfPreviewFrame" title="Pratinjau PDF Asli" style="width: 100%; height: 560px; border: 0; background: #ffffff;"></iframe>
+              <div id="pdfCanvasFallbackContainer" style="display: none; flex-direction: column; gap: 10px; align-items: center; padding: 12px; background: #f8fafc;"></div>
             </div>
           </section>
 
@@ -460,18 +461,18 @@
         </div>
 
         <div class="form-group" style="margin-top: 12px; padding: 12px; background: #f8fafc; border: 1px solid var(--border-light); border-radius: var(--radius-xs);">
-          <div style="font-size: 0.74rem; font-weight: 700; color: var(--text-tertiary); margin-bottom: 6px;">BERKAS PDF SURAT</div>
-          <div id="editPdfStatusText" style="font-size: 0.82rem; font-weight: 600; color: var(--text-primary); margin-bottom: 8px;">-</div>
+          <div style="font-size: 0.74rem; font-weight: 700; color: var(--text-tertiary); margin-bottom: 6px; letter-spacing: 0.04em;">BERKAS PDF SURAT ASLI (OPSIONAL SAAT REVISI)</div>
+          <div id="editPdfStatusText" style="font-size: 0.82rem; font-weight: 600; color: var(--text-primary); margin-bottom: 8px;">Belum ada berkas PDF terlampir.</div>
           <input type="file" id="editPdfFileInput" accept="application/pdf,.pdf" style="display: none;">
           <div style="display: flex; gap: 8px; flex-wrap: wrap;">
             <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('editPdfFileInput').click()">
               Ganti / Unggah PDF Baru
             </button>
-            <button type="button" id="btnRemoveEditPdf" class="btn btn-outline btn-sm" onclick="markEditPdfRemoved()" style="color: #dc2626; border-color: #fca5a5;">
+            <button type="button" id="btnRemoveEditPdf" class="btn btn-outline btn-sm" onclick="markEditPdfRemoved()" style="display: none; color: #dc2626; border-color: #fca5a5;">
               Hapus PDF Lama
             </button>
           </div>
-          <iframe id="editPdfPreviewFrame" title="Pratinjau PDF Baru" style="display: none; width: 100%; height: 280px; margin-top: 10px; border: 1px solid #cbd5e1; border-radius: 4px; background: #ffffff;"></iframe>
+          <iframe id="editPdfPreviewFrame" title="Pratinjau PDF Baru" style="display: none; width: 100%; height: 260px; margin-top: 10px; border: 1px solid #cbd5e1; border-radius: 4px; background: #ffffff;"></iframe>
         </div>
 
         <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 24px; padding-top: 14px; border-top: 1px solid var(--border-light);">
@@ -487,8 +488,8 @@
 
   <footer class="site-footer" id="siteFooter"></footer>
 
-  <script src="js/qrcode.js"></script>
-  <script src="js/shared.js"></script>
+  <script src="js/qrcode.js?v=0.4.2"></script>
+  <script src="js/shared.js?v=0.4.2"></script>
   <script>
     let activeDoc = null;
     let currentReviewDocId = '';
@@ -539,7 +540,6 @@
         await syncDocsFromApi(() => loadReviewDocumentState(docIdParam));
       } finally {
         if (loadingBanner) loadingBanner.style.display = 'none';
-        if (paperEl) paperEl.style.display = '';
       }
 
       currentReviewDocId = docIdParam;
@@ -639,23 +639,9 @@
       }
     }
 
-    function togglePdfPreview() {
-      const wrap = document.getElementById('pdfPreviewWrapper');
-      const btn = document.getElementById('btnTogglePdfPreview');
-      const officialPaper = document.getElementById('officialPaper');
-      if (!wrap || !btn) return;
-      const open = wrap.style.display === 'none';
-      wrap.style.display = open ? 'block' : 'none';
-      btn.textContent = open ? 'Sembunyikan Pratinjau PDF' : 'Tampilkan Pratinjau PDF';
-      if (officialPaper) {
-        officialPaper.style.display = open ? 'none' : '';
-      }
-    }
-
     async function loadPdfAttachmentSafely(doc, pdfUrl) {
       const openBtn = document.getElementById('btnOpenOriginalPdf');
       const dlBtn = document.getElementById('btnDownloadOriginalPdf');
-      const toggleBtn = document.getElementById('btnTogglePdfPreview');
       const wrap = document.getElementById('pdfPreviewWrapper');
       const frame = document.getElementById('pdfPreviewFrame');
       const notice = document.getElementById('uploadedPdfStatusNotice');
@@ -704,8 +690,12 @@
         if (currentReviewDocId && currentReviewDocId !== expectedDocId) return;
         revokeActivePdfBlob();
         __activePdfBlobUrl = URL.createObjectURL(blob);
+        const canvasFallbackEl = document.getElementById('pdfCanvasFallbackContainer');
+        if (canvasFallbackEl) {
+          canvasFallbackEl.innerHTML = '';
+          canvasFallbackEl.style.display = 'none';
+        }
         if (openBtn) {
-          // iOS Safari merender multi-halaman jauh lebih baik lewat URL PDF langsung dibanding blob iframe
           openBtn.href = isIosSafari ? pdfUrl : __activePdfBlobUrl;
           openBtn.style.display = 'inline-flex';
         }
@@ -714,25 +704,54 @@
           dlBtn.download = safeFileName;
           dlBtn.style.display = 'inline-flex';
         }
-        if (isIosSafari) {
-          if (toggleBtn) toggleBtn.style.display = 'none';
-          if (wrap) wrap.style.display = 'none';
-          if (frame) frame.removeAttribute('src');
-          if (officialPaper) officialPaper.style.display = '';
-          if (notice) {
-            notice.style.display = 'block';
-            notice.style.color = '#1e3a8a';
-            notice.style.background = '#eff6ff';
-            notice.style.borderColor = '#bfdbfe';
-            notice.textContent = 'Pada Safari iOS, ketuk "Buka PDF Asli" untuk melihat seluruh halaman berkas secara penuh.';
+        const renderReviewPdfCanvas = async () => {
+          if (!canvasFallbackEl) return;
+          if (frame) frame.style.display = 'none';
+          if (wrap) wrap.style.display = 'block';
+          canvasFallbackEl.style.display = 'flex';
+          canvasFallbackEl.innerHTML = '<div style="padding: 16px; font-size: 0.82rem; color: #475569;">Merender halaman PDF...</div>';
+          try {
+            if (!window.pdfjsLib) {
+              await new Promise((resolve) => {
+                const s = document.createElement('script');
+                s.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+                s.onload = resolve;
+                s.onerror = resolve;
+                document.body.appendChild(s);
+              });
+            }
+            if (window.pdfjsLib) {
+              window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+                'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+              const ab = await blob.arrayBuffer();
+              const pdf = await window.pdfjsLib.getDocument({ data: ab }).promise;
+              canvasFallbackEl.innerHTML = '';
+              const maxPages = Math.min(pdf.numPages, 5);
+              for (let p = 1; p <= maxPages; p++) {
+                const page = await pdf.getPage(p);
+                const vp = page.getViewport({ scale: 1.35 });
+                const c = document.createElement('canvas');
+                c.width = vp.width;
+                c.height = vp.height;
+                c.style.cssText = 'width: 100%; max-width: 740px; height: auto; background: #fff; border: 1px solid #cbd5e1; border-radius: 4px;';
+                await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+                canvasFallbackEl.appendChild(c);
+              }
+            }
+          } catch (_) {
+            canvasFallbackEl.innerHTML = '<div style="padding: 14px; font-size: 0.8rem; color: #1e3a8a;">Ketuk "Buka PDF di Tab Baru" di atas untuk melihat berkas lengkap.</div>';
           }
+        };
+        if (isIosSafari || /Android/i.test(navigator.userAgent || '')) {
+          await renderReviewPdfCanvas();
+          window.__loadedPdfDocId = expectedDocId;
+          if (officialPaper) officialPaper.style.display = 'none';
+          if (notice) notice.style.display = 'none';
         } else {
-          if (toggleBtn) {
-            toggleBtn.style.display = 'inline-flex';
-            toggleBtn.textContent = 'Sembunyikan Pratinjau PDF';
-          }
           if (wrap) wrap.style.display = 'block';
           if (frame) {
+            frame.style.display = 'block';
+            frame.onerror = () => renderReviewPdfCanvas();
             frame.onload = () => {
               if (notice) notice.style.display = 'none';
             };
@@ -746,7 +765,6 @@
         if (pdfTimer) clearTimeout(pdfTimer);
         if (openBtn) openBtn.style.display = 'none';
         if (dlBtn) dlBtn.style.display = 'none';
-        if (toggleBtn) toggleBtn.style.display = 'none';
         if (retryBtn) retryBtn.style.display = 'inline-flex';
         if (wrap) wrap.style.display = 'none';
         if (frame) frame.removeAttribute('src');
@@ -891,7 +909,6 @@
           : doc.attachmentName;
         const openBtn = document.getElementById('btnOpenOriginalPdf');
         const dlBtn = document.getElementById('btnDownloadOriginalPdf');
-        const toggleBtn = document.getElementById('btnTogglePdfPreview');
         const wrap = document.getElementById('pdfPreviewWrapper');
         const frame = document.getElementById('pdfPreviewFrame');
         const notice = document.getElementById('uploadedPdfStatusNotice');
@@ -902,7 +919,6 @@
           revokeActivePdfBlob();
           if (openBtn) openBtn.style.display = 'none';
           if (dlBtn) dlBtn.style.display = 'none';
-          if (toggleBtn) toggleBtn.style.display = 'none';
           if (wrap) wrap.style.display = 'none';
           if (frame) frame.removeAttribute('src');
           if (officialPaper) officialPaper.style.display = '';
@@ -1559,11 +1575,24 @@
 
     const editPdfInputEl = document.getElementById('editPdfFileInput');
     if (editPdfInputEl) {
-      editPdfInputEl.addEventListener('change', (e) => {
+      editPdfInputEl.addEventListener('change', async (e) => {
         const file = e.target.files && e.target.files[0];
         if (!file) return;
         if (file.size > 5 * 1024 * 1024) {
           alert('Ukuran berkas PDF melebihi batas maksimal 5 MB.');
+          e.target.value = '';
+          return;
+        }
+        try {
+          const ab = await file.arrayBuffer();
+          const check = validatePdfBinaryClient(ab, file.name, file.type);
+          if (!check.ok) {
+            alert(check.message);
+            e.target.value = '';
+            return;
+          }
+        } catch (_) {
+          alert('Gagal memvalidasi berkas PDF.');
           e.target.value = '';
           return;
         }
