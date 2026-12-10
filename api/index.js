@@ -1539,7 +1539,7 @@ app.put('/api/v1/documents/:id', authenticateIfPresent, async (req, res) => {
     doc.attachmentSizeBytes = pdfCheck.buffer.length;
     doc.hasAttachmentFile = true;
   } else if (body.removeAttachment === true) {
-    await deleteAttachment(doc.id);
+    await deleteAttachment(doc.id, store);
     doc.attachmentName = '';
     doc.attachmentSizeBytes = 0;
     doc.hasAttachmentFile = false;

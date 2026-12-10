@@ -803,6 +803,7 @@
       if (ck) ck.checked = false;
       if (cp) cp.checked = false;
       extractedLetterDate = '';
+      if (typeof clearRealPdfPreview === 'function') clearRealPdfPreview();
       syncLivePreview();
       showToast('Seluruh kolom formulir telah dikosongkan.');
     }
