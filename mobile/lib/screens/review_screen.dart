@@ -32,8 +32,18 @@ class _ReviewScreenState extends State<ReviewScreen> {
   String _currentIndonesianDate() {
     final now = DateTime.now();
     const months = [
-      'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
-      'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+      'Januari',
+      'Februari',
+      'Maret',
+      'April',
+      'Mei',
+      'Juni',
+      'Juli',
+      'Agustus',
+      'September',
+      'Oktober',
+      'November',
+      'Desember'
     ];
     return '${now.day} ${months[now.month - 1]} ${now.year}';
   }
@@ -78,10 +88,9 @@ class _ReviewScreenState extends State<ReviewScreen> {
     }
     final role = auth.currentRole;
     final idNum = user.idNum.trim();
-    final sameId = (String a, String b) =>
+    bool sameId(String a, String b) =>
         a.trim().isNotEmpty && a.trim() == b.trim();
-    final status =
-        _doc.status == 'perlu_revisi' ? 'revisi' : _doc.status;
+    final status = _doc.status == 'perlu_revisi' ? 'revisi' : _doc.status;
     final isExpired =
         ScheduleValidator.isDocumentExpired(_doc.status, _doc.eventDate);
     if (status == 'disetujui' || status == 'dicabut' || isExpired) {
@@ -97,8 +106,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
             !sameId(idNum, _doc.secretaryNim)) {
           return 'Akses ditolak: Akun Anda bukan Sekretaris yang tercantum pada surat ini.';
         }
-        if (status != 'menunggu_sekretaris' ||
-            _doc.secretaryApproval != null) {
+        if (status != 'menunggu_sekretaris' || _doc.secretaryApproval != null) {
           return 'Tahap Paraf Sekretaris sudah selesai atau surat sudah berpindah tahap.';
         }
         return null;
@@ -113,8 +121,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
             !sameId(idNum, _doc.submitterNim)) {
           return 'Akses ditolak: Akun Anda bukan Ketua Pelaksana pada surat ini.';
         }
-        if (status != 'menunggu_pelaksana' ||
-            _doc.pelaksanaApproval != null) {
+        if (status != 'menunggu_pelaksana' || _doc.pelaksanaApproval != null) {
           return 'Surat tidak berada pada tahap Ketua Pelaksana atau sudah ditandatangani.';
         }
         return null;
@@ -128,8 +135,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
         if (_doc.pelaksanaApproval == null) {
           return 'Alur ditolak: Tahap Ketua Pelaksana belum selesai.';
         }
-        if (_doc.ketuaNim.trim().isNotEmpty &&
-            !sameId(idNum, _doc.ketuaNim)) {
+        if (_doc.ketuaNim.trim().isNotEmpty && !sameId(idNum, _doc.ketuaNim)) {
           return 'Akses ditolak: Akun Anda bukan Ketua HIMATIF yang berwenang pada surat ini.';
         }
         if (status != 'menunggu_ketua' || _doc.ketuaApproval != null) {
@@ -377,8 +383,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
     final needsReset = normalizedStatus != 'revisi' &&
         (hasPriorSig || normalizedStatus == 'menunggu_pelaksana');
 
-    final guardErr =
-        _guardStageAction(needsReset ? 'edit:reset' : 'edit');
+    final guardErr = _guardStageAction(needsReset ? 'edit:reset' : 'edit');
     if (guardErr != null) {
       _showGuardError(guardErr);
       return;
@@ -412,8 +417,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
       builder: (_) => _EditRevisionModal(
         doc: _doc,
         onSave: (editedFields) async {
-          final recheck =
-              _guardStageAction(needsReset ? 'edit:reset' : 'edit');
+          final recheck = _guardStageAction(needsReset ? 'edit:reset' : 'edit');
           if (recheck != null) {
             _showGuardError(recheck);
             return;
@@ -487,7 +491,8 @@ class _ReviewScreenState extends State<ReviewScreen> {
     Clipboard.setData(ClipboardData(text: summary));
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text('Ringkasan surat dan tautan verifikasi disalin ke clipboard.'),
+        content:
+            Text('Ringkasan surat dan tautan verifikasi disalin ke clipboard.'),
         backgroundColor: AppTheme.navy900,
       ),
     );
@@ -781,8 +786,11 @@ class _OfficialPaperCard extends StatelessWidget {
                       },
                       children: [
                         _metaRow('Nama', doc.participantName),
-                        _metaRow('NPM',
-                            doc.participantNim.isNotEmpty ? doc.participantNim : '-'),
+                        _metaRow(
+                            'NPM',
+                            doc.participantNim.isNotEmpty
+                                ? doc.participantNim
+                                : '-'),
                       ],
                     ),
                   ),
@@ -992,10 +1000,12 @@ class _SignatureMatrix extends StatelessWidget {
               name: doc.pelaksanaApproval?.by.isNotEmpty == true
                   ? doc.pelaksanaApproval!.by
                   : doc.submitterName,
-              nim: 'NPM. ${doc.pelaksanaApproval?.npmOrNip.isNotEmpty == true ? doc.pelaksanaApproval!.npmOrNip : (doc.submitterNim.isNotEmpty ? doc.submitterNim : '-')}',
+              nim:
+                  'NPM. ${doc.pelaksanaApproval?.npmOrNip.isNotEmpty == true ? doc.pelaksanaApproval!.npmOrNip : (doc.submitterNim.isNotEmpty ? doc.submitterNim : '-')}',
               isApproved: doc.pelaksanaApproval != null,
               approvedAt: doc.pelaksanaApproval?.at,
-              signText: _shortSign(doc.pelaksanaApproval?.by ?? doc.submitterName),
+              signText:
+                  _shortSign(doc.pelaksanaApproval?.by ?? doc.submitterName),
               stampLabel: 'PANITIA\nPELAKSANA',
               stampColor: const Color(0xFF2563EB),
             )),
@@ -1008,10 +1018,12 @@ class _SignatureMatrix extends StatelessWidget {
                   : (doc.secretaryName.isNotEmpty
                       ? doc.secretaryName
                       : 'Sekretaris Panitia'),
-              nim: 'NPM. ${doc.secretaryApproval?.npmOrNip.isNotEmpty == true ? doc.secretaryApproval!.npmOrNip : (doc.secretaryNim.isNotEmpty ? doc.secretaryNim : '-')}',
+              nim:
+                  'NPM. ${doc.secretaryApproval?.npmOrNip.isNotEmpty == true ? doc.secretaryApproval!.npmOrNip : (doc.secretaryNim.isNotEmpty ? doc.secretaryNim : '-')}',
               isApproved: doc.secretaryApproval != null,
               approvedAt: doc.secretaryApproval?.at,
-              signText: _shortSign(doc.secretaryApproval?.by ?? doc.secretaryName),
+              signText:
+                  _shortSign(doc.secretaryApproval?.by ?? doc.secretaryName),
               stampLabel: null,
               stampColor: null,
             )),
@@ -1553,8 +1565,9 @@ class _ActionPanel extends StatelessWidget {
         return _pendingInfo(
             'Surat ini tidak memerlukan pengesahan Wakil Dekan FT.');
       }
-      final readyForWadek =
-          doc.requiresKetua ? doc.ketuaApproval != null : doc.pelaksanaApproval != null;
+      final readyForWadek = doc.requiresKetua
+          ? doc.ketuaApproval != null
+          : doc.pelaksanaApproval != null;
       if (readyForWadek && !doc.isApproved) {
         return Column(
           children: [
@@ -1714,64 +1727,65 @@ class _DispositionModalState extends State<_DispositionModal> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-            const Text('Pengesahan & Catatan Disposisi Wadek FT',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
-            const SizedBox(height: 4),
-            const Text(
-                'Catatan ini akan tertulis di lembar fisik surat dan dibaca oleh Petugas Satpam.',
-                style: TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
-            const SizedBox(height: 12),
-            const Text('PILIH TEMPLATE CEPAT:',
-                style: TextStyle(
-                    fontSize: 9,
-                    fontWeight: FontWeight.w800,
-                    color: AppTheme.textTertiary,
-                    letterSpacing: 0.5)),
-            const SizedBox(height: 6),
-            _presetBtn('Template A (Gedung & Kelas):',
-                'ACC dt 23/9/26: Satpam mhn bantuan u/ buka gd & kls sesuai jam pinjam. Mhn pastikan ketertiban & kebersihan dr mhs. Tks.'),
-            _presetBtn('Template B (Sound & Alat):',
-                'ACC: Peminjaman fasilitas sound system dan mikrofon diizinkan untuk kegiatan HIMATIF. Harap dijaga dengan baik.'),
-            _presetBtn('Template C (Izin Kegiatan):',
-                'ACC: Disetujui pelaksanaan kegiatan sesuai jadwal. Panitia wajib melapor ke pos satpam sebelum dan sesudah acara.'),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _ctrl,
-              maxLines: 3,
-              decoration: const InputDecoration(
-                labelText: 'Teks Catatan Disposisi:',
-                hintText: 'Tuliskan catatan instruksi satpam...',
-                border: OutlineInputBorder(),
-                contentPadding:
-                    EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              const Text('Pengesahan & Catatan Disposisi Wadek FT',
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 4),
+              const Text(
+                  'Catatan ini akan tertulis di lembar fisik surat dan dibaca oleh Petugas Satpam.',
+                  style:
+                      TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
+              const SizedBox(height: 12),
+              const Text('PILIH TEMPLATE CEPAT:',
+                  style: TextStyle(
+                      fontSize: 9,
+                      fontWeight: FontWeight.w800,
+                      color: AppTheme.textTertiary,
+                      letterSpacing: 0.5)),
+              const SizedBox(height: 6),
+              _presetBtn('Template A (Gedung & Kelas):',
+                  'ACC dt 23/9/26: Satpam mhn bantuan u/ buka gd & kls sesuai jam pinjam. Mhn pastikan ketertiban & kebersihan dr mhs. Tks.'),
+              _presetBtn('Template B (Sound & Alat):',
+                  'ACC: Peminjaman fasilitas sound system dan mikrofon diizinkan untuk kegiatan HIMATIF. Harap dijaga dengan baik.'),
+              _presetBtn('Template C (Izin Kegiatan):',
+                  'ACC: Disetujui pelaksanaan kegiatan sesuai jadwal. Panitia wajib melapor ke pos satpam sebelum dan sesudah acara.'),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _ctrl,
+                maxLines: 3,
+                decoration: const InputDecoration(
+                  labelText: 'Teks Catatan Disposisi:',
+                  hintText: 'Tuliskan catatan instruksi satpam...',
+                  border: OutlineInputBorder(),
+                  contentPadding:
+                      EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                ),
+                style: const TextStyle(fontSize: 12),
               ),
-              style: const TextStyle(fontSize: 12),
-            ),
-            const SizedBox(height: 14),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('Batal'),
-                ),
-                const SizedBox(width: 8),
-                ElevatedButton(
-                  onPressed: () {
-                    widget.onConfirm(_ctrl.text);
-                    Navigator.pop(context);
-                  },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.sealGreen,
-                    foregroundColor: Colors.white,
+              const SizedBox(height: 14),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('Batal'),
                   ),
-                  child: const Text('Sahkan & Terbitkan QR Code'),
-                ),
-              ],
-            ),
-          ],
+                  const SizedBox(width: 8),
+                  ElevatedButton(
+                    onPressed: () {
+                      widget.onConfirm(_ctrl.text);
+                      Navigator.pop(context);
+                    },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.sealGreen,
+                      foregroundColor: Colors.white,
+                    ),
+                    child: const Text('Sahkan & Terbitkan QR Code'),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
-      ),
       ),
     );
   }
@@ -2039,7 +2053,8 @@ class _EditRevisionModalState extends State<_EditRevisionModal> {
     _locCtrl = TextEditingController(text: widget.doc.location);
     _dateCtrl = TextEditingController(text: widget.doc.eventDate);
     _timeCtrl = TextEditingController(text: widget.doc.eventTime);
-    final sanitizedContact = PhoneUtils.sanitizeDigits(widget.doc.contactPerson);
+    final sanitizedContact =
+        PhoneUtils.sanitizeDigits(widget.doc.contactPerson);
     _contactCtrl = TextEditingController(
       text: sanitizedContact.length > 15
           ? sanitizedContact.substring(0, 15)
@@ -2072,7 +2087,8 @@ class _EditRevisionModalState extends State<_EditRevisionModal> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text('Perbaiki & Ajukan Ulang Surat',
-                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+                    style:
+                        TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
                 const SizedBox(height: 10),
                 _editField('Perihal Surat', _titleCtrl),
                 _editField('Nama Kegiatan', _eventCtrl),
@@ -2100,7 +2116,8 @@ class _EditRevisionModalState extends State<_EditRevisionModal> {
                       onPressed: () {
                         if (!_formKey.currentState!.validate()) return;
                         final normalizedContact =
-                            PhoneUtils.normalizeWhatsAppNumber(_contactCtrl.text);
+                            PhoneUtils.normalizeWhatsAppNumber(
+                                _contactCtrl.text);
                         widget.onSave({
                           'title': _titleCtrl.text.trim(),
                           'eventName': _eventCtrl.text.trim(),
