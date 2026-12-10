@@ -1109,14 +1109,28 @@
 
     function renderAuditTrail() {
       const doc = activeDoc;
-      const isRevision = doc.status === 'revisi';
+      const isRevision = doc.status === 'revisi' || doc.status === 'perlu_revisi';
+      const isRevoked = doc.status === 'dicabut';
+      const isStopped = isRevision || isRevoked;
       const hasSecretary = !!doc.secretaryApproval;
       const hasPelaksana = !!doc.pelaksanaApproval;
       const hasKetua = doc.status === 'menunggu_pembina' || doc.status === 'disetujui' || !!doc.ketuaApproval;
       const isApproved = doc.status === 'disetujui';
 
       let revisionCalloutAudit = '';
-      if (isRevision) {
+      if (isRevoked) {
+        revisionCalloutAudit = `
+          <div style="background: var(--seal-red-bg); border: 1px solid var(--seal-red-border); border-left: 3px solid var(--seal-red); border-radius: var(--radius-xs); padding: 10px 12px; margin-bottom: 12px;">
+            <div style="font-weight: 700; font-size: 0.78rem; color: var(--seal-red); display: flex; align-items: center; gap: 6px;">
+              <span class="status-dot status-dot-red" aria-hidden="true"></span>
+              <span>Alur Dihentikan: Izin &amp; QR Dicabut</span>
+            </div>
+            <div style="font-size: 0.74rem; color: var(--text-primary); margin-top: 4px; font-style: italic;">
+              Alasan: &ldquo;${escapeHtml(doc.revokedReason || 'Kegiatan dibatalkan atau dijadwal ulang.')}&rdquo;
+            </div>
+          </div>
+        `;
+      } else if (isRevision) {
         revisionCalloutAudit = `
           <div style="background: var(--seal-amber-bg); border: 1px solid var(--seal-amber-border); border-left: 3px solid var(--seal-amber); border-radius: var(--radius-xs); padding: 10px 12px; margin-bottom: 12px;">
             <div style="font-weight: 700; font-size: 0.78rem; color: var(--seal-amber); display: flex; align-items: center; gap: 6px;">
@@ -1133,7 +1147,7 @@
       const checkSvg = '<svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>';
       document.getElementById('auditTrailContainer').innerHTML = `
         ${revisionCalloutAudit}
-        <div class="audit-step ${hasSecretary ? 'done' : 'active'}">
+        <div class="audit-step ${hasSecretary ? 'done' : (!isStopped ? 'active' : '')}">
           <div class="audit-marker">${hasSecretary ? checkSvg : '1'}</div>
           <div class="audit-info">
             <div class="audit-label">Paraf Sekretaris Panitia</div>
@@ -1141,7 +1155,7 @@
           </div>
         </div>
 
-        <div class="audit-step ${hasPelaksana ? 'done' : (hasSecretary && !isRevision ? 'active' : '')}">
+        <div class="audit-step ${hasPelaksana ? 'done' : (hasSecretary && !isStopped ? 'active' : '')}">
           <div class="audit-marker">${hasPelaksana ? checkSvg : '2'}</div>
           <div class="audit-info">
             <div class="audit-label">Tanda Tangan Ketua Pelaksana</div>
@@ -1150,7 +1164,7 @@
         </div>
 
         ${doc.requiresKetua !== false ? `
-        <div class="audit-step ${hasKetua ? 'done' : (hasPelaksana && !isRevision ? 'active' : '')}">
+        <div class="audit-step ${hasKetua ? 'done' : (hasPelaksana && !isStopped ? 'active' : '')}">
           <div class="audit-marker">${hasKetua ? checkSvg : '3'}</div>
           <div class="audit-info">
             <div class="audit-label">Paraf &amp; Cap Ketua HIMATIF</div>
@@ -1159,7 +1173,7 @@
         </div>` : ''}
 
         ${doc.requiresPembina !== false ? `
-        <div class="audit-step ${isApproved ? 'done' : (((doc.requiresKetua !== false ? hasKetua : hasPelaksana) && !isRevision) ? 'active' : '')}">
+        <div class="audit-step ${isApproved ? 'done' : (((doc.requiresKetua !== false ? hasKetua : hasPelaksana) && !isStopped) ? 'active' : '')}">
           <div class="audit-marker">${isApproved ? checkSvg : (doc.requiresKetua !== false ? '4' : '3')}</div>
           <div class="audit-info">
             <div class="audit-label">Disposisi &amp; Pengesahan Wadek FT</div>
@@ -1171,7 +1185,7 @@
           <div class="audit-marker">${isApproved ? checkSvg : (2 + (doc.requiresKetua !== false ? 1 : 0) + (doc.requiresPembina !== false ? 1 : 0) + 1)}</div>
           <div class="audit-info">
             <div class="audit-label">Penerbitan QR Code Verifikasi</div>
-            <div class="audit-meta">${isApproved ? 'Surat Sah & QR Siap Dipindai' : (doc.requiresPembina !== false ? 'Otomatis aktif setelah disetujui Wadek' : (doc.requiresKetua !== false ? 'Otomatis aktif setelah disetujui Ketua HIMATIF' : 'Otomatis aktif setelah ditandatangani Ketua Pelaksana'))}</div>
+            <div class="audit-meta">${isApproved ? 'Surat Sah & QR Siap Dipindai' : (isRevoked ? 'Dinonaktifkan Permanen (Izin Dicabut)' : (doc.requiresPembina !== false ? 'Otomatis aktif setelah disetujui Wadek' : (doc.requiresKetua !== false ? 'Otomatis aktif setelah disetujui Ketua HIMATIF' : 'Otomatis aktif setelah ditandatangani Ketua Pelaksana')))}</div>
           </div>
         </div>
       `;
@@ -1186,6 +1200,7 @@
       const container = document.getElementById('actionButtonsContainer');
 
       if (doc.status === 'dicabut') {
+        const canCreateReplacement = role === 'sekretaris' || role === 'ketua_pelaksana';
         container.innerHTML = `
           <div style="background: var(--seal-red-bg); border: 1px solid var(--seal-red-border); padding: 14px; border-radius: var(--radius-sm);">
             <div style="font-weight: 700; color: var(--seal-red); font-size: 0.86rem; display: flex; align-items: center; gap: 6px;">
@@ -1196,7 +1211,15 @@
               Surat ini telah dibatalkan oleh <strong>${escapeHtml(doc.revokedBy || 'Pejabat FT')}</strong> (${escapeHtml(doc.revokedAt || '-')}).<br>
               <em>Alasan: ${escapeHtml(doc.revokedReason || 'Kegiatan dibatalkan.')}</em>
             </div>
+            <div style="font-size: 0.76rem; color: var(--text-secondary); margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--seal-red-border); line-height: 1.45;">
+              <strong>Mitigasi:</strong> Berkas &amp; QR dicabut terkunci permanen sebagai arsip audit (tidak dapat diedit/dihapus) dan slot ruangan sudah otomatis dilepas. Untuk penjadwalan ulang, ajukan surat pengganti dengan nomor surat baru.
+            </div>
           </div>
+          ${canCreateReplacement ? `
+            <a href="submit.html?replace=${encodeURIComponent(doc.id)}" class="btn btn-primary" style="width: 100%; margin-top: 10px; text-decoration: none;">
+              Ajukan Surat Pengganti &rarr;
+            </a>
+          ` : ''}
         `;
         return;
       }

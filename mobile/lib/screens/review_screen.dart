@@ -1524,7 +1524,7 @@ class _ActionPanel extends StatelessWidget {
           border: Border.all(color: const Color(0xFFFECACA)),
         ),
         child: const Text(
-          'Izin & QR Code Dicabut — Dokumen ini telah dibatalkan dan tidak berlaku lagi untuk kegiatan maupun verifikasi QR.',
+          'Izin & QR Code Dicabut — Dokumen ini terkunci permanen sebagai arsip audit (tidak dapat diedit/disahkan ulang) dan slot ruangan telah dilepas. Untuk penjadwalan ulang, silakan ajukan surat pengganti baru melalui tab Ajukan.',
           style: TextStyle(
             fontSize: 11,
             color: AppTheme.sealRed,

@@ -694,6 +694,7 @@
 
       bindWhatsAppNumericInput(document.getElementById('contactPerson'));
       initPdfDropzone();
+      applyReplacementPrefillIfPresent();
 
       const form = document.getElementById('submitUntidarForm');
       if (form) {
@@ -818,6 +819,51 @@
       const days = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
       const months = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
       return `${days[dt.getDay()]}, ${dt.getDate()} ${months[dt.getMonth()]} ${dt.getFullYear()}`;
+    }
+
+    async function applyReplacementPrefillIfPresent() {
+      const params = new URLSearchParams(window.location.search);
+      const replaceId = params.get('replace');
+      if (!replaceId) return;
+
+      let sourceDoc = getDocById(replaceId);
+      if (!sourceDoc && typeof syncDocsFromApi === 'function') {
+        try {
+          await syncDocsFromApi();
+          sourceDoc = getDocById(replaceId);
+        } catch (_) {}
+      }
+      if (!sourceDoc) return;
+
+      const setVal = (id, v) => {
+        const el = document.getElementById(id);
+        if (el && v !== undefined && v !== null) el.value = String(v);
+      };
+      setVal('regNumberInput', '');
+      setVal('docType', sourceDoc.type || 'Permohonan Izin Kegiatan');
+      setVal('destination', sourceDoc.destination || 'Yth. Dekan Fakultas Teknik di Universitas Tidar');
+      setVal('docTitle', sourceDoc.title || '');
+      setVal('eventName', sourceDoc.eventName || '');
+      setVal('location', sourceDoc.location || '');
+      setVal('borrowedItems', sourceDoc.borrowedItems || '');
+      setVal('eventDate', sourceDoc.eventDate || '');
+      setVal('eventTime', sourceDoc.eventTime || '');
+      setVal('contactPerson', sourceDoc.contactPerson || '');
+      setVal('contactName', sourceDoc.contactName || '');
+      setVal('secretaryName', sourceDoc.secretaryName || '');
+      setVal('secretaryNim', sourceDoc.secretaryNim || '');
+      setVal('submitterName', sourceDoc.submitterName || '');
+      setVal('submitterNim', sourceDoc.submitterNim || '');
+      setVal('participantName', sourceDoc.participantName || '');
+      setVal('participantNim', sourceDoc.participantNim || '');
+      const ck = document.getElementById('requiresKetuaInput');
+      const cp = document.getElementById('requiresPembinaInput');
+      if (ck) ck.checked = sourceDoc.requiresKetua !== false;
+      if (cp) cp.checked = sourceDoc.requiresPembina !== false;
+
+      if (typeof updateRegPreview === 'function') updateRegPreview();
+      syncLivePreview();
+      showToast(`Data pengajuan pengganti disalin dari ${sourceDoc.regNumber || sourceDoc.id}. Perbarui jadwal/nomor & unggah PDF baru.`);
     }
 
     function applyFormTemplate(type) {

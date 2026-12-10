@@ -761,7 +761,12 @@ function findRoomScheduleConflict(docs, candidate) {
 
   for (const doc of docs) {
     if (doc.id === candidate.id) continue;
-    if (doc.status === 'revisi' || doc.status === 'perlu_revisi' || doc.status === 'ditolak') continue;
+    if (
+      doc.status === 'revisi' ||
+      doc.status === 'perlu_revisi' ||
+      doc.status === 'ditolak' ||
+      doc.status === 'dicabut'
+    ) continue;
     if (!isRoomBookingType(doc.type)) continue;
     if (normalizeScheduleKey(doc.location) !== candLoc) continue;
     if (normalizeScheduleKey(doc.eventDate) !== candDate) continue;
